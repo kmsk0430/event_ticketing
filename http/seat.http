@@ -1,0 +1,10 @@
+###
+POST http://localhost:8080/api/seats
+Content-Type: application/json
+Authorization: Bearer
+
+{
+  "seatNumber": "A1"
+}
+
+###

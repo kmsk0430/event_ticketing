@@ -1,0 +1,27 @@
+### GET request to example server
+POST http://localhost:8080/api/members
+Content-Type: application/json
+
+{
+  "loginId": "test1",
+  "password": "1111",
+  "name": "test",
+  "phoneNumber": "01000000000"
+}
+
+###
+PATCH http://localhost:8080/api/members/me
+Content-Type: application/json
+Authorization: Bearer
+
+{
+  "password": "2222",
+  "name": "updated",
+  "phoneNumber": "01011111111"
+}
+
+###
+DELETE http://localhost:8080/api/members/me
+Authorization: Bearer
+
+###
