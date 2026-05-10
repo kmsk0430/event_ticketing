@@ -11,6 +11,7 @@ import com.seatflow.seatflow.global.config.security.jwt.JwtToken;
 import com.seatflow.seatflow.global.config.security.jwt.JwtTokenProvider;
 import com.seatflow.seatflow.global.config.security.jwt.MemberPrincipal;
 import com.seatflow.seatflow.global.config.security.jwt.TokenRedisRepository;
+import com.seatflow.seatflow.global.exception.AuthException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -98,7 +99,7 @@ class AuthServiceTest {
 
         //when & then
         assertThatThrownBy(() -> authService.login(new LoginRequest("test1", "wrong")))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(AuthException.class)
                 .hasMessage("Invalid login id or password.");
     }
 
@@ -134,7 +135,7 @@ class AuthServiceTest {
 
         //when & then
         assertThatThrownBy(() -> authService.reissue(new TokenReissueRequest(issued.refreshToken())))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(AuthException.class)
                 .hasMessage("Invalid refresh token.");
     }
 

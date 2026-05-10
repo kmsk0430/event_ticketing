@@ -11,6 +11,7 @@ import com.seatflow.seatflow.global.config.security.jwt.JwtToken;
 import com.seatflow.seatflow.global.config.security.jwt.JwtTokenProvider;
 import com.seatflow.seatflow.global.config.security.jwt.MemberPrincipal;
 import com.seatflow.seatflow.global.config.security.jwt.TokenRedisRepository;
+import com.seatflow.seatflow.global.exception.AuthException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -30,10 +31,10 @@ public class AuthService {
     public AuthToken login(LoginRequest request) {
         Member member = memberRepository.findByLoginId(request.loginId())
                 .filter(found -> found.getStatus() == MemberStatus.ACTIVE)
-                .orElseThrow(() -> new IllegalArgumentException("Invalid login id or password."));
+                .orElseThrow(() -> new AuthException("Invalid login id or password."));
 
         if (!passwordEncoder.matches(request.password(), member.getPassword())) {
-            throw new IllegalArgumentException("Invalid login id or password.");
+            throw new AuthException("Invalid login id or password.");
         }
 
         JwtToken token = jwtTokenProvider.createToken(member.getId(), member.getLoginId());
@@ -51,17 +52,17 @@ public class AuthService {
         String refreshToken = request.refreshToken();
 
         if (!jwtTokenProvider.validateToken(refreshToken) || !jwtTokenProvider.isRefreshToken(refreshToken)) {
-            throw new IllegalArgumentException("Invalid refresh token.");
+            throw new AuthException("Invalid refresh token.");
         }
 
         Long memberId = jwtTokenProvider.getMemberId(refreshToken);
         if (!tokenRedisRepository.matchesRefreshToken(memberId, refreshToken)) {
-            throw new IllegalArgumentException("Invalid refresh token.");
+            throw new AuthException("Invalid refresh token.");
         }
 
         Member member = memberRepository.findById(memberId)
                 .filter(found -> found.getStatus() == MemberStatus.ACTIVE)
-                .orElseThrow(() -> new IllegalArgumentException("Member not found."));
+                .orElseThrow(() -> new AuthException("Invalid refresh token."));
 
         JwtToken token = jwtTokenProvider.createToken(member.getId(), member.getLoginId());
         tokenRedisRepository.saveRefreshToken(

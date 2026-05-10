@@ -56,4 +56,24 @@ class SeatControllerTest {
 
         verify(seatService).create(any(SeatCreateRequest.class));
     }
+
+    @DisplayName("예상하지 못한 예외가 발생하면 500을 응답한다.")
+    @Test
+    void create_unhandledException_fail() throws Exception {
+        //given
+        when(seatService.create(any(SeatCreateRequest.class)))
+                .thenThrow(new RuntimeException("database connection failed"));
+
+        //when & then
+        mockMvc.perform(post("/seats")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "seatNumber": "A-1"
+                                }
+                                """))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("500"))
+                .andExpect(jsonPath("$.message").value("Internal server error."));
+    }
 }
