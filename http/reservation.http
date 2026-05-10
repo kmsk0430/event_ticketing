@@ -1,9 +1,10 @@
 ###
-POST http://localhost:8080/api/reservations/conditional/hold
+POST http://localhost:8080/api/reservations/hold
 Content-Type: application/json
 Authorization: Bearer
 
 {
+  "scheduleId": 1,
   "seatId": 1
 }
 ###

@@ -1,0 +1,157 @@
+package com.eventticketing.domain.member;
+
+import com.eventticketing.dto.member.MemberCreateRequest;
+import com.eventticketing.dto.member.MemberResponse;
+import com.eventticketing.dto.member.MemberUpdateRequest;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+@ActiveProfiles("test")
+@Transactional
+@SpringBootTest
+public class MemberServiceTest {
+
+    @Autowired
+    private MemberRepository memberRepository;
+
+    @Autowired
+    private MemberService memberService;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @DisplayName("memberCreate_success")
+    @Test
+    void memberCreate_success() {
+        //given
+        MemberCreateRequest request = MemberCreateRequest.builder()
+                .loginId("test")
+                .password("1234")
+                .name("test")
+                .phoneNumber("01011111111")
+                .build();
+
+        //when
+        MemberResponse response = memberService.create(request);
+
+        //then
+        Member member = memberRepository.findAll().getFirst();
+
+        assertThat(member).isNotNull();
+        assertThat(member.getName()).isEqualTo("test");
+        assertThat(response.id()).isEqualTo(member.getId());
+        assertThat(response.loginId()).isEqualTo("test");
+        assertThat(response.name()).isEqualTo("test");
+
+    }
+
+    @DisplayName("memberCreate_fail")
+    @Test
+    void memberCreate_fail() {
+        //given
+        MemberCreateRequest request = MemberCreateRequest.builder()
+                .loginId("test")
+                .password("1234")
+                .name("test")
+                .phoneNumber("01011111111")
+                .build();
+
+        //when
+        memberService.create(request);
+
+        //then
+        Optional<Member> member = memberRepository.findById(1000L);
+
+        assertThat(member).isEmpty();
+
+    }
+
+    @DisplayName("memberUpdate_success")
+    @Test
+    void memberUpdate_success() {
+        //given
+        MemberResponse created = memberService.create(MemberCreateRequest.builder()
+                .loginId("test")
+                .password("1234")
+                .name("test")
+                .phoneNumber("01011111111")
+                .build());
+        MemberUpdateRequest request = MemberUpdateRequest.builder()
+                .password("5678")
+                .name("updated")
+                .phoneNumber("01022222222")
+                .build();
+
+        //when
+        MemberResponse response = memberService.update(created.id(), request);
+
+        //then
+        Member member = memberRepository.findById(created.id()).orElseThrow();
+
+        assertThat(passwordEncoder.matches("5678", member.getPassword())).isTrue();
+        assertThat(member.getName()).isEqualTo("updated");
+        assertThat(member.getPhoneNumber()).isEqualTo("01022222222");
+        assertThat(response.id()).isEqualTo(created.id());
+        assertThat(response.loginId()).isEqualTo("test");
+        assertThat(response.name()).isEqualTo("updated");
+        assertThat(response.phoneNumber()).isEqualTo("01022222222");
+    }
+
+    @DisplayName("memberUpdate_missingMember_fail")
+    @Test
+    void memberUpdate_missingMember_fail() {
+        //given
+        MemberUpdateRequest request = MemberUpdateRequest.builder()
+                .password("5678")
+                .name("updated")
+                .phoneNumber("01022222222")
+                .build();
+
+        //when & then
+        assertThatThrownBy(() -> memberService.update(1000L, request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Member not found.");
+    }
+
+    @DisplayName("memberDelete_success")
+    @Test
+    void memberDelete_success() {
+        //given
+        MemberResponse created = memberService.create(MemberCreateRequest.builder()
+                .loginId("test")
+                .password("1234")
+                .name("test")
+                .phoneNumber("01011111111")
+                .build());
+
+        //when
+        MemberResponse response = memberService.delete(created.id());
+
+        //then
+        Member member = memberRepository.findById(created.id()).orElseThrow();
+
+        assertThat(member.getStatus()).isEqualTo(MemberStatus.DELETED);
+        assertThat(response.id()).isEqualTo(created.id());
+        assertThat(response.status()).isEqualTo(MemberStatus.DELETED);
+    }
+
+    @DisplayName("memberDelete_missingMember_fail")
+    @Test
+    void memberDelete_missingMember_fail() {
+        //when & then
+        assertThatThrownBy(() -> memberService.delete(1000L))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Member not found.");
+    }
+
+}

@@ -1,13 +1,13 @@
 spring:
   application:
-    name: seatflow
+    name: event-ticketing
 
   profiles:
     default: local
 
   datasource:
-    url: jdbc:mariadb://localhost:3306/seatflow
-    username: seatflow
+    url: jdbc:mariadb://localhost:3306/event_ticketing
+    username: event_ticketing
     password: 1234
     driver-class-name: org.mariadb.jdbc.Driver
     hikari:
@@ -41,7 +41,7 @@ server:
       timeout: 60m
 
 jwt:
-  secret: seatflow-jwt-secret-key-for-local-development-must-be-long-enough
+  secret: event-ticketing-jwt-secret-key-for-local-development-must-be-long-enough
   access-token-expiration: 30m
   refresh-token-expiration: 30d
   refresh-token-cookie:
