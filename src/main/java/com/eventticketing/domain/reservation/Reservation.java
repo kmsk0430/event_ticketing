@@ -9,6 +9,10 @@ import java.time.LocalDateTime;
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
+@Table(indexes = {
+        @Index(name = "idx_reservation_schedule_seat_status", columnList = "schedule_id, schedule_seat_id, status"),
+        @Index(name = "idx_reservation_status_hold_expired_at", columnList = "status, hold_expired_at")
+})
 public class Reservation extends BaseEntity {
 
     @Id
@@ -19,7 +23,7 @@ public class Reservation extends BaseEntity {
 
     private Long scheduleId;
 
-    private Long seatId;
+    private Long scheduleSeatId;
 
     @Enumerated(EnumType.STRING)
     private ReservationStatus status;
@@ -30,22 +34,22 @@ public class Reservation extends BaseEntity {
     private Reservation(
             Long memberId,
             Long scheduleId,
-            Long seatId,
+            Long scheduleSeatId,
             ReservationStatus status,
             LocalDateTime holdExpiredAt
     ) {
         this.memberId = memberId;
         this.scheduleId = scheduleId;
-        this.seatId = seatId;
+        this.scheduleSeatId = scheduleSeatId;
         this.status = status;
         this.holdExpiredAt = holdExpiredAt;
     }
 
-    public static Reservation hold(Long memberId, Long scheduleId, Long seatId) {
+    public static Reservation hold(Long memberId, Long scheduleId, Long scheduleSeatId) {
         return Reservation.builder()
                 .memberId(memberId)
                 .scheduleId(scheduleId)
-                .seatId(seatId)
+                .scheduleSeatId(scheduleSeatId)
                 .status(ReservationStatus.HOLD)
                 .holdExpiredAt(LocalDateTime.now().plusMinutes(5))
                 .build();
@@ -66,5 +70,9 @@ public class Reservation extends BaseEntity {
             throw new IllegalStateException("Only hold reservation can be expired.");
         }
         this.status = ReservationStatus.EXPIRED;
+    }
+
+    public boolean isHoldExpired(LocalDateTime now) {
+        return this.status == ReservationStatus.HOLD && this.holdExpiredAt.isBefore(now);
     }
 }

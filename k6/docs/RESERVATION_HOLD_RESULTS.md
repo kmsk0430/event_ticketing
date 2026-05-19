@@ -10,7 +10,7 @@
 2. `setup()`에서 `MEMBER_COUNT`만큼 테스트 회원을 생성한다.
 3. 각 VU가 warm-up 구간 동안 `GET /api/ping`을 호출한다.
 4. 모든 VU가 같은 `fireAt` 시각까지 대기한다.
-5. 모든 VU가 같은 좌석에 대해 `POST /api/reservations/redis/hold`를 호출한다.
+5. 모든 VU가 같은 좌석에 대해 `POST /api/reservations/hold`를 호출한다.
 
 이 테스트는 예약 선점 API 단독 경합 테스트다. 실제 서비스에서 함께 발생할 수 있는 좌석 조회, 로그인, 예약 조회, 결제, 기타 API 요청은 포함하지 않는다.
 
@@ -81,10 +81,10 @@ Redis 예약 선점 API는 Redis를 1차 동시성 제어 수단으로 사용한
 
 ```java
 redisTemplate.opsForValue()
-        .setIfAbsent(holdKey, String.valueOf(request.memberId()), HOLD_TTL);
+        .setIfAbsent(holdKey, String.valueOf(memberId), HOLD_TTL);
 ```
 
-이 로직은 Redis의 `SET NX` 방식과 같다. 해당 좌석의 hold key를 가장 먼저 생성한 요청 1개만 통과하고, 나머지 요청은 `Seat is not available.` 응답으로 빠르게 실패한다.
+이 로직은 Redis의 `SET NX` 방식과 같다. 해당 좌석의 hold key를 가장 먼저 생성한 요청 1개만 통과하고, 나머지 요청은 `Schedule seat is not available.` 응답으로 빠르게 실패한다.
 
 Redis 선점에 성공한 요청만 DB 상태 변경을 시도한다. DB에서는 조건부 update를 사용한다.
 
@@ -92,6 +92,7 @@ Redis 선점에 성공한 요청만 DB 상태 변경을 시도한다. DB에서�
 update Seat s
 set s.status = :holdStatus
 where s.id = :id
+and s.scheduleId = :scheduleId
 and s.status = :availableStatus
 ```
 

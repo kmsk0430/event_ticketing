@@ -28,6 +28,22 @@ public class ReservationController {
         return ApiResponse.ok(reservationService.holdWithRedis(principal.id(), request));
     }
 
+    @PatchMapping("/reservations/{reservationId}/confirm")
+    public ApiResponse<ReservationResponse> confirm(
+            @AuthenticationPrincipal MemberPrincipal principal,
+            @PathVariable Long reservationId
+    ) {
+        return ApiResponse.ok(reservationService.confirm(principal.id(), reservationId));
+    }
+
+    @PatchMapping("/reservations/{reservationId}/expire")
+    public ApiResponse<ReservationResponse> expire(
+            @AuthenticationPrincipal MemberPrincipal principal,
+            @PathVariable Long reservationId
+    ) {
+        return ApiResponse.ok(reservationService.expire(principal.id(), reservationId));
+    }
+
     //test
     @PostMapping("/reservations/conditional/hold")
     public ApiResponse<ReservationResponse> holdWithConditionalUpdate(
@@ -46,19 +62,4 @@ public class ReservationController {
         return ApiResponse.ok(reservationService.holdWithPessimisticLock(principal.id(), request));
     }
 
-    @PatchMapping("/reservations/{reservationId}/confirm")
-    public ApiResponse<ReservationResponse> confirm(
-            @AuthenticationPrincipal MemberPrincipal principal,
-            @PathVariable Long reservationId
-    ) {
-        return ApiResponse.ok(reservationService.confirm(principal.id(), reservationId));
-    }
-
-    @PatchMapping("/reservations/{reservationId}/expire")
-    public ApiResponse<ReservationResponse> expire(
-            @AuthenticationPrincipal MemberPrincipal principal,
-            @PathVariable Long reservationId
-    ) {
-        return ApiResponse.ok(reservationService.expire(principal.id(), reservationId));
-    }
 }

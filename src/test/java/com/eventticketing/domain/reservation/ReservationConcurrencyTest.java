@@ -4,8 +4,8 @@ import com.eventticketing.domain.event.EventSchedule;
 import com.eventticketing.domain.event.EventScheduleRepository;
 import com.eventticketing.domain.member.Member;
 import com.eventticketing.domain.member.MemberRepository;
-import com.eventticketing.domain.seat.Seat;
-import com.eventticketing.domain.seat.SeatRepository;
+import com.eventticketing.domain.scheduleseat.ScheduleSeat;
+import com.eventticketing.domain.scheduleseat.ScheduleSeatRepository;
 import com.eventticketing.dto.reservation.ReservationHoldRequest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -53,19 +53,19 @@ class ReservationConcurrencyTest {
     private EventScheduleRepository eventScheduleRepository;
 
     @Autowired
-    private SeatRepository seatRepository;
+    private ScheduleSeatRepository scheduleSeatRepository;
 
-    @DisplayName("onlyOneMemberCanHoldSameSeat")
+    @DisplayName("동시에 같은 좌석을 선점하면 한 명만 성공한다")
     @Test
     void onlyOneMemberCanHoldSameSeat() throws InterruptedException {
         //given
         reservationRepository.deleteAllInBatch();
         eventScheduleRepository.deleteAllInBatch();
-        seatRepository.deleteAllInBatch();
+        scheduleSeatRepository.deleteAllInBatch();
         memberRepository.deleteAllInBatch();
 
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
-        Seat seat = seatRepository.save(Seat.create("A1"));
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1"));
         List<Member> members = memberRepository.saveAll(createMembers());
 
         ExecutorService executorService = Executors.newFixedThreadPool(THREAD_POOL_SIZE);
@@ -84,7 +84,7 @@ class ReservationConcurrencyTest {
                             member.getId(),
                             ReservationHoldRequest.builder()
                                     .scheduleId(schedule.getId())
-                                    .seatId(seat.getId())
+                                    .scheduleSeatId(scheduleSeat.getId())
                                     .build()
                     );
                     successCount.incrementAndGet();

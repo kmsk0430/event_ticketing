@@ -1,0 +1,38 @@
+package com.eventticketing.dto.scheduleseat;
+
+import com.eventticketing.domain.scheduleseat.ScheduleSeat;
+import com.eventticketing.domain.scheduleseat.ScheduleSeatStatus;
+import com.eventticketing.domain.venue.VenueSeatType;
+
+public record ScheduleSeatResponse(
+        Long id,
+        Long scheduleId,
+        Long venueSeatId,
+        String section,
+        String rowName,
+        String seatNumber,
+        Integer x,
+        Integer y,
+        VenueSeatType seatType,
+        ScheduleSeatStatus status
+) {
+
+    public ScheduleSeatResponse(Long id, Long scheduleId, String seatNumber, ScheduleSeatStatus status) {
+        this(id, scheduleId, null, null, null, seatNumber, null, null, null, status);
+    }
+
+    public static ScheduleSeatResponse from(ScheduleSeat scheduleSeat) {
+        return new ScheduleSeatResponse(
+                scheduleSeat.getId(),
+                scheduleSeat.getScheduleId(),
+                scheduleSeat.getVenueSeatId(),
+                scheduleSeat.getSection(),
+                scheduleSeat.getRowName(),
+                scheduleSeat.getSeatNumber(),
+                scheduleSeat.getX(),
+                scheduleSeat.getY(),
+                scheduleSeat.getSeatType(),
+                scheduleSeat.getStatus()
+        );
+    }
+}

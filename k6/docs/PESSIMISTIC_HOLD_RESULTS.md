@@ -30,11 +30,11 @@ k6 run -e HOLD_IMPL=pessimistic -e SCENARIO=once_warm -e MEMBER_COUNT={N} -e VUS
 좌석 row를 비관적 쓰기 락으로 조회한 뒤 상태를 확인하고, `AVAILABLE`이면 `HOLD`로 변경한다.
 
 ```java
-Seat seat = seatRepository.findByIdForUpdate(request.seatId())
+ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(request.scheduleSeatId())
         .orElseThrow(() -> new IllegalArgumentException("Seat not found."));
 
-if (seat.getStatus() != SeatStatus.AVAILABLE) {
-    throw new IllegalStateException("Seat is not available.");
+if (scheduleSeat.getStatus() != ScheduleSeatStatus.AVAILABLE) {
+    throw new IllegalStateException("Schedule seat is not available.");
 }
 
 seat.hold();

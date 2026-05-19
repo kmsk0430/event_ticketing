@@ -5,6 +5,6 @@ Authorization: Bearer
 
 {
   "scheduleId": 1,
-  "seatId": 1
+  "scheduleSeatId": 1
 }
 ###

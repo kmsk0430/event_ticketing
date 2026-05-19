@@ -6,6 +6,6 @@ import lombok.Builder;
 @Builder
 public record ReservationHoldRequest(
         @NotNull(message = "scheduleId is required") Long scheduleId,
-        @NotNull(message = "seatId is required") Long seatId
+        @NotNull(message = "scheduleSeatId is required") Long scheduleSeatId
 ) {
 }

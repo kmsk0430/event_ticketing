@@ -35,7 +35,7 @@ class JwtAuthenticationFilterTest {
         SecurityContextHolder.clearContext();
     }
 
-    @DisplayName("doFilter_validAccessToken_setsAuthentication")
+    @DisplayName("유효한 액세스 토큰이면 인증 정보를 설정한다")
     @Test
     void doFilter_validAccessToken_setsAuthentication() throws ServletException, IOException {
         //given
@@ -53,7 +53,7 @@ class JwtAuthenticationFilterTest {
         assertThat(SecurityContextHolder.getContext().getAuthentication().getName()).isEqualTo("test1");
     }
 
-    @DisplayName("doFilter_blacklistedAccessToken_doesNotSetAuthentication")
+    @DisplayName("차단된 액세스 토큰이면 인증 정보를 설정하지 않는다")
     @Test
     void doFilter_blacklistedAccessToken_doesNotSetAuthentication() throws ServletException, IOException {
         //given

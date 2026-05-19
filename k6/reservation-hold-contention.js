@@ -57,12 +57,18 @@ const holdUnexpected = new Rate('hold_unexpected');
 const warmUpUnexpected = new Rate('warm_up_unexpected');
 
 export function setup() {
-  const seatId = createSeat();
-  const memberIds = createMembers();
+  const setupMember = createMember('setup');
+  const venueId = createVenue(setupMember.accessToken);
+  createVenueSeat(setupMember.accessToken, venueId);
+  const eventId = createEvent(setupMember.accessToken, venueId);
+  const scheduleId = createEventSchedule(setupMember.accessToken, eventId);
+  const scheduleSeatId = getFirstScheduleSeat(setupMember.accessToken, scheduleId);
+  const members = createMembers();
 
   return {
-    seatId,
-    memberIds,
+    scheduleId,
+    scheduleSeatId,
+    members,
     fireAt: Date.now() + (START_DELAY_SECONDS * 1000),
   };
 }
@@ -72,19 +78,22 @@ export default function (data) {
   warmUpConnection();
   waitUntilFireAt(data.fireAt);
 
-  const memberId = data.memberIds[(__VU - 1) % data.memberIds.length];
+  const member = data.members[(__VU - 1) % data.members.length];
   const payload = JSON.stringify({
-    memberId,
-    seatId: data.seatId,
+    scheduleId: data.scheduleId,
+    scheduleSeatId: data.scheduleSeatId,
   });
 
   const response = http.post(`${BASE_URL}/${holdPath()}`, payload, {
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${member.accessToken}`,
+    },
     tags: { name: 'hold_same_seat' },
   });
 
   const success = response.status === 200;
-  const expectedConflict = response.status === 409 && response.body.includes('Seat is not available.');
+  const expectedConflict = response.status === 409 && response.body.includes('Schedule seat is not available.');
 
   if (success) {
     holdSuccess.add(1);
@@ -103,7 +112,7 @@ export default function (data) {
 
 function holdPath() {
   if (HOLD_IMPL === 'redis') {
-    return 'reservations/redis/hold';
+    return 'reservations/hold';
   }
 
   if (HOLD_IMPL === 'pessimistic') {
@@ -163,53 +172,186 @@ function waitUntilWarmUpSlot(fireAt) {
   }
 }
 
-function createSeat() {
+function createVenue(accessToken) {
   const response = http.post(
-    `${BASE_URL}/seats`,
-    JSON.stringify({ seatNumber: `K6-HOLD-${RUN_ID}` }),
-    { headers: { 'Content-Type': 'application/json' } },
+    `${BASE_URL}/venues`,
+    JSON.stringify({ name: `K6-VENUE-${RUN_ID}`, address: 'k6' }),
+    {
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+    },
   );
 
   check(response, {
-    'setup seat created': (res) => res.status === 200,
+    'setup venue created': (res) => res.status === 200,
   });
 
   const body = parseJson(response.body);
   if (!body || !body.data || !body.data.id) {
-    throw new Error(`Failed to create setup seat: ${response.status} ${response.body}`);
+    throw new Error(`Failed to create setup venue: ${response.status} ${response.body}`);
   }
 
   return body.data.id;
 }
 
-function createMembers() {
-  const memberIds = [];
+function createVenueSeat(accessToken, venueId) {
+  const response = http.post(
+    `${BASE_URL}/venues/${venueId}/seats`,
+    JSON.stringify({
+      section: 'A',
+      rowName: '1',
+      seatNumber: '1',
+      x: 100,
+      y: 80,
+      seatType: 'NORMAL',
+    }),
+    {
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+    },
+  );
 
-  for (let i = 1; i <= MEMBER_COUNT; i += 1) {
-    const response = http.post(
-      `${BASE_URL}/members`,
-      JSON.stringify({
-        loginId: `k6-${RUN_ID}-${i}`,
-        password: '1234',
-        name: `k6-user-${i}`,
-        phoneNumber: `010${String(i).padStart(8, '0')}`,
-      }),
-      { headers: { 'Content-Type': 'application/json' } },
-    );
+  check(response, {
+    'setup venue seat created': (res) => res.status === 200,
+  });
+}
 
-    check(response, {
-      'setup member created': (res) => res.status === 200,
-    });
+function createEvent(accessToken, venueId) {
+  const response = http.post(
+    `${BASE_URL}/events`,
+    JSON.stringify({ venueId, title: `K6-EVENT-${RUN_ID}` }),
+    {
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+    },
+  );
 
-    const body = parseJson(response.body);
-    if (!body || !body.data || !body.data.id) {
-      throw new Error(`Failed to create setup member: ${response.status} ${response.body}`);
-    }
+  check(response, {
+    'setup event created': (res) => res.status === 200,
+  });
 
-    memberIds.push(body.data.id);
+  const body = parseJson(response.body);
+  if (!body || !body.data || !body.data.id) {
+    throw new Error(`Failed to create setup event: ${response.status} ${response.body}`);
   }
 
-  return memberIds;
+  return body.data.id;
+}
+
+function createEventSchedule(accessToken, eventId) {
+  const startsAt = new Date(Date.now() + 60 * 60 * 1000);
+  const endsAt = new Date(startsAt.getTime() + 2 * 60 * 60 * 1000);
+  const response = http.post(
+    `${BASE_URL}/event-schedules`,
+    JSON.stringify({
+      eventId,
+      startsAt: startsAt.toISOString().slice(0, 19),
+      endsAt: endsAt.toISOString().slice(0, 19),
+    }),
+    {
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+    },
+  );
+
+  check(response, {
+    'setup event schedule created': (res) => res.status === 200,
+  });
+
+  const body = parseJson(response.body);
+  if (!body || !body.data || !body.data.id) {
+    throw new Error(`Failed to create setup event schedule: ${response.status} ${response.body}`);
+  }
+
+  return body.data.id;
+}
+
+function getFirstScheduleSeat(accessToken, scheduleId) {
+  const response = http.get(
+    `${BASE_URL}/event-schedules/${scheduleId}/seats`,
+    {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    },
+  );
+
+  check(response, {
+    'setup schedule seats found': (res) => res.status === 200,
+  });
+
+  const body = parseJson(response.body);
+  if (!body || !body.data || !body.data[0] || !body.data[0].id) {
+    throw new Error(`Failed to find setup schedule seat: ${response.status} ${response.body}`);
+  }
+
+  return body.data[0].id;
+}
+
+function createMembers() {
+  const members = [];
+
+  for (let i = 1; i <= MEMBER_COUNT; i += 1) {
+    members.push(createMember(i));
+  }
+
+  return members;
+}
+
+function createMember(index) {
+  const loginId = `k6-${RUN_ID}-${index}`;
+  const password = '1234';
+  const response = http.post(
+    `${BASE_URL}/members`,
+    JSON.stringify({
+      loginId,
+      password,
+      name: `k6-user-${index}`,
+      phoneNumber: `010${String(index).replace(/\D/g, '').padStart(8, '0').slice(-8)}`,
+    }),
+    { headers: { 'Content-Type': 'application/json' } },
+  );
+
+  check(response, {
+    'setup member created': (res) => res.status === 200,
+  });
+
+  const body = parseJson(response.body);
+  if (!body || !body.data || !body.data.id) {
+    throw new Error(`Failed to create setup member: ${response.status} ${response.body}`);
+  }
+
+  return {
+    id: body.data.id,
+    accessToken: login(loginId, password),
+  };
+}
+
+function login(loginId, password) {
+  const response = http.post(
+    `${BASE_URL}/auth/login`,
+    JSON.stringify({ loginId, password }),
+    { headers: { 'Content-Type': 'application/json' } },
+  );
+
+  check(response, {
+    'setup member logged in': (res) => res.status === 200,
+  });
+
+  const body = parseJson(response.body);
+  if (!body || !body.data || !body.data.accessToken) {
+    throw new Error(`Failed to login setup member: ${response.status} ${response.body}`);
+  }
+
+  return body.data.accessToken;
 }
 
 function parseJson(value) {

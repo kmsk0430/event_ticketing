@@ -48,7 +48,7 @@ class MemberControllerTest {
         SecurityContextHolder.clearContext();
     }
 
-    @DisplayName("create_success")
+    @DisplayName("회원 생성 API 호출에 성공한다")
     @Test
     void create_success() throws Exception {
         //given
@@ -74,7 +74,7 @@ class MemberControllerTest {
         verify(memberService).create(any(MemberCreateRequest.class));
     }
 
-    @DisplayName("update_success")
+    @DisplayName("회원 수정 API 호출에 성공한다")
     @Test
     void update_success() throws Exception {
         //given
@@ -100,7 +100,7 @@ class MemberControllerTest {
         verify(memberService).update(org.mockito.ArgumentMatchers.eq(1L), any(MemberUpdateRequest.class));
     }
 
-    @DisplayName("delete_success")
+    @DisplayName("회원 삭제 API 호출에 성공한다")
     @Test
     void delete_success() throws Exception {
         //given

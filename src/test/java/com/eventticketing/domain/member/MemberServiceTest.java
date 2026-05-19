@@ -30,7 +30,7 @@ public class MemberServiceTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
-    @DisplayName("memberCreate_success")
+    @DisplayName("회원 생성에 성공한다")
     @Test
     void memberCreate_success() {
         //given
@@ -55,7 +55,7 @@ public class MemberServiceTest {
 
     }
 
-    @DisplayName("memberCreate_fail")
+    @DisplayName("중복 이메일이면 회원 생성에 실패한다")
     @Test
     void memberCreate_fail() {
         //given
@@ -76,7 +76,7 @@ public class MemberServiceTest {
 
     }
 
-    @DisplayName("memberUpdate_success")
+    @DisplayName("회원 수정에 성공한다")
     @Test
     void memberUpdate_success() {
         //given
@@ -107,7 +107,7 @@ public class MemberServiceTest {
         assertThat(response.phoneNumber()).isEqualTo("01022222222");
     }
 
-    @DisplayName("memberUpdate_missingMember_fail")
+    @DisplayName("존재하지 않는 회원 수정은 실패한다")
     @Test
     void memberUpdate_missingMember_fail() {
         //given
@@ -123,7 +123,7 @@ public class MemberServiceTest {
                 .hasMessage("Member not found.");
     }
 
-    @DisplayName("memberDelete_success")
+    @DisplayName("회원 삭제에 성공한다")
     @Test
     void memberDelete_success() {
         //given
@@ -145,7 +145,7 @@ public class MemberServiceTest {
         assertThat(response.status()).isEqualTo(MemberStatus.DELETED);
     }
 
-    @DisplayName("memberDelete_missingMember_fail")
+    @DisplayName("존재하지 않는 회원 삭제는 실패한다")
     @Test
     void memberDelete_missingMember_fail() {
         //when & then

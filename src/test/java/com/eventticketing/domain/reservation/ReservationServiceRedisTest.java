@@ -2,7 +2,9 @@ package com.eventticketing.domain.reservation;
 
 import com.eventticketing.domain.event.EventScheduleRepository;
 import com.eventticketing.domain.member.MemberRepository;
-import com.eventticketing.domain.seat.SeatRepository;
+import com.eventticketing.domain.scheduleseat.ScheduleSeat;
+import com.eventticketing.domain.scheduleseat.ScheduleSeatRepository;
+import com.eventticketing.domain.scheduleseat.ScheduleSeatStatus;
 import com.eventticketing.dto.reservation.ReservationHoldRequest;
 import com.eventticketing.dto.reservation.ReservationResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,7 +19,6 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -41,7 +42,7 @@ class ReservationServiceRedisTest {
     private EventScheduleRepository eventScheduleRepository;
 
     @Mock
-    private SeatRepository seatRepository;
+    private ScheduleSeatRepository scheduleSeatRepository;
 
     @Mock
     private StringRedisTemplate redisTemplate;
@@ -57,25 +58,23 @@ class ReservationServiceRedisTest {
                 reservationRepository,
                 memberRepository,
                 eventScheduleRepository,
-                seatRepository,
+                scheduleSeatRepository,
                 redisTemplate
         );
     }
 
-    @DisplayName("holdWithRedis_success")
+    @DisplayName("Redis 방식으로 좌석 선점에 성공한다")
     @Test
     void holdWithRedis_success() {
         //given
         ReservationHoldRequest request = createHoldRequest(1L);
         givenRedisHoldAcquired(1L, 1L);
-        when(memberRepository.existsById(1L)).thenReturn(true);
-        when(eventScheduleRepository.existsById(1L)).thenReturn(true);
-        when(seatRepository.existsById(1L)).thenReturn(true);
-        when(reservationRepository.existsByScheduleIdAndSeatIdAndStatusIn(
-                eq(1L),
-                eq(1L),
-                eq(List.of(ReservationStatus.HOLD, ReservationStatus.RESERVED))
-        )).thenReturn(false);
+        when(scheduleSeatRepository.holdIfAvailable(
+                1L,
+                1L,
+                ScheduleSeatStatus.AVAILABLE,
+                ScheduleSeatStatus.HOLD
+        )).thenReturn(1);
         when(reservationRepository.save(any(Reservation.class)))
                 .thenAnswer(invocation -> savedReservation(invocation.getArgument(0), 1L));
 
@@ -86,114 +85,108 @@ class ReservationServiceRedisTest {
         assertThat(response.id()).isEqualTo(1L);
         assertThat(response.memberId()).isEqualTo(1L);
         assertThat(response.scheduleId()).isEqualTo(1L);
-        assertThat(response.seatId()).isEqualTo(1L);
+        assertThat(response.scheduleSeatId()).isEqualTo(1L);
         assertThat(response.status()).isEqualTo(ReservationStatus.HOLD);
         assertThat(response.holdExpiredAt()).isNotNull();
     }
 
-    @DisplayName("holdWithRedis_alreadyHeldByRedis_fail")
+    @DisplayName("Redis에 이미 선점 키가 있으면 좌석 선점에 실패한다")
     @Test
     void holdWithRedis_alreadyHeldByRedis_fail() {
         //given
         ReservationHoldRequest request = createHoldRequest(1L);
-        String holdKey = "event-ticketing:schedule:1:seat:1:hold";
+        String holdKey = "event-ticketing:schedule:1:schedule-seat:1:hold";
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.setIfAbsent(eq(holdKey), eq("1"), eq(Duration.ofMinutes(5)))).thenReturn(false);
 
         //when then
         assertThatThrownBy(() -> reservationService.holdWithRedis(1L, request))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Seat is not available.");
+                .hasMessage("Schedule seat is not available.");
     }
 
-    @DisplayName("holdWithRedis_missingMember_fail")
+    @DisplayName("조건부 좌석 UPDATE에 실패하면 Redis 선점 키를 삭제한다")
     @Test
-    void holdWithRedis_missingMember_fail() {
+    void holdWithRedis_updateFailed_fail() {
         //given
         ReservationHoldRequest request = createHoldRequest(1L);
         givenRedisHoldAcquired(1L, 1L);
-        when(memberRepository.existsById(1L)).thenReturn(false);
-
-        //when then
-        assertThatThrownBy(() -> reservationService.holdWithRedis(1L, request))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Member not found.");
-
-        verify(redisTemplate).delete("event-ticketing:schedule:1:seat:1:hold");
-    }
-
-    @DisplayName("holdWithRedis_missingSeat_fail")
-    @Test
-    void holdWithRedis_missingSeat_fail() {
-        //given
-        ReservationHoldRequest request = createHoldRequest(1L);
-        givenRedisHoldAcquired(1L, 1L);
-        when(memberRepository.existsById(1L)).thenReturn(true);
-        when(eventScheduleRepository.existsById(1L)).thenReturn(true);
-        when(seatRepository.existsById(1L)).thenReturn(false);
-
-        //when then
-        assertThatThrownBy(() -> reservationService.holdWithRedis(1L, request))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Seat not found.");
-
-        verify(redisTemplate).delete("event-ticketing:schedule:1:seat:1:hold");
-    }
-
-    @DisplayName("holdWithRedis_seatNotAvailable_deletesHoldKey")
-    @Test
-    void holdWithRedis_seatNotAvailable_deletesHoldKey() {
-        //given
-        ReservationHoldRequest request = createHoldRequest(1L);
-        givenRedisHoldAcquired(1L, 1L);
-        when(memberRepository.existsById(1L)).thenReturn(true);
-        when(eventScheduleRepository.existsById(1L)).thenReturn(true);
-        when(seatRepository.existsById(1L)).thenReturn(true);
-        when(reservationRepository.existsByScheduleIdAndSeatIdAndStatusIn(
-                eq(1L),
-                eq(1L),
-                eq(List.of(ReservationStatus.HOLD, ReservationStatus.RESERVED))
-        )).thenReturn(true);
+        when(scheduleSeatRepository.holdIfAvailable(
+                1L,
+                1L,
+                ScheduleSeatStatus.AVAILABLE,
+                ScheduleSeatStatus.HOLD
+        )).thenReturn(0);
 
         //when then
         assertThatThrownBy(() -> reservationService.holdWithRedis(1L, request))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Seat is not available.");
+                .hasMessage("Schedule seat is not available.");
 
-        verify(redisTemplate).delete("event-ticketing:schedule:1:seat:1:hold");
+        verify(redisTemplate).delete("event-ticketing:schedule:1:schedule-seat:1:hold");
     }
 
-    @DisplayName("confirm_success")
+    @DisplayName("만료 스케줄러가 좌석을 복구했으면 Redis 방식으로 다시 선점에 성공한다")
+    @Test
+    void holdWithRedis_expiredHold_success() {
+        //given
+        ReservationHoldRequest request = createHoldRequest(1L);
+        givenRedisHoldAcquired(1L, 1L);
+        when(scheduleSeatRepository.holdIfAvailable(
+                1L,
+                1L,
+                ScheduleSeatStatus.AVAILABLE,
+                ScheduleSeatStatus.HOLD
+        )).thenReturn(1);
+        when(reservationRepository.save(any(Reservation.class)))
+                .thenAnswer(invocation -> savedReservation(invocation.getArgument(0), 2L));
+
+        //when
+        ReservationResponse response = reservationService.holdWithRedis(1L, request);
+
+        //then
+        assertThat(response.status()).isEqualTo(ReservationStatus.HOLD);
+    }
+
+    @DisplayName("Redis 방식 예약 확정에 성공한다")
     @Test
     void confirm_success() {
         //given
         Reservation reservation = holdReservation(1L, 1L, 1L);
+        ScheduleSeat scheduleSeat = scheduleSeat(1L);
+        scheduleSeat.hold();
         when(reservationRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(reservation));
+        when(scheduleSeatRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(scheduleSeat));
 
         //when
         ReservationResponse response = reservationService.confirm(1L, 1L);
 
         //then
         assertThat(response.status()).isEqualTo(ReservationStatus.RESERVED);
-        verify(redisTemplate).delete("event-ticketing:schedule:1:seat:1:hold");
+        assertThat(scheduleSeat.getStatus()).isEqualTo(ScheduleSeatStatus.RESERVED);
+        verify(redisTemplate).delete("event-ticketing:schedule:1:schedule-seat:1:hold");
     }
 
-    @DisplayName("expire_success")
+    @DisplayName("Redis 방식 예약 만료에 성공한다")
     @Test
     void expire_success() {
         //given
         Reservation reservation = holdReservation(1L, 1L, 1L);
+        ScheduleSeat scheduleSeat = scheduleSeat(1L);
+        scheduleSeat.hold();
         when(reservationRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(reservation));
+        when(scheduleSeatRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(scheduleSeat));
 
         //when
         ReservationResponse response = reservationService.expire(1L, 1L);
 
         //then
         assertThat(response.status()).isEqualTo(ReservationStatus.EXPIRED);
-        verify(redisTemplate).delete("event-ticketing:schedule:1:seat:1:hold");
+        assertThat(scheduleSeat.getStatus()).isEqualTo(ScheduleSeatStatus.AVAILABLE);
+        verify(redisTemplate).delete("event-ticketing:schedule:1:schedule-seat:1:hold");
     }
 
-    @DisplayName("confirm_notOwner_fail")
+    @DisplayName("선점한 회원이 아니면 예약 확정에 실패한다")
     @Test
     void confirm_notOwner_fail() {
         //given
@@ -205,10 +198,10 @@ class ReservationServiceRedisTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Reservation is not owned by member.");
 
-        verify(redisTemplate, never()).delete("event-ticketing:schedule:1:seat:1:hold");
+        verify(redisTemplate, never()).delete("event-ticketing:schedule:1:schedule-seat:1:hold");
     }
 
-    @DisplayName("confirm_expiredHold_fail")
+    @DisplayName("선점 시간이 만료되면 예약 확정에 실패한다")
     @Test
     void confirm_expiredHold_fail() {
         //given
@@ -221,20 +214,20 @@ class ReservationServiceRedisTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("Reservation hold has expired.");
 
-        verify(redisTemplate, never()).delete("event-ticketing:schedule:1:seat:1:hold");
+        verify(redisTemplate, never()).delete("event-ticketing:schedule:1:schedule-seat:1:hold");
     }
 
-    private void givenRedisHoldAcquired(Long memberId, Long seatId) {
-        String holdKey = "event-ticketing:schedule:%d:seat:%d:hold".formatted(seatId, seatId);
+    private void givenRedisHoldAcquired(Long memberId, Long scheduleSeatId) {
+        String holdKey = "event-ticketing:schedule:%d:schedule-seat:%d:hold".formatted(scheduleSeatId, scheduleSeatId);
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.setIfAbsent(eq(holdKey), eq(String.valueOf(memberId)), eq(Duration.ofMinutes(5))))
                 .thenReturn(true);
     }
 
-    private ReservationHoldRequest createHoldRequest(Long seatId) {
+    private ReservationHoldRequest createHoldRequest(Long scheduleSeatId) {
         return ReservationHoldRequest.builder()
-                .scheduleId(seatId)
-                .seatId(seatId)
+                .scheduleId(scheduleSeatId)
+                .scheduleSeatId(scheduleSeatId)
                 .build();
     }
 
@@ -243,8 +236,14 @@ class ReservationServiceRedisTest {
         return reservation;
     }
 
-    private Reservation holdReservation(Long id, Long memberId, Long seatId) {
-        Reservation reservation = Reservation.hold(memberId, 1L, seatId);
+    private ScheduleSeat scheduleSeat(Long id) {
+        ScheduleSeat scheduleSeat = ScheduleSeat.create(1L, "A" + id);
+        ReflectionTestUtils.setField(scheduleSeat, "id", id);
+        return scheduleSeat;
+    }
+
+    private Reservation holdReservation(Long id, Long memberId, Long scheduleSeatId) {
+        Reservation reservation = Reservation.hold(memberId, 1L, scheduleSeatId);
         ReflectionTestUtils.setField(reservation, "id", id);
         return reservation;
     }

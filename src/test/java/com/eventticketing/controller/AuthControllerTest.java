@@ -53,7 +53,7 @@ class AuthControllerTest {
         SecurityContextHolder.clearContext();
     }
 
-    @DisplayName("login_success")
+    @DisplayName("로그인에 성공한다")
     @Test
     void login_success() throws Exception {
         //given
@@ -79,7 +79,7 @@ class AuthControllerTest {
         verify(authService).login(any(LoginRequest.class));
     }
 
-    @DisplayName("login_invalidCredential_fail")
+    @DisplayName("잘못된 인증 정보로 로그인에 실패한다")
     @Test
     void login_invalidCredential_fail() throws Exception {
         //given
@@ -100,7 +100,7 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.message").value("Invalid login id or password."));
     }
 
-    @DisplayName("reissue_success")
+    @DisplayName("리프레시 토큰으로 토큰 재발급에 성공한다")
     @Test
     void reissue_success() throws Exception {
         //given
@@ -117,7 +117,7 @@ class AuthControllerTest {
         verify(authService).reissue(eq(new TokenReissueRequest("old-refresh-token")));
     }
 
-    @DisplayName("reissue_invalidRefreshToken_fail")
+    @DisplayName("잘못된 리프레시 토큰이면 토큰 재발급에 실패한다")
     @Test
     void reissue_invalidRefreshToken_fail() throws Exception {
         //given
@@ -132,7 +132,7 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.message").value("Invalid refresh token."));
     }
 
-    @DisplayName("logout_success")
+    @DisplayName("로그아웃에 성공한다")
     @Test
     void logout_success() throws Exception {
         //given

@@ -1,10 +1,13 @@
 ###
-POST http://localhost:8080/api/seats
+POST http://localhost:8080/api/schedule-seats
 Content-Type: application/json
 Authorization: Bearer
 
 {
-  "seatNumber": "A1"
+  "scheduleId": 1,
+  "venueSeatId": 1
 }
 
 ###
+GET http://localhost:8080/api/event-schedules/1/seats
+Authorization: Bearer

@@ -48,7 +48,7 @@ class ReservationControllerTest {
         SecurityContextHolder.clearContext();
     }
 
-    @DisplayName("holdWithConditionalUpdate_success")
+    @DisplayName("조건부 업데이트 방식으로 좌석 선점 API 호출에 성공한다")
     @Test
     void holdWithConditionalUpdate_success() throws Exception {
         //given
@@ -64,19 +64,19 @@ class ReservationControllerTest {
                         .content("""
                                 {
                                   "scheduleId": 100,
-                                  "seatId": 10
+                                  "scheduleSeatId": 10
                                 }
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value(1L))
                 .andExpect(jsonPath("$.data.memberId").value(1L))
-                .andExpect(jsonPath("$.data.seatId").value(10L))
+                .andExpect(jsonPath("$.data.scheduleSeatId").value(10L))
                 .andExpect(jsonPath("$.data.status").value("HOLD"));
 
         verify(reservationService).holdWithConditionalUpdate(eq(1L), any(ReservationHoldRequest.class));
     }
 
-    @DisplayName("holdWithRedis_success")
+    @DisplayName("Redis 방식으로 좌석 선점 API 호출에 성공한다")
     @Test
     void holdWithRedis_success() throws Exception {
         //given
@@ -91,7 +91,7 @@ class ReservationControllerTest {
                         .content("""
                                 {
                                   "scheduleId": 100,
-                                  "seatId": 10
+                                  "scheduleSeatId": 10
                                 }
                                 """))
                 .andExpect(status().isOk())
@@ -100,7 +100,7 @@ class ReservationControllerTest {
         verify(reservationService).holdWithRedis(eq(1L), any(ReservationHoldRequest.class));
     }
 
-    @DisplayName("holdWithPessimisticLock_success")
+    @DisplayName("비관적 락 방식으로 좌석 선점 API 호출에 성공한다")
     @Test
     void holdWithPessimisticLock_success() throws Exception {
         //given
@@ -115,7 +115,7 @@ class ReservationControllerTest {
                         .content("""
                                 {
                                   "scheduleId": 100,
-                                  "seatId": 10
+                                  "scheduleSeatId": 10
                                 }
                                 """))
                 .andExpect(status().isOk())
@@ -124,7 +124,7 @@ class ReservationControllerTest {
         verify(reservationService).holdWithPessimisticLock(eq(1L), any(ReservationHoldRequest.class));
     }
 
-    @DisplayName("confirm_success")
+    @DisplayName("예약 확정 API 호출에 성공한다")
     @Test
     void confirm_success() throws Exception {
         //given
@@ -150,7 +150,7 @@ class ReservationControllerTest {
         verify(reservationService).confirm(eq(1L), eq(1L));
     }
 
-    @DisplayName("expire_success")
+    @DisplayName("예약 만료 API 호출에 성공한다")
     @Test
     void expire_success() throws Exception {
         //given

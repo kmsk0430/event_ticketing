@@ -2,7 +2,9 @@ package com.eventticketing.domain.reservation;
 
 import com.eventticketing.domain.event.EventScheduleRepository;
 import com.eventticketing.domain.member.MemberRepository;
-import com.eventticketing.domain.seat.SeatRepository;
+import com.eventticketing.domain.scheduleseat.ScheduleSeat;
+import com.eventticketing.domain.scheduleseat.ScheduleSeatRepository;
+import com.eventticketing.domain.scheduleseat.ScheduleSeatStatus;
 import com.eventticketing.dto.reservation.ReservationHoldRequest;
 import com.eventticketing.dto.reservation.ReservationResponse;
 import jakarta.transaction.Transactional;
@@ -23,44 +25,80 @@ public class ReservationService {
     private final ReservationRepository reservationRepository;
     private final MemberRepository memberRepository;
     private final EventScheduleRepository eventScheduleRepository;
-    private final SeatRepository seatRepository;
+    private final ScheduleSeatRepository scheduleSeatRepository;
     private final StringRedisTemplate redisTemplate;
 
     public ReservationResponse holdWithRedis(Long memberId, ReservationHoldRequest request) {
-        String holdKey = holdKey(request.scheduleId(), request.seatId());
+        String holdKey = holdKey(request.scheduleId(), request.scheduleSeatId());
         Boolean acquired = redisTemplate.opsForValue()
                 .setIfAbsent(holdKey, String.valueOf(memberId), HOLD_TTL);
 
         if (!Boolean.TRUE.equals(acquired)) {
-            throw new IllegalStateException("Seat is not available.");
+            throw new IllegalStateException("Schedule seat is not available.");
         }
 
         try {
-            if (!memberRepository.existsById(memberId)) {
-                throw new IllegalArgumentException("Member not found.");
-            }
-
-            if (!eventScheduleRepository.existsById(request.scheduleId())) {
-                throw new IllegalArgumentException("Event schedule not found.");
-            }
-            if (!seatRepository.existsById(request.seatId())) {
-                throw new IllegalArgumentException("Seat not found.");
-            }
-            if (reservationRepository.existsByScheduleIdAndSeatIdAndStatusIn(
+            int updated = scheduleSeatRepository.holdIfAvailable(
+                    request.scheduleSeatId(),
                     request.scheduleId(),
-                    request.seatId(),
-                    List.of(ReservationStatus.HOLD, ReservationStatus.RESERVED)
-            )) {
-                throw new IllegalStateException("Seat is not available.");
+                    ScheduleSeatStatus.AVAILABLE,
+                    ScheduleSeatStatus.HOLD
+            );
+            if (updated == 0) {
+                throw new IllegalStateException("Schedule seat is not available.");
             }
 
-            Reservation reservation = Reservation.hold(memberId, request.scheduleId(), request.seatId());
+            Reservation reservation = Reservation.hold(memberId, request.scheduleId(), request.scheduleSeatId());
             Reservation savedReservation = reservationRepository.save(reservation);
 
             return ReservationResponse.from(savedReservation);
         } catch (RuntimeException exception) {
             redisTemplate.delete(holdKey);
             throw exception;
+        }
+    }
+
+    public ReservationResponse confirm(Long memberId, Long reservationId) {
+        Reservation reservation = reservationRepository.findByIdForUpdate(reservationId)
+                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+        validateReservationOwner(memberId, reservation);
+
+        reservation.confirm();
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
+                .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+        scheduleSeat.reserve();
+        redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
+
+        return ReservationResponse.from(reservation);
+    }
+
+    public ReservationResponse expire(Long memberId, Long reservationId) {
+        Reservation reservation = reservationRepository.findByIdForUpdate(reservationId)
+                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+        validateReservationOwner(memberId, reservation);
+
+        reservation.expire();
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
+                .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+        scheduleSeat.available();
+        redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
+
+        return ReservationResponse.from(reservation);
+    }
+
+    private String holdKey(Long scheduleId, Long scheduleSeatId) {
+        return "event-ticketing:schedule:%d:schedule-seat:%d:hold".formatted(scheduleId, scheduleSeatId);
+    }
+
+    private void validateReservationOwner(Long memberId, Reservation reservation) {
+        if (!reservation.getMemberId().equals(memberId)) {
+            throw new IllegalArgumentException("Reservation is not owned by member.");
+        }
+    }
+
+    private void validateScheduleSeat(Long scheduleId, ScheduleSeat scheduleSeat) {
+        if (!scheduleSeat.getScheduleId().equals(scheduleId)) {
+            throw new IllegalArgumentException("Schedule seat does not belong to event schedule.");
         }
     }
 
@@ -72,18 +110,32 @@ public class ReservationService {
         if (!eventScheduleRepository.existsById(request.scheduleId())) {
             throw new IllegalArgumentException("Event schedule not found.");
         }
-        if (!seatRepository.existsById(request.seatId())) {
-            throw new IllegalArgumentException("Seat not found.");
-        }
-        if (reservationRepository.existsByScheduleIdAndSeatIdAndStatusIn(
+
+        int updated = scheduleSeatRepository.holdIfAvailable(
+                request.scheduleSeatId(),
                 request.scheduleId(),
-                request.seatId(),
-                List.of(ReservationStatus.HOLD, ReservationStatus.RESERVED)
-        )) {
-            throw new IllegalStateException("Seat is not available.");
+                ScheduleSeatStatus.AVAILABLE,
+                ScheduleSeatStatus.HOLD
+        );
+        if (updated == 0) {
+            if (!scheduleSeatRepository.existsById(request.scheduleSeatId())) {
+                throw new IllegalArgumentException("Schedule seat not found.");
+            }
+            if (!scheduleSeatRepository.existsByIdAndScheduleId(request.scheduleSeatId(), request.scheduleId())) {
+                throw new IllegalArgumentException("Schedule seat does not belong to event schedule.");
+            }
+            throw new IllegalStateException("Schedule seat is not available.");
         }
 
-        Reservation reservation = Reservation.hold(memberId, request.scheduleId(), request.seatId());
+        if (reservationRepository.existsByScheduleIdAndScheduleSeatIdAndStatusIn(
+                request.scheduleId(),
+                request.scheduleSeatId(),
+                List.of(ReservationStatus.HOLD, ReservationStatus.RESERVED)
+        )) {
+            throw new IllegalStateException("Schedule seat is not available.");
+        }
+
+        Reservation reservation = Reservation.hold(memberId, request.scheduleId(), request.scheduleSeatId());
         Reservation savedReservation = reservationRepository.save(reservation);
 
         return ReservationResponse.from(savedReservation);
@@ -97,52 +149,27 @@ public class ReservationService {
         if (!eventScheduleRepository.existsById(request.scheduleId())) {
             throw new IllegalArgumentException("Event schedule not found.");
         }
-        if (!seatRepository.existsById(request.seatId())) {
-            throw new IllegalArgumentException("Seat not found.");
-        }
-        if (reservationRepository.existsByScheduleIdAndSeatIdAndStatusIn(
-                request.scheduleId(),
-                request.seatId(),
-                List.of(ReservationStatus.HOLD, ReservationStatus.RESERVED)
-        )) {
-            throw new IllegalStateException("Seat is not available.");
+
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(request.scheduleSeatId())
+                .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+        validateScheduleSeat(request.scheduleId(), scheduleSeat);
+        if (scheduleSeat.getStatus() != ScheduleSeatStatus.AVAILABLE) {
+            throw new IllegalStateException("Schedule seat is not available.");
         }
 
-        Reservation reservation = Reservation.hold(memberId, request.scheduleId(), request.seatId());
+        if (reservationRepository.existsByScheduleIdAndScheduleSeatIdAndStatusIn(
+                request.scheduleId(),
+                request.scheduleSeatId(),
+                List.of(ReservationStatus.HOLD, ReservationStatus.RESERVED)
+        )) {
+            throw new IllegalStateException("Schedule seat is not available.");
+        }
+
+        scheduleSeat.hold();
+
+        Reservation reservation = Reservation.hold(memberId, request.scheduleId(), request.scheduleSeatId());
         Reservation savedReservation = reservationRepository.save(reservation);
 
         return ReservationResponse.from(savedReservation);
-    }
-
-    public ReservationResponse confirm(Long memberId, Long reservationId) {
-        Reservation reservation = reservationRepository.findByIdForUpdate(reservationId)
-                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
-        validateReservationOwner(memberId, reservation);
-
-        reservation.confirm();
-        redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getSeatId()));
-
-        return ReservationResponse.from(reservation);
-    }
-
-    public ReservationResponse expire(Long memberId, Long reservationId) {
-        Reservation reservation = reservationRepository.findByIdForUpdate(reservationId)
-                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
-        validateReservationOwner(memberId, reservation);
-
-        reservation.expire();
-        redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getSeatId()));
-
-        return ReservationResponse.from(reservation);
-    }
-
-    private String holdKey(Long scheduleId, Long seatId) {
-        return "event-ticketing:schedule:%d:seat:%d:hold".formatted(scheduleId, seatId);
-    }
-
-    private void validateReservationOwner(Long memberId, Reservation reservation) {
-        if (!reservation.getMemberId().equals(memberId)) {
-            throw new IllegalArgumentException("Reservation is not owned by member.");
-        }
     }
 }

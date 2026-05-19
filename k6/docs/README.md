@@ -12,7 +12,7 @@
 
 ## 좌석 생성 부하 테스트
 
-`/seats` API가 생성된 좌석 ID를 반환하므로, 이 스크립트는 별도 준비 데이터 없이 실행할 수 있다.
+`/schedule-seats` API가 생성된 좌석 ID를 반환하므로, 이 스크립트는 별도 준비 데이터 없이 실행할 수 있다.
 
 ```powershell
 k6 run .\k6\seat-create-load.js
@@ -26,7 +26,7 @@ k6 run -e VUS=50 -e DURATION=1m .\k6\seat-create-load.js
 
 ## 예약 선점 경합 테스트
 
-여러 사용자가 같은 좌석을 동시에 선점하려는 상황을 테스트한다. 정상적인 경우 정확히 한 요청만 성공하고, 나머지는 `Seat is not available` 응답으로 실패해야 한다.
+여러 사용자가 같은 좌석을 동시에 선점하려는 상황을 테스트한다. 정상적인 경우 정확히 한 요청만 성공하고, 나머지는 `Schedule seat is not available` 응답으로 실패해야 한다.
 
 스크립트는 `setup()`에서 좌석 1개와 `MEMBER_COUNT`명의 회원을 생성한 뒤, 같은 좌석에 대해 동시 hold 요청을 보낸다.
 
@@ -92,7 +92,7 @@ k6 run -e HOLD_IMPL=pessimistic -e SCENARIO=once_warm -e MEMBER_COUNT=500 -e VUS
 - `WARM_UP_SPREAD_SECONDS`: hold 요청 전 warm-up ping을 분산할 시간. 기본값은 `START_DELAY_SECONDS`.
 - `SETUP_TIMEOUT`: `setup()` 최대 실행 시간. 기본값은 `60s`.
 - `HOLD_IMPL=db`: `/reservations/conditional/hold` 경로를 사용한다.
-- `HOLD_IMPL=redis`: `/reservations/redis/hold` 경로를 사용한다.
+- `HOLD_IMPL=redis`: `/reservations/hold` 경로를 사용한다.
 - `HOLD_IMPL=pessimistic`: `/reservations/pessimistic/hold` 경로를 사용한다.
 
 API 서버 주소가 다르면 `BASE_URL`을 지정한다.

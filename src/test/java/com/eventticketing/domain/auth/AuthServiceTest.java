@@ -66,7 +66,7 @@ class AuthServiceTest {
         );
     }
 
-    @DisplayName("login_success")
+    @DisplayName("로그인에 성공하면 토큰을 발급한다")
     @Test
     void login_success() {
         //given
@@ -90,7 +90,7 @@ class AuthServiceTest {
         );
     }
 
-    @DisplayName("login_invalidPassword_fail")
+    @DisplayName("비밀번호가 일치하지 않으면 로그인에 실패한다")
     @Test
     void login_invalidPassword_fail() {
         //given
@@ -103,7 +103,7 @@ class AuthServiceTest {
                 .hasMessage("Invalid login id or password.");
     }
 
-    @DisplayName("reissue_success")
+    @DisplayName("저장된 리프레시 토큰으로 토큰 재발급에 성공한다")
     @Test
     void reissue_success() {
         //given
@@ -126,7 +126,7 @@ class AuthServiceTest {
         );
     }
 
-    @DisplayName("reissue_mismatchedRefreshToken_fail")
+    @DisplayName("저장된 리프레시 토큰과 다르면 토큰 재발급에 실패한다")
     @Test
     void reissue_mismatchedRefreshToken_fail() {
         //given
@@ -139,7 +139,7 @@ class AuthServiceTest {
                 .hasMessage("Invalid refresh token.");
     }
 
-    @DisplayName("logout_success")
+    @DisplayName("로그아웃하면 리프레시 토큰을 삭제하고 액세스 토큰을 차단한다")
     @Test
     void logout_success() {
         //given

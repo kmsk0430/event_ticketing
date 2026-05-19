@@ -1,0 +1,203 @@
+package com.eventticketing.domain.venue;
+
+import com.eventticketing.dto.venue.VenueCreateRequest;
+import com.eventticketing.dto.venue.VenueResponse;
+import com.eventticketing.dto.venue.VenueSeatBulkCreateRequest;
+import com.eventticketing.dto.venue.VenueSeatCreateRequest;
+import com.eventticketing.dto.venue.VenueSeatResponse;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+@ActiveProfiles("test")
+@Transactional
+@SpringBootTest
+class VenueServiceTest {
+
+    @Autowired
+    private VenueService venueService;
+
+    @Autowired
+    private VenueRepository venueRepository;
+
+    @Autowired
+    private VenueSeatRepository venueSeatRepository;
+
+    @DisplayName("장소 생성에 성공한다")
+    @Test
+    void venueCreate_success() {
+        //given
+        VenueCreateRequest request = VenueCreateRequest.builder()
+                .name("Concert Hall A")
+                .address("Seoul")
+                .build();
+
+        //when
+        VenueResponse response = venueService.create(request);
+
+        //then
+        Venue venue = venueRepository.findById(response.id()).orElseThrow();
+
+        assertThat(venue.getName()).isEqualTo("Concert Hall A");
+        assertThat(venue.getAddress()).isEqualTo("Seoul");
+    }
+
+    @DisplayName("장소 좌석 단건 생성에 성공한다")
+    @Test
+    void venueSeatCreate_success() {
+        //given
+        VenueResponse venue = createVenue();
+        VenueSeatCreateRequest request = VenueSeatCreateRequest.builder()
+                .section("A")
+                .rowName("1")
+                .seatNumber("1")
+                .x(100)
+                .y(80)
+                .seatType(VenueSeatType.NORMAL)
+                .build();
+
+        //when
+        VenueSeatResponse response = venueService.createSeat(venue.id(), request);
+
+        //then
+        VenueSeat venueSeat = venueSeatRepository.findById(response.id()).orElseThrow();
+
+        assertThat(venueSeat.getVenueId()).isEqualTo(venue.id());
+        assertThat(venueSeat.getSection()).isEqualTo("A");
+        assertThat(venueSeat.getRowName()).isEqualTo("1");
+        assertThat(venueSeat.getSeatNumber()).isEqualTo("1");
+        assertThat(venueSeat.getX()).isEqualTo(100);
+        assertThat(venueSeat.getY()).isEqualTo(80);
+        assertThat(venueSeat.getSeatType()).isEqualTo(VenueSeatType.NORMAL);
+        assertThat(venueSeat.isActive()).isTrue();
+    }
+
+    @DisplayName("존재하지 않는 장소의 좌석 생성은 실패한다")
+    @Test
+    void venueSeatCreate_missingVenue_fail() {
+        //given
+        VenueSeatCreateRequest request = VenueSeatCreateRequest.builder()
+                .section("A")
+                .rowName("1")
+                .seatNumber("1")
+                .x(100)
+                .y(80)
+                .seatType(VenueSeatType.NORMAL)
+                .build();
+
+        //when then
+        assertThatThrownBy(() -> venueService.createSeat(999L, request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Venue not found.");
+    }
+
+    @DisplayName("중복된 장소 좌석 생성은 실패한다")
+    @Test
+    void venueSeatCreate_duplicate_fail() {
+        //given
+        VenueResponse venue = createVenue();
+        VenueSeatCreateRequest request = VenueSeatCreateRequest.builder()
+                .section("A")
+                .rowName("1")
+                .seatNumber("1")
+                .x(100)
+                .y(80)
+                .seatType(VenueSeatType.NORMAL)
+                .build();
+        venueService.createSeat(venue.id(), request);
+
+        //when then
+        assertThatThrownBy(() -> venueService.createSeat(venue.id(), request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Venue seat already exists.");
+    }
+
+    @DisplayName("장소 좌석 벌크 생성에 성공한다")
+    @Test
+    void venueSeatBulkCreate_success() {
+        //given
+        VenueResponse venue = createVenue();
+        VenueSeatBulkCreateRequest request = VenueSeatBulkCreateRequest.builder()
+                .section("A")
+                .rowName("1")
+                .startNumber(1)
+                .endNumber(3)
+                .startX(100)
+                .startY(80)
+                .gapX(28)
+                .seatType(VenueSeatType.NORMAL)
+                .build();
+
+        //when
+        List<VenueSeatResponse> responses = venueService.createSeats(venue.id(), request);
+
+        //then
+        assertThat(responses).hasSize(3);
+        assertThat(responses).extracting(VenueSeatResponse::seatNumber)
+                .containsExactly("1", "2", "3");
+        assertThat(responses).extracting(VenueSeatResponse::x)
+                .containsExactly(100, 128, 156);
+    }
+
+    @DisplayName("좌석 벌크 생성 범위가 잘못되면 실패한다")
+    @Test
+    void venueSeatBulkCreate_invalidRange_fail() {
+        //given
+        VenueResponse venue = createVenue();
+        VenueSeatBulkCreateRequest request = VenueSeatBulkCreateRequest.builder()
+                .section("A")
+                .rowName("1")
+                .startNumber(5)
+                .endNumber(3)
+                .startX(100)
+                .startY(80)
+                .gapX(28)
+                .seatType(VenueSeatType.NORMAL)
+                .build();
+
+        //when then
+        assertThatThrownBy(() -> venueService.createSeats(venue.id(), request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("startNumber must be less than or equal to endNumber.");
+    }
+
+    @DisplayName("장소 좌석 목록 조회에 성공한다")
+    @Test
+    void getVenueSeats_success() {
+        //given
+        VenueResponse venue = createVenue();
+        venueService.createSeats(venue.id(), VenueSeatBulkCreateRequest.builder()
+                .section("A")
+                .rowName("1")
+                .startNumber(1)
+                .endNumber(2)
+                .startX(100)
+                .startY(80)
+                .gapX(28)
+                .seatType(VenueSeatType.NORMAL)
+                .build());
+
+        //when
+        List<VenueSeatResponse> responses = venueService.getSeats(venue.id());
+
+        //then
+        assertThat(responses).hasSize(2);
+        assertThat(responses).extracting(VenueSeatResponse::seatNumber)
+                .containsExactly("1", "2");
+    }
+
+    private VenueResponse createVenue() {
+        return venueService.create(VenueCreateRequest.builder()
+                .name("Concert Hall A")
+                .address("Seoul")
+                .build());
+    }
+}

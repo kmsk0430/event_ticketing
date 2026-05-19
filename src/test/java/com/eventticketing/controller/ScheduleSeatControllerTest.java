@@ -1,9 +1,9 @@
 package com.eventticketing.controller;
 
-import com.eventticketing.domain.seat.SeatService;
-import com.eventticketing.domain.seat.SeatStatus;
-import com.eventticketing.dto.seat.SeatCreateRequest;
-import com.eventticketing.dto.seat.SeatResponse;
+import com.eventticketing.domain.scheduleseat.ScheduleSeatService;
+import com.eventticketing.domain.scheduleseat.ScheduleSeatStatus;
+import com.eventticketing.dto.scheduleseat.ScheduleSeatCreateRequest;
+import com.eventticketing.dto.scheduleseat.ScheduleSeatResponse;
 import com.eventticketing.global.config.security.jwt.JwtAuthenticationFilter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,12 +21,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(SeatController.class)
+@WebMvcTest(ScheduleSeatController.class)
 @AutoConfigureMockMvc(addFilters = false)
-class SeatControllerTest {
+class ScheduleSeatControllerTest {
 
     @MockitoBean
-    private SeatService seatService;
+    private ScheduleSeatService ScheduleSeatService;
 
     @MockitoBean
     private JwtAuthenticationFilter jwtAuthenticationFilter;
@@ -34,42 +34,46 @@ class SeatControllerTest {
     @Autowired
     private MockMvc mockMvc;
 
-    @DisplayName("create_success")
+    @DisplayName("스케줄 좌석 생성 API 호출에 성공한다")
     @Test
     void create_success() throws Exception {
         //given
-        when(seatService.create(any(SeatCreateRequest.class)))
-                .thenReturn(new SeatResponse(1L, "A-1", SeatStatus.AVAILABLE));
+        when(ScheduleSeatService.create(any(ScheduleSeatCreateRequest.class)))
+                .thenReturn(new ScheduleSeatResponse(1L, 10L, 20L, "A", "1", "A-1", 100, 80, null, ScheduleSeatStatus.AVAILABLE));
 
         //when then
-        mockMvc.perform(post("/seats")
+        mockMvc.perform(post("/schedule-seats")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
-                                  "seatNumber": "A-1"
+                                  "scheduleId": 10,
+                                  "venueSeatId": 20
                                 }
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value(1L))
+                .andExpect(jsonPath("$.data.scheduleId").value(10L))
+                .andExpect(jsonPath("$.data.venueSeatId").value(20L))
                 .andExpect(jsonPath("$.data.seatNumber").value("A-1"))
                 .andExpect(jsonPath("$.data.status").value("AVAILABLE"));
 
-        verify(seatService).create(any(SeatCreateRequest.class));
+        verify(ScheduleSeatService).create(any(ScheduleSeatCreateRequest.class));
     }
 
-    @DisplayName("create_unhandledException_fail")
+    @DisplayName("스케줄 좌석 생성 중 예외가 발생하면 실패 응답을 반환한다")
     @Test
     void create_unhandledException_fail() throws Exception {
         //given
-        when(seatService.create(any(SeatCreateRequest.class)))
+        when(ScheduleSeatService.create(any(ScheduleSeatCreateRequest.class)))
                 .thenThrow(new RuntimeException("database connection failed"));
 
         //when & then
-        mockMvc.perform(post("/seats")
+        mockMvc.perform(post("/schedule-seats")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
-                                  "seatNumber": "A-1"
+                                  "scheduleId": 10,
+                                  "venueSeatId": 20
                                 }
                                 """))
                 .andExpect(status().isInternalServerError())

@@ -9,7 +9,7 @@ public record ReservationResponse(
         Long id,
         Long memberId,
         Long scheduleId,
-        Long seatId,
+        Long scheduleSeatId,
         ReservationStatus status,
         LocalDateTime holdExpiredAt
 ) {
@@ -19,7 +19,7 @@ public record ReservationResponse(
                 reservation.getId(),
                 reservation.getMemberId(),
                 reservation.getScheduleId(),
-                reservation.getSeatId(),
+                reservation.getScheduleSeatId(),
                 reservation.getStatus(),
                 reservation.getHoldExpiredAt()
         );

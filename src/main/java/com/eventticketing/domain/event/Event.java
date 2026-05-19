@@ -23,14 +23,19 @@ public class Event extends BaseEntity {
     @Column(nullable = false)
     private String title;
 
+    @Column(nullable = false)
+    private Long venueId;
+
     @Builder
-    private Event(String title) {
+    private Event(String title, Long venueId) {
         this.title = title;
+        this.venueId = venueId;
     }
 
-    public static Event create(String title) {
+    public static Event create(String title, Long venueId) {
         return Event.builder()
                 .title(title)
+                .venueId(venueId)
                 .build();
     }
 }
