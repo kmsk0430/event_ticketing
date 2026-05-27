@@ -155,7 +155,7 @@ class ReservationServiceRedisTest {
         Reservation reservation = holdReservation(1L, 1L, 1L);
         ScheduleSeat scheduleSeat = scheduleSeat(1L);
         scheduleSeat.hold();
-        when(reservationRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(reservation));
+        when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L)).thenReturn(Optional.of(reservation));
         when(scheduleSeatRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(scheduleSeat));
 
         //when
@@ -174,7 +174,7 @@ class ReservationServiceRedisTest {
         Reservation reservation = holdReservation(1L, 1L, 1L);
         ScheduleSeat scheduleSeat = scheduleSeat(1L);
         scheduleSeat.hold();
-        when(reservationRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(reservation));
+        when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L)).thenReturn(Optional.of(reservation));
         when(scheduleSeatRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(scheduleSeat));
 
         //when
@@ -191,12 +191,12 @@ class ReservationServiceRedisTest {
     void confirm_notOwner_fail() {
         //given
         Reservation reservation = holdReservation(1L, 1L, 1L);
-        when(reservationRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(reservation));
+        when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 2L)).thenReturn(Optional.empty());
 
         //when then
         assertThatThrownBy(() -> reservationService.confirm(2L, 1L))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Reservation is not owned by member.");
+                .hasMessage("Reservation not found.");
 
         verify(redisTemplate, never()).delete("event-ticketing:schedule:1:schedule-seat:1:hold");
     }
@@ -207,7 +207,7 @@ class ReservationServiceRedisTest {
         //given
         Reservation reservation = holdReservation(1L, 1L, 1L);
         ReflectionTestUtils.setField(reservation, "holdExpiredAt", LocalDateTime.now().minusMinutes(1));
-        when(reservationRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(reservation));
+        when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L)).thenReturn(Optional.of(reservation));
 
         //when then
         assertThatThrownBy(() -> reservationService.confirm(1L, 1L))

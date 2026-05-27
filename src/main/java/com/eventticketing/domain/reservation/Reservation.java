@@ -11,7 +11,8 @@ import java.time.LocalDateTime;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Table(indexes = {
         @Index(name = "idx_reservation_schedule_seat_status", columnList = "schedule_id, schedule_seat_id, status"),
-        @Index(name = "idx_reservation_status_hold_expired_at", columnList = "status, hold_expired_at")
+        @Index(name = "idx_reservation_status_hold_expired_at", columnList = "status, hold_expired_at"),
+        @Index(name = "idx_reservation_member_created_at", columnList = "member_id, created_at")
 })
 public class Reservation extends BaseEntity {
 

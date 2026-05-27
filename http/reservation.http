@@ -8,3 +8,13 @@ Authorization: Bearer
   "scheduleSeatId": 1
 }
 ###
+
+GET http://localhost:8080/api/reservations/me
+Authorization: Bearer
+
+###
+
+GET http://localhost:8080/api/reservations/1
+Authorization: Bearer
+
+###

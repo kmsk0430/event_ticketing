@@ -8,11 +8,14 @@ import com.eventticketing.global.response.ApiResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 @RestController
 @RequiredArgsConstructor
@@ -26,6 +29,21 @@ public class ReservationController {
             @RequestBody @Valid ReservationHoldRequest request
     ) {
         return ApiResponse.ok(reservationService.holdWithRedis(principal.id(), request));
+    }
+
+    @GetMapping("/reservations/me")
+    public ApiResponse<List<ReservationResponse>> getMyReservations(
+            @AuthenticationPrincipal MemberPrincipal principal
+    ) {
+        return ApiResponse.ok(reservationService.getMyReservations(principal.id()));
+    }
+
+    @GetMapping("/reservations/{reservationId}")
+    public ApiResponse<ReservationResponse> getReservation(
+            @AuthenticationPrincipal MemberPrincipal principal,
+            @PathVariable Long reservationId
+    ) {
+        return ApiResponse.ok(reservationService.getReservation(principal.id(), reservationId));
     }
 
     @PatchMapping("/reservations/{reservationId}/confirm")

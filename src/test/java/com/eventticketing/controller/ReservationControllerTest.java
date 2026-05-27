@@ -25,6 +25,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -122,6 +123,42 @@ class ReservationControllerTest {
                 .andExpect(jsonPath("$.data.status").value("HOLD"));
 
         verify(reservationService).holdWithPessimisticLock(eq(1L), any(ReservationHoldRequest.class));
+    }
+
+    @DisplayName("내 예약 목록 조회 API 호출에 성공한다")
+    @Test
+    void getMyReservations_success() throws Exception {
+        //given
+        MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
+        SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
+        when(reservationService.getMyReservations(1L)).thenReturn(List.of(holdResponse()));
+
+        //when then
+        mockMvc.perform(get("/reservations/me"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].id").value(1L))
+                .andExpect(jsonPath("$.data[0].memberId").value(1L))
+                .andExpect(jsonPath("$.data[0].status").value("HOLD"));
+
+        verify(reservationService).getMyReservations(1L);
+    }
+
+    @DisplayName("예약 상세 조회 API 호출에 성공한다")
+    @Test
+    void getReservation_success() throws Exception {
+        //given
+        MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
+        SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
+        when(reservationService.getReservation(1L, 1L)).thenReturn(holdResponse());
+
+        //when then
+        mockMvc.perform(get("/reservations/1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(1L))
+                .andExpect(jsonPath("$.data.memberId").value(1L))
+                .andExpect(jsonPath("$.data.status").value("HOLD"));
+
+        verify(reservationService).getReservation(1L, 1L);
     }
 
     @DisplayName("예약 확정 API 호출에 성공한다")

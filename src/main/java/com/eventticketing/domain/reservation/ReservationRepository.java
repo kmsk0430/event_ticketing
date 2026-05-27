@@ -17,8 +17,15 @@ import java.util.Collection;
 public interface ReservationRepository extends JpaRepository<Reservation, Long> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select r from Reservation r where r.id = :id")
-    Optional<Reservation> findByIdForUpdate(@Param("id") Long id);
+    @Query("select r from Reservation r where r.id = :id and r.memberId = :memberId")
+    Optional<Reservation> findByIdAndMemberIdForUpdate(
+            @Param("id") Long id,
+            @Param("memberId") Long memberId
+    );
+
+    Optional<Reservation> findByIdAndMemberId(Long id, Long memberId);
+
+    List<Reservation> findAllByMemberIdOrderByCreatedAtDesc(Long memberId);
 
     boolean existsByScheduleIdAndScheduleSeatIdAndStatusIn(
             Long scheduleId,

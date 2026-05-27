@@ -59,9 +59,8 @@ public class ReservationService {
     }
 
     public ReservationResponse confirm(Long memberId, Long reservationId) {
-        Reservation reservation = reservationRepository.findByIdForUpdate(reservationId)
+        Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(reservationId, memberId)
                 .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
-        validateReservationOwner(memberId, reservation);
 
         reservation.confirm();
         ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
@@ -72,10 +71,22 @@ public class ReservationService {
         return ReservationResponse.from(reservation);
     }
 
-    public ReservationResponse expire(Long memberId, Long reservationId) {
-        Reservation reservation = reservationRepository.findByIdForUpdate(reservationId)
+    public List<ReservationResponse> getMyReservations(Long memberId) {
+        return reservationRepository.findAllByMemberIdOrderByCreatedAtDesc(memberId).stream()
+                .map(ReservationResponse::from)
+                .toList();
+    }
+
+    public ReservationResponse getReservation(Long memberId, Long reservationId) {
+        Reservation reservation = reservationRepository.findByIdAndMemberId(reservationId, memberId)
                 .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
-        validateReservationOwner(memberId, reservation);
+
+        return ReservationResponse.from(reservation);
+    }
+
+    public ReservationResponse expire(Long memberId, Long reservationId) {
+        Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(reservationId, memberId)
+                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
 
         reservation.expire();
         ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
@@ -88,12 +99,6 @@ public class ReservationService {
 
     private String holdKey(Long scheduleId, Long scheduleSeatId) {
         return "event-ticketing:schedule:%d:schedule-seat:%d:hold".formatted(scheduleId, scheduleSeatId);
-    }
-
-    private void validateReservationOwner(Long memberId, Reservation reservation) {
-        if (!reservation.getMemberId().equals(memberId)) {
-            throw new IllegalArgumentException("Reservation is not owned by member.");
-        }
     }
 
     private void validateScheduleSeat(Long scheduleId, ScheduleSeat scheduleSeat) {
