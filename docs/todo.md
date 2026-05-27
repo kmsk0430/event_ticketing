@@ -186,6 +186,43 @@ prod: validate
 schema migration: Flyway 또는 Liquibase 도입
 ```
 
+### 8. Git 브랜치 워크플로우 정리
+
+회사 협업에서는 `main` 또는 `develop` 브랜치에 직접 작업하지 않고, 기능별 브랜치를 만들어 작업한 뒤 PR/MR로 병합하는 흐름을 사용한다. 이 프로젝트에서도 기능 단위 브랜치 흐름을 연습해두면 좋다.
+
+기본 흐름:
+
+```text
+git switch main
+git pull
+git switch -c feature/reservation-cancel
+
+작업
+
+git status
+git add .
+git commit -m "feat: 예약 취소 API 추가"
+git push origin feature/reservation-cancel
+```
+
+브랜치 이름 예시:
+
+```text
+feature/reservation-cancel
+feature/event-query
+fix/reservation-expire
+refactor/auth-token
+docs/api-docs
+```
+
+주요 고려사항:
+
+- 작업 시작 전 기준 브랜치를 최신화한다.
+- 기능 하나당 브랜치 하나를 사용한다.
+- 커밋 후 원격 브랜치에 push하고 PR/MR을 만든다.
+- 리뷰와 테스트가 끝난 뒤 기준 브랜치에 병합한다.
+- 병합이 끝난 브랜치는 삭제한다.
+
 ## 추천 진행 순서
 
 ```text
@@ -196,8 +233,9 @@ schema migration: Flyway 또는 Liquibase 도입
 5. 테스트용 예약 API 분리
 6. 결제 흐름
 7. DB 마이그레이션
+8. Git 브랜치 워크플로우 정리
 ```
 
 ## 판단 근거
 
-예약 조회는 완료되었으므로 다음 사용자 기능 공백은 예약 취소다. 이벤트/회차 조회는 사용자가 공연을 선택하는 입구이고, Prometheus + Grafana 모니터링은 좌석 선점 동시성 처리와 k6 부하 테스트 결과를 더 설득력 있게 보여준다. 권한 분리와 테스트 API 정리는 운영 품질을 높이는 작업이고, 결제와 DB 마이그레이션은 서비스 완성도를 높이는 다음 단계로 둔다.
+예약 조회는 완료되었으므로 다음 사용자 기능 공백은 예약 취소다. 이벤트/회차 조회는 사용자가 공연을 선택하는 입구이고, Prometheus + Grafana 모니터링은 좌석 선점 동시성 처리와 k6 부하 테스트 결과를 더 설득력 있게 보여준다. 권한 분리와 테스트 API 정리는 운영 품질을 높이는 작업이고, 결제와 DB 마이그레이션은 서비스 완성도를 높이는 다음 단계로 둔다. Git 브랜치 워크플로우는 기능 자체는 아니지만 회사 협업을 위해 따로 정리하고 연습할 항목으로 둔다.
