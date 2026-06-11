@@ -6,6 +6,7 @@ import com.eventticketing.domain.member.Member;
 import com.eventticketing.domain.member.MemberRepository;
 import com.eventticketing.domain.scheduleseat.ScheduleSeat;
 import com.eventticketing.domain.scheduleseat.ScheduleSeatRepository;
+import com.eventticketing.domain.scheduleseat.ScheduleSeatStatus;
 import com.eventticketing.dto.reservation.ReservationHoldRequest;
 import com.eventticketing.dto.reservation.ReservationResponse;
 import org.junit.jupiter.api.DisplayName;
@@ -104,6 +105,91 @@ class ReservationServiceTest {
         assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.EXPIRED);
     }
 
+    @DisplayName("예약 취소에 성공하고 좌석이 다시 사용 가능 상태가 된다")
+    @Test
+    void cancel_success() {
+        //given
+        Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
+        EventSchedule schedule = eventScheduleRepository.save(createSchedule());
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1"));
+        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+                member.getId(),
+                createHoldRequest(schedule.getId(), scheduleSeat.getId())
+        );
+        reservationService.confirm(member.getId(), holdResponse.id());
+
+        //when
+        ReservationResponse response = reservationService.cancel(member.getId(), holdResponse.id());
+
+        //then
+        Reservation reservation = reservationRepository.findById(response.id()).orElseThrow();
+        ScheduleSeat canceledSeat = scheduleSeatRepository.findById(scheduleSeat.getId()).orElseThrow();
+
+        assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.CANCELED);
+        assertThat(canceledSeat.getStatus()).isEqualTo(ScheduleSeatStatus.AVAILABLE);
+    }
+
+    @DisplayName("확정 전 선점(HOLD) 상태인 예약도 취소할 수 있다")
+    @Test
+    void cancel_holdReservation_success() {
+        //given
+        Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
+        EventSchedule schedule = eventScheduleRepository.save(createSchedule());
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1"));
+        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+                member.getId(),
+                createHoldRequest(schedule.getId(), scheduleSeat.getId())
+        );
+
+        //when
+        ReservationResponse response = reservationService.cancel(member.getId(), holdResponse.id());
+
+        //then
+        Reservation reservation = reservationRepository.findById(response.id()).orElseThrow();
+        ScheduleSeat canceledSeat = scheduleSeatRepository.findById(scheduleSeat.getId()).orElseThrow();
+
+        assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.CANCELED);
+        assertThat(canceledSeat.getStatus()).isEqualTo(ScheduleSeatStatus.AVAILABLE);
+    }
+
+    @DisplayName("다른 회원의 예약 취소는 실패한다")
+    @Test
+    void cancel_notOwner_fail() {
+        //given
+        Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
+        Member otherMember = memberRepository.save(Member.create("member2", "1234", "test", "01022222222"));
+        EventSchedule schedule = eventScheduleRepository.save(createSchedule());
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1"));
+        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+                member.getId(),
+                createHoldRequest(schedule.getId(), scheduleSeat.getId())
+        );
+
+        //when then
+        assertThatThrownBy(() -> reservationService.cancel(otherMember.getId(), holdResponse.id()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Reservation not found.");
+    }
+
+    @DisplayName("이미 만료된 예약은 취소할 수 없다")
+    @Test
+    void cancel_expiredReservation_fail() {
+        //given
+        Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
+        EventSchedule schedule = eventScheduleRepository.save(createSchedule());
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1"));
+        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+                member.getId(),
+                createHoldRequest(schedule.getId(), scheduleSeat.getId())
+        );
+        reservationService.expire(member.getId(), holdResponse.id());
+
+        //when then
+        assertThatThrownBy(() -> reservationService.cancel(member.getId(), holdResponse.id()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Only hold or reserved reservation can be canceled.");
+    }
+
     @DisplayName("내 예약 목록 조회에 성공한다")
     @Test
     void getMyReservations_success() {
@@ -121,8 +207,8 @@ class ReservationServiceTest {
 
         //then
         assertThat(responses).hasSize(1);
-        assertThat(responses.getFirst().id()).isEqualTo(holdResponse.id());
-        assertThat(responses.getFirst().memberId()).isEqualTo(member.getId());
+        assertThat(responses.get(0).id()).isEqualTo(holdResponse.id());
+        assertThat(responses.get(0).memberId()).isEqualTo(member.getId());
     }
 
     @DisplayName("예약 상세 조회에 성공한다")

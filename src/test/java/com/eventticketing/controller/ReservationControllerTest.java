@@ -212,6 +212,31 @@ class ReservationControllerTest {
         verify(reservationService).expire(1L, 1L);
     }
 
+    @DisplayName("예약 취소 API 호출에 성공한다")
+    @Test
+    void cancel_success() throws Exception {
+        //given
+        MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
+        SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
+        ReservationResponse response = new ReservationResponse(
+                1L,
+                1L,
+                100L,
+                10L,
+                ReservationStatus.CANCELED,
+                LocalDateTime.of(2026, 5, 10, 10, 5)
+        );
+        when(reservationService.cancel(1L, 1L)).thenReturn(response);
+
+        //when then
+        mockMvc.perform(patch("/reservations/1/cancel"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(1L))
+                .andExpect(jsonPath("$.data.status").value("CANCELED"));
+
+        verify(reservationService).cancel(1L, 1L);
+    }
+
     private ReservationResponse holdResponse() {
         return new ReservationResponse(
                 1L,

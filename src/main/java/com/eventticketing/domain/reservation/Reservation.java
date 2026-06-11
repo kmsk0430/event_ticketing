@@ -73,6 +73,13 @@ public class Reservation extends BaseEntity {
         this.status = ReservationStatus.EXPIRED;
     }
 
+    public void cancel() {
+        if (this.status != ReservationStatus.HOLD && this.status != ReservationStatus.RESERVED) {
+            throw new IllegalStateException("Only hold or reserved reservation can be canceled.");
+        }
+        this.status = ReservationStatus.CANCELED;
+    }
+
     public boolean isHoldExpired(LocalDateTime now) {
         return this.status == ReservationStatus.HOLD && this.holdExpiredAt.isBefore(now);
     }

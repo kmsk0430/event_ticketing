@@ -62,6 +62,14 @@ public class ReservationController {
         return ApiResponse.ok(reservationService.expire(principal.id(), reservationId));
     }
 
+    @PatchMapping("/reservations/{reservationId}/cancel")
+    public ApiResponse<ReservationResponse> cancel(
+            @AuthenticationPrincipal MemberPrincipal principal,
+            @PathVariable Long reservationId
+    ) {
+        return ApiResponse.ok(reservationService.cancel(principal.id(), reservationId));
+    }
+
     //test
     @PostMapping("/reservations/conditional/hold")
     public ApiResponse<ReservationResponse> holdWithConditionalUpdate(

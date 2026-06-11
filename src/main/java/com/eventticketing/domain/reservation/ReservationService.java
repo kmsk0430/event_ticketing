@@ -97,6 +97,19 @@ public class ReservationService {
         return ReservationResponse.from(reservation);
     }
 
+    public ReservationResponse cancel(Long memberId, Long reservationId) {
+        Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(reservationId, memberId)
+                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+
+        reservation.cancel();
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
+                .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+        scheduleSeat.available();
+        redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
+
+        return ReservationResponse.from(reservation);
+    }
+
     private String holdKey(Long scheduleId, Long scheduleSeatId) {
         return "event-ticketing:schedule:%d:schedule-seat:%d:hold".formatted(scheduleId, scheduleSeatId);
     }
