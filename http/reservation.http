@@ -18,3 +18,8 @@ GET http://localhost:8080/api/reservations/1
 Authorization: Bearer
 
 ###
+
+PATCH http://localhost:8080/api/reservations/1/cancel
+Authorization: Bearer
+
+###
