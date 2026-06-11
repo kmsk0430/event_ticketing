@@ -45,7 +45,7 @@ public class MemberServiceTest {
         MemberResponse response = memberService.create(request);
 
         //then
-        Member member = memberRepository.findAll().getFirst();
+        Member member = memberRepository.findAll().get(0);
 
         assertThat(member).isNotNull();
         assertThat(member.getName()).isEqualTo("test");
