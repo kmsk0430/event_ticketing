@@ -1,0 +1,54 @@
+name: CI
+
+# 언제 실행되는가:
+# - main 으로의 PR
+# - main 에 push 될 때
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    name: Build & Test
+    runs-on: ubuntu-latest
+
+    # 일반 테스트(test)는 Redis가 필요 없지만(StringRedisTemplate를 Mock 처리),
+    # 안전을 위해 Redis를 띄워둔다. 실제 Redis를 쓰는 동시성 테스트는
+    # @Tag("performance")로 분리돼 이 잡에서는 실행하지 않는다.
+    services:
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run tests
+        run: ./gradlew test --no-daemon
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: build/reports/tests/test
+          retention-days: 7
