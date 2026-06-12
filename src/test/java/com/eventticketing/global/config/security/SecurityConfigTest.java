@@ -35,6 +35,20 @@ class SecurityConfigTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @DisplayName("비로그인 사용자가 Prometheus 메트릭을 조회할 수 있다")
+    @Test
+    void prometheusMetrics_permitAll() throws Exception {
+        mockMvc.perform(get("/actuator/prometheus"))
+                .andExpect(status().isOk());
+    }
+
+    @DisplayName("비로그인 사용자는 일반 Actuator metrics endpoint를 조회할 수 없다")
+    @Test
+    void actuatorMetrics_requiresAuthentication() throws Exception {
+        mockMvc.perform(get("/actuator/metrics"))
+                .andExpect(status().isUnauthorized());
+    }
+
     @DisplayName("비로그인 사용자는 이벤트를 생성할 수 없다")
     @Test
     void createEvent_requiresAuthentication() throws Exception {

@@ -24,6 +24,7 @@
 - 예약 취소
 - 만료된 선점 예약을 처리하는 스케줄러
 - k6 기반 좌석 선점 부하 테스트
+- Prometheus + Grafana 로컬 모니터링 설정 (Docker 실행 검증 대기)
 
 ## 완료
 
@@ -57,21 +58,33 @@ GET /event-schedules/{scheduleId}      회차 상세
 - `includeEnded`(기본 `false`)가 `false`면 `endsAt`이 현재 시각 이후인 회차만 반환해 종료된 회차를 제외한다.
 - 단건 조회 시 없는 이벤트는 `Event not found.`, 없는 회차는 `Event schedule not found.`로 처리한다(기존 컨벤션에 맞춰 `IllegalArgumentException`).
 
-## 우선순위
-
-### 1. Prometheus + Grafana 모니터링
+### Prometheus + Grafana 모니터링 (설정 완료 / Docker 실행 검증 대기)
 
 이 프로젝트는 좌석 선점 동시성 처리와 k6 부하 테스트가 중요한 강점이다. Prometheus와 Grafana를 붙이면 부하 테스트 중 서버 상태를 수치와 대시보드로 확인할 수 있다.
 
-추가 범위:
+구현한 범위:
 
 ```text
 Spring Boot Actuator
 Micrometer Prometheus registry
 Prometheus 설정
 Grafana 대시보드
-docker-compose.yml
+docker-compose.monitoring.yml
+docs/monitoring.md
 ```
+
+확인 완료:
+
+- `/api/actuator/prometheus`가 Prometheus 형식 메트릭을 반환한다.
+- `/api/actuator/metrics`는 인증이 필요하다.
+- Prometheus/Grafana 설정 파일의 YAML/JSON 문법을 확인했다.
+- 전체 테스트가 통과했다.
+
+남은 확인:
+
+- Docker Desktop 설치 후 `docker compose -f docker-compose.monitoring.yml up -d` 실행
+- Prometheus target `event-ticketing-api`가 `UP`인지 확인
+- Grafana `Event Ticketing Overview` 대시보드가 자동 등록되는지 확인
 
 확인 가능한 지표:
 
@@ -103,6 +116,21 @@ management:
 
 ```text
 http://localhost:8080/api/actuator/prometheus
+```
+
+## 우선순위
+
+### 1. Docker 설치 후 모니터링 실행 검증
+
+Docker Desktop 설치 후 Prometheus와 Grafana를 실제로 실행해 Spring Boot 앱을 scrape하고 대시보드가 정상 표시되는지 확인한다.
+
+확인할 항목:
+
+```text
+Prometheus target UP
+Grafana datasource 연결
+Grafana dashboard 자동 등록
+k6 테스트 중 HTTP/JVM/Tomcat/HikariCP 지표 표시
 ```
 
 ### 2. 관리자/사용자 권한 분리
@@ -225,7 +253,7 @@ docs/api-docs
 ## 추천 진행 순서
 
 ```text
-1. Prometheus + Grafana 모니터링
+1. Docker 설치 후 모니터링 실행 검증
 2. 관리자/사용자 권한 분리
 3. 테스트용 예약 API 분리
 4. 결제 흐름
@@ -235,4 +263,4 @@ docs/api-docs
 
 ## 판단 근거
 
-이벤트/회차 조회까지 완료되어 사용자가 공연을 선택하는 입구가 갖춰졌다. 다음으로는 Prometheus + Grafana 모니터링이 좌석 선점 동시성 처리와 k6 부하 테스트 결과를 더 설득력 있게 보여준다. 권한 분리와 테스트 API 정리는 운영 품질을 높이는 작업이고, 결제와 DB 마이그레이션은 서비스 완성도를 높이는 다음 단계로 둔다. Git 브랜치 워크플로우는 기능 자체는 아니지만 회사 협업을 위해 따로 정리하고 연습할 항목으로 둔다.
+이벤트/회차 조회와 Prometheus + Grafana 모니터링 설정까지 완료되어 사용자가 공연을 선택하는 입구와 부하 테스트 중 서버 상태를 보는 기반이 갖춰졌다. Docker 설치 후 실제 Prometheus scrape와 Grafana 대시보드 표시를 확인한 뒤, 권한 분리와 테스트 API 정리로 운영 품질을 높이고 결제와 DB 마이그레이션으로 서비스 완성도를 높인다. Git 브랜치 워크플로우는 기능 자체는 아니지만 회사 협업을 위해 따로 정리하고 연습할 항목으로 둔다.

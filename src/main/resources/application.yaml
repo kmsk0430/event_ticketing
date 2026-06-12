@@ -45,6 +45,24 @@ server:
     session:
       timeout: 60m
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      show-details: always
+    prometheus:
+      access: read-only
+  metrics:
+    tags:
+      application: ${spring.application.name}
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+
 jwt:
   secret: event-ticketing-jwt-secret-key-for-local-development-must-be-long-enough
   access-token-expiration: 30m
