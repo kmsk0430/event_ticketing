@@ -56,7 +56,7 @@ public class Reservation extends BaseEntity {
                 .build();
     }
 
-    public void confirm() {
+    public void confirmPaid() {
         if (this.status != ReservationStatus.HOLD) {
             throw new IllegalStateException("Only hold reservation can be confirmed.");
         }
@@ -82,5 +82,14 @@ public class Reservation extends BaseEntity {
 
     public boolean isHoldExpired(LocalDateTime now) {
         return this.status == ReservationStatus.HOLD && this.holdExpiredAt.isBefore(now);
+    }
+
+    public void validatePayable() {
+        if (this.status != ReservationStatus.HOLD) {
+            throw new IllegalStateException("Only hold reservation can be paid.");
+        }
+        if (this.holdExpiredAt.isBefore(LocalDateTime.now())) {
+            throw new IllegalStateException("Reservation hold has expired.");
+        }
     }
 }

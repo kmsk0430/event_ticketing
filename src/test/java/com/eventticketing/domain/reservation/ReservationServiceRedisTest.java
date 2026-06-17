@@ -2,6 +2,7 @@ package com.eventticketing.domain.reservation;
 
 import com.eventticketing.domain.event.EventScheduleRepository;
 import com.eventticketing.domain.member.MemberRepository;
+import com.eventticketing.domain.payment.PaymentRepository;
 import com.eventticketing.domain.scheduleseat.ScheduleSeat;
 import com.eventticketing.domain.scheduleseat.ScheduleSeatRepository;
 import com.eventticketing.domain.scheduleseat.ScheduleSeatStatus;
@@ -48,6 +49,9 @@ class ReservationServiceRedisTest {
     private StringRedisTemplate redisTemplate;
 
     @Mock
+    private PaymentRepository paymentRepository;
+
+    @Mock
     private ValueOperations<String, String> valueOperations;
 
     private ReservationService reservationService;
@@ -59,7 +63,8 @@ class ReservationServiceRedisTest {
                 memberRepository,
                 eventScheduleRepository,
                 scheduleSeatRepository,
-                redisTemplate
+                redisTemplate,
+                paymentRepository
         );
     }
 
@@ -148,9 +153,9 @@ class ReservationServiceRedisTest {
         assertThat(response.status()).isEqualTo(ReservationStatus.HOLD);
     }
 
-    @DisplayName("Redis 방식 예약 확정에 성공한다")
+    @DisplayName("Redis 방식 결제 완료 예약 확정에 성공한다")
     @Test
-    void confirm_success() {
+    void confirmPaid_success() {
         //given
         Reservation reservation = holdReservation(1L, 1L, 1L);
         ScheduleSeat scheduleSeat = scheduleSeat(1L);
@@ -159,7 +164,7 @@ class ReservationServiceRedisTest {
         when(scheduleSeatRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(scheduleSeat));
 
         //when
-        ReservationResponse response = reservationService.confirm(1L, 1L);
+        ReservationResponse response = reservationService.confirmPaid(1L, 1L);
 
         //then
         assertThat(response.status()).isEqualTo(ReservationStatus.RESERVED);
@@ -167,9 +172,9 @@ class ReservationServiceRedisTest {
         verify(redisTemplate).delete("event-ticketing:schedule:1:schedule-seat:1:hold");
     }
 
-    @DisplayName("Redis 방식 예약 만료에 성공한다")
+    @DisplayName("Redis 방식 예약 취소에 성공한다")
     @Test
-    void expire_success() {
+    void cancel_success() {
         //given
         Reservation reservation = holdReservation(1L, 1L, 1L);
         ScheduleSeat scheduleSeat = scheduleSeat(1L);
@@ -178,41 +183,25 @@ class ReservationServiceRedisTest {
         when(scheduleSeatRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(scheduleSeat));
 
         //when
-        ReservationResponse response = reservationService.expire(1L, 1L);
+        ReservationResponse response = reservationService.cancel(1L, 1L);
 
         //then
-        assertThat(response.status()).isEqualTo(ReservationStatus.EXPIRED);
+        assertThat(response.status()).isEqualTo(ReservationStatus.CANCELED);
         assertThat(scheduleSeat.getStatus()).isEqualTo(ScheduleSeatStatus.AVAILABLE);
         verify(redisTemplate).delete("event-ticketing:schedule:1:schedule-seat:1:hold");
     }
 
-    @DisplayName("선점한 회원이 아니면 예약 확정에 실패한다")
+    @DisplayName("선점한 회원이 아니면 결제 완료 예약 확정에 실패한다")
     @Test
-    void confirm_notOwner_fail() {
+    void confirmPaid_notOwner_fail() {
         //given
         Reservation reservation = holdReservation(1L, 1L, 1L);
         when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 2L)).thenReturn(Optional.empty());
 
         //when then
-        assertThatThrownBy(() -> reservationService.confirm(2L, 1L))
+        assertThatThrownBy(() -> reservationService.confirmPaid(2L, 1L))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Reservation not found.");
-
-        verify(redisTemplate, never()).delete("event-ticketing:schedule:1:schedule-seat:1:hold");
-    }
-
-    @DisplayName("선점 시간이 만료되면 예약 확정에 실패한다")
-    @Test
-    void confirm_expiredHold_fail() {
-        //given
-        Reservation reservation = holdReservation(1L, 1L, 1L);
-        ReflectionTestUtils.setField(reservation, "holdExpiredAt", LocalDateTime.now().minusMinutes(1));
-        when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L)).thenReturn(Optional.of(reservation));
-
-        //when then
-        assertThatThrownBy(() -> reservationService.confirm(1L, 1L))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Reservation hold has expired.");
 
         verify(redisTemplate, never()).delete("event-ticketing:schedule:1:schedule-seat:1:hold");
     }

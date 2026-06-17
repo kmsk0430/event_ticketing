@@ -1,0 +1,122 @@
+package com.eventticketing.controller;
+
+import com.eventticketing.domain.payment.PaymentProvider;
+import com.eventticketing.domain.payment.PaymentService;
+import com.eventticketing.domain.payment.PaymentStatus;
+import com.eventticketing.dto.payment.PaymentReadyResponse;
+import com.eventticketing.dto.payment.PaymentResponse;
+import com.eventticketing.global.config.security.jwt.JwtAuthenticationFilter;
+import com.eventticketing.global.config.security.jwt.MemberPrincipal;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.List;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(PaymentController.class)
+@AutoConfigureMockMvc(addFilters = false)
+class PaymentControllerTest {
+
+    @MockitoBean
+    private PaymentService paymentService;
+
+    @MockitoBean
+    private JwtAuthenticationFilter jwtAuthenticationFilter;
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
+    }
+
+    @DisplayName("Toss 결제 준비 API 호출에 성공한다")
+    @Test
+    void ready_success() throws Exception {
+        //given
+        MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
+        SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
+        when(paymentService.ready(eq(1L), any()))
+                .thenReturn(new PaymentReadyResponse(
+                        10L,
+                        1L,
+                        "order-1",
+                        10000L,
+                        PaymentStatus.READY,
+                        "test_ck_sample",
+                        "Reservation 1",
+                        "http://localhost/success",
+                        "http://localhost/fail"
+                ));
+
+        //when then
+        mockMvc.perform(post("/payments/toss/ready")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "reservationId": 1
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paymentId").value(10L))
+                .andExpect(jsonPath("$.data.status").value("READY"))
+                .andExpect(jsonPath("$.data.clientKey").value("test_ck_sample"));
+
+        verify(paymentService).ready(eq(1L), any());
+    }
+
+    @DisplayName("Toss 결제 승인 API 호출에 성공한다")
+    @Test
+    void confirm_success() throws Exception {
+        //given
+        MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
+        SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
+        when(paymentService.confirm(eq(1L), any()))
+                .thenReturn(new PaymentResponse(
+                        10L,
+                        1L,
+                        "order-1",
+                        "payment-key",
+                        10000L,
+                        PaymentStatus.APPROVED,
+                        PaymentProvider.TOSS
+                ));
+
+        //when then
+        mockMvc.perform(post("/payments/toss/confirm")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "paymentKey": "payment-key",
+                                  "orderId": "order-1",
+                                  "amount": 10000
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paymentId").value(10L))
+                .andExpect(jsonPath("$.data.status").value("APPROVED"));
+
+        verify(paymentService).confirm(eq(1L), any());
+    }
+
+    private UsernamePasswordAuthenticationToken authenticationToken(MemberPrincipal principal) {
+        return new UsernamePasswordAuthenticationToken(principal, "access-token", principal.getAuthorities());
+    }
+}

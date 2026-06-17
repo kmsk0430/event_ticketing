@@ -1,0 +1,184 @@
+package com.eventticketing.domain.payment;
+
+import com.eventticketing.domain.payment.gateway.PaymentCancelResult;
+import com.eventticketing.domain.payment.gateway.PaymentConfirmResult;
+import com.eventticketing.domain.payment.gateway.PaymentGateway;
+import com.eventticketing.domain.reservation.Reservation;
+import com.eventticketing.domain.reservation.ReservationRepository;
+import com.eventticketing.domain.reservation.ReservationService;
+import com.eventticketing.domain.reservation.ReservationStatus;
+import com.eventticketing.dto.payment.PaymentConfirmRequest;
+import com.eventticketing.dto.payment.PaymentReadyRequest;
+import com.eventticketing.dto.payment.PaymentReadyResponse;
+import com.eventticketing.dto.reservation.ReservationResponse;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class PaymentServiceTest {
+
+    @Mock
+    private PaymentRepository paymentRepository;
+
+    @Mock
+    private ReservationRepository reservationRepository;
+
+    @Mock
+    private ReservationService reservationService;
+
+    @Mock
+    private PaymentGateway paymentGateway;
+
+    @Mock
+    private PaymentTransactionService paymentTransactionService;
+
+    private PaymentService paymentService;
+
+    @BeforeEach
+    void setUp() {
+        paymentService = new PaymentService(
+                paymentRepository,
+                reservationRepository,
+                reservationService,
+                paymentGateway,
+                paymentTransactionService
+        );
+        ReflectionTestUtils.setField(paymentService, "tossClientKey", "test_ck_sample");
+        ReflectionTestUtils.setField(paymentService, "tossSuccessUrl", "http://localhost/success");
+        ReflectionTestUtils.setField(paymentService, "tossFailUrl", "http://localhost/fail");
+        ReflectionTestUtils.setField(paymentService, "defaultAmount", 10000L);
+    }
+
+    @DisplayName("Toss 결제 준비에 성공한다")
+    @Test
+    void ready_success() {
+        //given
+        Reservation reservation = holdReservation(1L, 1L);
+        when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L)).thenReturn(Optional.of(reservation));
+        when(paymentRepository.existsByReservationIdAndStatusIn(eq(1L), any()))
+                .thenReturn(false);
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(invocation -> {
+            Payment payment = invocation.getArgument(0);
+            ReflectionTestUtils.setField(payment, "id", 10L);
+            return payment;
+        });
+
+        //when
+        PaymentReadyResponse response = paymentService.ready(1L, new PaymentReadyRequest(1L));
+
+        //then
+        assertThat(response.paymentId()).isEqualTo(10L);
+        assertThat(response.reservationId()).isEqualTo(1L);
+        assertThat(response.amount()).isEqualTo(10000L);
+        assertThat(response.status()).isEqualTo(PaymentStatus.READY);
+        assertThat(response.clientKey()).isEqualTo("test_ck_sample");
+        assertThat(response.orderId()).startsWith("reservation-1-");
+    }
+
+    @DisplayName("결제 금액이 다르면 Toss 승인 전에 실패한다")
+    @Test
+    void confirm_amountMismatch_fail() {
+        //given
+        when(paymentTransactionService.startConfirm(1L, new PaymentConfirmRequest("payment-key", "order-1", 9000L)))
+                .thenThrow(new IllegalArgumentException("Payment amount does not match."));
+
+        //when then
+        assertThatThrownBy(() -> paymentService.confirm(
+                1L,
+                new PaymentConfirmRequest("payment-key", "order-1", 9000L)
+        ))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Payment amount does not match.");
+    }
+
+    @DisplayName("Toss 결제 승인 후 예약을 확정한다")
+    @Test
+    void confirm_success() {
+        //given
+        Payment approvedPayment = approvedPayment(10L, 1L, 1L, "order-1", 10000L, "payment-key");
+        when(paymentTransactionService.startConfirm(1L, new PaymentConfirmRequest("payment-key", "order-1", 10000L)))
+                .thenReturn(new PaymentConfirmOperation(10L, 1L, "order-1", "payment-key", 10000L));
+        when(paymentGateway.confirm("payment-key", "order-1", 10000L))
+                .thenReturn(new PaymentConfirmResult("payment-key", "order-1", 10000L));
+        when(paymentTransactionService.markApproved(10L, "payment-key")).thenReturn(approvedPayment);
+        when(reservationService.confirmPaid(1L, 1L))
+                .thenReturn(new ReservationResponse(1L, 1L, 1L, 1L, ReservationStatus.RESERVED, null));
+
+        //when
+        var response = paymentService.confirm(
+                1L,
+                new PaymentConfirmRequest("payment-key", "order-1", 10000L)
+        );
+
+        //then
+        assertThat(response.status()).isEqualTo(PaymentStatus.APPROVED);
+        assertThat(response.paymentKey()).isEqualTo("payment-key");
+        verify(reservationService).confirmPaid(eq(1L), eq(1L));
+    }
+
+    @DisplayName("예약 확정 실패 시 결제 실패 상태를 기록하고 즉시 취소한다")
+    @Test
+    void confirm_fulfillmentFail_cancelPayment() {
+        //given
+        Payment approvedPayment = approvedPayment(10L, 1L, 1L, "order-1", 10000L, "payment-key");
+        RuntimeException reservationException = new IllegalStateException("Reservation confirmation failed.");
+        when(paymentTransactionService.startConfirm(1L, new PaymentConfirmRequest("payment-key", "order-1", 10000L)))
+                .thenReturn(new PaymentConfirmOperation(10L, 1L, "order-1", "payment-key", 10000L));
+        when(paymentGateway.confirm("payment-key", "order-1", 10000L))
+                .thenReturn(new PaymentConfirmResult("payment-key", "order-1", 10000L));
+        when(paymentTransactionService.markApproved(10L, "payment-key")).thenReturn(approvedPayment);
+        doThrow(reservationException).when(reservationService).confirmPaid(1L, 1L);
+        when(paymentGateway.cancel("payment-key", "Reservation confirmation failed."))
+                .thenReturn(new PaymentCancelResult("payment-key", "order-1", 10000L));
+
+        //when then
+        assertThatThrownBy(() -> paymentService.confirm(
+                1L,
+                new PaymentConfirmRequest("payment-key", "order-1", 10000L)
+        ))
+                .isSameAs(reservationException);
+
+        verify(paymentTransactionService).markFulfillmentFailed(10L);
+        verify(paymentTransactionService).recordFailure(10L, PaymentFailureType.FULFILLMENT_FAILED, reservationException);
+        verify(paymentTransactionService).markCanceling(10L);
+        verify(paymentGateway).cancel("payment-key", "Reservation confirmation failed.");
+        verify(paymentTransactionService).markCanceled(10L);
+    }
+
+    private Reservation holdReservation(Long id, Long memberId) {
+        Reservation reservation = Reservation.hold(memberId, 1L, 1L);
+        ReflectionTestUtils.setField(reservation, "id", id);
+        ReflectionTestUtils.setField(reservation, "holdExpiredAt", LocalDateTime.now().plusMinutes(5));
+        return reservation;
+    }
+
+    private Payment readyPayment(Long id, Long memberId, Long reservationId, String orderId, Long amount) {
+        Payment payment = Payment.ready(memberId, reservationId, orderId, amount, PaymentProvider.TOSS);
+        ReflectionTestUtils.setField(payment, "id", id);
+        return payment;
+    }
+
+    private Payment approvedPayment(Long id, Long memberId, Long reservationId, String orderId, Long amount, String paymentKey) {
+        Payment payment = readyPayment(id, memberId, reservationId, orderId, amount);
+        payment.confirming();
+        payment.approve(paymentKey);
+        return payment;
+    }
+}

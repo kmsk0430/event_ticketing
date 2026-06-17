@@ -1,5 +1,7 @@
 package com.eventticketing.domain.reservation;
 
+import com.eventticketing.domain.payment.PaymentRepository;
+import com.eventticketing.domain.payment.PaymentStatus;
 import com.eventticketing.domain.scheduleseat.ScheduleSeat;
 import com.eventticketing.domain.scheduleseat.ScheduleSeatRepository;
 import jakarta.transaction.Transactional;
@@ -22,6 +24,7 @@ public class ReservationExpireScheduler {
     private final ReservationRepository reservationRepository;
     private final ScheduleSeatRepository scheduleSeatRepository;
     private final StringRedisTemplate redisTemplate;
+    private final PaymentRepository paymentRepository;
 
     @Scheduled(fixedDelay = 30000)
     @Transactional
@@ -43,10 +46,22 @@ public class ReservationExpireScheduler {
                 ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
                         .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
                 scheduleSeat.available();
+                cancelReadyPayments(reservation.getId());
 
                 redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
             }
         }
+    }
+
+    private void cancelReadyPayments(Long reservationId) {
+        paymentRepository.findAllByReservationIdAndStatusIn(
+                reservationId,
+                List.of(PaymentStatus.READY)
+        ).forEach(payment -> {
+            if (payment.getStatus() == PaymentStatus.READY) {
+                payment.cancel();
+            }
+        });
     }
 
     private String holdKey(Long scheduleId, Long scheduleSeatId) {

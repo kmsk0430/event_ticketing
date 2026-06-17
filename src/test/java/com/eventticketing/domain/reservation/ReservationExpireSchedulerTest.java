@@ -1,5 +1,6 @@
 package com.eventticketing.domain.reservation;
 
+import com.eventticketing.domain.payment.PaymentRepository;
 import com.eventticketing.domain.scheduleseat.ScheduleSeat;
 import com.eventticketing.domain.scheduleseat.ScheduleSeatRepository;
 import com.eventticketing.domain.scheduleseat.ScheduleSeatStatus;
@@ -37,6 +38,9 @@ class ReservationExpireSchedulerTest {
     @Mock
     private StringRedisTemplate redisTemplate;
 
+    @Mock
+    private PaymentRepository paymentRepository;
+
     @DisplayName("만료 대상 예약을 만료 처리하고 좌석 상태를 되돌린다")
     @Test
     void expireHolds_success() {
@@ -44,7 +48,8 @@ class ReservationExpireSchedulerTest {
         ReservationExpireScheduler scheduler = new ReservationExpireScheduler(
                 reservationRepository,
                 scheduleSeatRepository,
-                redisTemplate
+                redisTemplate,
+                paymentRepository
         );
         Reservation reservation = expiredReservation(1L, 10L, 20L);
         ScheduleSeat scheduleSeat = heldSeat(20L, 10L);
@@ -71,7 +76,8 @@ class ReservationExpireSchedulerTest {
         ReservationExpireScheduler scheduler = new ReservationExpireScheduler(
                 reservationRepository,
                 scheduleSeatRepository,
-                redisTemplate
+                redisTemplate,
+                paymentRepository
         );
         when(reservationRepository.findExpiredHoldsForUpdate(
                 eq(ReservationStatus.HOLD),
@@ -97,7 +103,8 @@ class ReservationExpireSchedulerTest {
         ReservationExpireScheduler scheduler = new ReservationExpireScheduler(
                 reservationRepository,
                 scheduleSeatRepository,
-                redisTemplate
+                redisTemplate,
+                paymentRepository
         );
         when(reservationRepository.findExpiredHoldsForUpdate(
                 eq(ReservationStatus.HOLD),
@@ -139,7 +146,8 @@ class ReservationExpireSchedulerTest {
         ReservationExpireScheduler scheduler = new ReservationExpireScheduler(
                 reservationRepository,
                 scheduleSeatRepository,
-                redisTemplate
+                redisTemplate,
+                paymentRepository
         );
         ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
         when(reservationRepository.findExpiredHoldsForUpdate(

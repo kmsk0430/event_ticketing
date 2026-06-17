@@ -1,0 +1,159 @@
+package com.eventticketing.domain.payment;
+
+import com.eventticketing.domain.payment.gateway.PaymentConfirmResult;
+import com.eventticketing.domain.payment.gateway.PaymentGateway;
+import com.eventticketing.domain.reservation.Reservation;
+import com.eventticketing.domain.reservation.ReservationRepository;
+import com.eventticketing.domain.reservation.ReservationService;
+import com.eventticketing.dto.payment.PaymentConfirmRequest;
+import com.eventticketing.dto.payment.PaymentReadyRequest;
+import com.eventticketing.dto.payment.PaymentReadyResponse;
+import com.eventticketing.dto.payment.PaymentResponse;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.TransientDataAccessException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class PaymentService {
+
+    private static final int RESERVATION_CONFIRM_MAX_ATTEMPTS = 3;
+    private static final long RESERVATION_CONFIRM_RETRY_DELAY_MILLIS = 100L;
+    private static final String FULFILLMENT_CANCEL_REASON = "Reservation confirmation failed.";
+
+    private final PaymentRepository paymentRepository;
+    private final ReservationRepository reservationRepository;
+    private final ReservationService reservationService;
+    private final PaymentGateway paymentGateway;
+    private final PaymentTransactionService paymentTransactionService;
+
+    @Value("${payment.toss.client-key:}")
+    private String tossClientKey;
+
+    @Value("${payment.toss.success-url:http://localhost:3000/payments/toss/success}")
+    private String tossSuccessUrl;
+
+    @Value("${payment.toss.fail-url:http://localhost:3000/payments/toss/fail}")
+    private String tossFailUrl;
+
+    @Value("${payment.default-amount:10000}")
+    private Long defaultAmount;
+
+    @Transactional
+    public PaymentReadyResponse ready(Long memberId, PaymentReadyRequest request) {
+        Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(request.reservationId(), memberId)
+                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+        reservation.validatePayable();
+
+        if (paymentRepository.existsByReservationIdAndStatusIn(
+                reservation.getId(),
+                List.of(
+                        PaymentStatus.READY,
+                        PaymentStatus.CONFIRMING,
+                        PaymentStatus.APPROVED,
+                        PaymentStatus.FULFILLMENT_FAILED,
+                        PaymentStatus.CANCELING,
+                        PaymentStatus.CANCEL_FAILED
+                )
+        )) {
+            throw new IllegalStateException("Payment already exists.");
+        }
+
+        String orderId = "reservation-%d-%s".formatted(reservation.getId(), UUID.randomUUID());
+        Payment payment = Payment.ready(
+                memberId,
+                reservation.getId(),
+                orderId,
+                defaultAmount,
+                PaymentProvider.TOSS
+        );
+        Payment savedPayment = paymentRepository.save(payment);
+
+        return PaymentReadyResponse.from(
+                savedPayment,
+                tossClientKey,
+                "Reservation " + reservation.getId(),
+                tossSuccessUrl,
+                tossFailUrl
+        );
+    }
+
+    public PaymentResponse confirm(Long memberId, PaymentConfirmRequest request) {
+        PaymentConfirmOperation operation = paymentTransactionService.startConfirm(memberId, request);
+
+        PaymentConfirmResult result;
+        try {
+            result = paymentGateway.confirm(
+                    request.paymentKey(),
+                    request.orderId(),
+                    request.amount()
+            );
+            validateGatewayResult(request, result);
+        } catch (RuntimeException exception) {
+            paymentTransactionService.markConfirmFailed(operation.paymentId(), request.paymentKey());
+            paymentTransactionService.recordFailure(operation.paymentId(), PaymentFailureType.CONFIRM_FAILED, exception);
+            throw exception;
+        }
+
+        Payment approvedPayment = paymentTransactionService.markApproved(operation.paymentId(), result.paymentKey());
+
+        try {
+            confirmReservationWithRetry(memberId, operation.reservationId());
+        } catch (RuntimeException exception) {
+            paymentTransactionService.markFulfillmentFailed(operation.paymentId());
+            paymentTransactionService.recordFailure(operation.paymentId(), PaymentFailureType.FULFILLMENT_FAILED, exception);
+            cancelAfterFulfillmentFailed(operation.paymentId(), result.paymentKey());
+            throw exception;
+        }
+
+        return PaymentResponse.from(approvedPayment);
+    }
+
+    private void validateGatewayResult(PaymentConfirmRequest request, PaymentConfirmResult result) {
+        if (result == null
+                || !request.paymentKey().equals(result.paymentKey())
+                || !request.orderId().equals(result.orderId())
+                || !request.amount().equals(result.amount())) {
+            throw new IllegalStateException("Payment confirm result does not match.");
+        }
+    }
+
+    private void confirmReservationWithRetry(Long memberId, Long reservationId) {
+        for (int attempt = 1; attempt <= RESERVATION_CONFIRM_MAX_ATTEMPTS; attempt++) {
+            try {
+                reservationService.confirmPaid(memberId, reservationId);
+                return;
+            } catch (TransientDataAccessException exception) {
+                if (attempt == RESERVATION_CONFIRM_MAX_ATTEMPTS) {
+                    throw exception;
+                }
+                sleepBeforeRetry(attempt);
+            }
+        }
+    }
+
+    private void sleepBeforeRetry(int attempt) {
+        try {
+            Thread.sleep(RESERVATION_CONFIRM_RETRY_DELAY_MILLIS * attempt);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Reservation confirmation retry interrupted.", exception);
+        }
+    }
+
+    private void cancelAfterFulfillmentFailed(Long paymentId, String paymentKey) {
+        try {
+            paymentTransactionService.markCanceling(paymentId);
+            paymentGateway.cancel(paymentKey, FULFILLMENT_CANCEL_REASON);
+            paymentTransactionService.markCanceled(paymentId);
+        } catch (RuntimeException exception) {
+            paymentTransactionService.markCancelFailed(paymentId);
+            paymentTransactionService.recordFailure(paymentId, PaymentFailureType.CANCEL_FAILED, exception);
+        }
+    }
+}

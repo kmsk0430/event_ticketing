@@ -2,6 +2,8 @@ package com.eventticketing.domain.reservation;
 
 import com.eventticketing.domain.event.EventScheduleRepository;
 import com.eventticketing.domain.member.MemberRepository;
+import com.eventticketing.domain.payment.PaymentRepository;
+import com.eventticketing.domain.payment.PaymentStatus;
 import com.eventticketing.domain.scheduleseat.ScheduleSeat;
 import com.eventticketing.domain.scheduleseat.ScheduleSeatRepository;
 import com.eventticketing.domain.scheduleseat.ScheduleSeatStatus;
@@ -27,6 +29,7 @@ public class ReservationService {
     private final EventScheduleRepository eventScheduleRepository;
     private final ScheduleSeatRepository scheduleSeatRepository;
     private final StringRedisTemplate redisTemplate;
+    private final PaymentRepository paymentRepository;
 
     public ReservationResponse holdWithRedis(Long memberId, ReservationHoldRequest request) {
         String holdKey = holdKey(request.scheduleId(), request.scheduleSeatId());
@@ -58,11 +61,11 @@ public class ReservationService {
         }
     }
 
-    public ReservationResponse confirm(Long memberId, Long reservationId) {
+    public ReservationResponse confirmPaid(Long memberId, Long reservationId) {
         Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(reservationId, memberId)
                 .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
 
-        reservation.confirm();
+        reservation.confirmPaid();
         ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
                 .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
         scheduleSeat.reserve();
@@ -84,19 +87,6 @@ public class ReservationService {
         return ReservationResponse.from(reservation);
     }
 
-    public ReservationResponse expire(Long memberId, Long reservationId) {
-        Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(reservationId, memberId)
-                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
-
-        reservation.expire();
-        ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
-                .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
-        scheduleSeat.available();
-        redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
-
-        return ReservationResponse.from(reservation);
-    }
-
     public ReservationResponse cancel(Long memberId, Long reservationId) {
         Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(reservationId, memberId)
                 .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
@@ -105,9 +95,21 @@ public class ReservationService {
         ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
                 .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
         scheduleSeat.available();
+        cancelReadyPayments(reservation.getId());
         redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
 
         return ReservationResponse.from(reservation);
+    }
+
+    private void cancelReadyPayments(Long reservationId) {
+        paymentRepository.findAllByReservationIdAndStatusIn(
+                reservationId,
+                List.of(PaymentStatus.READY)
+        ).forEach(payment -> {
+            if (payment.getStatus() == PaymentStatus.READY) {
+                payment.cancel();
+            }
+        });
     }
 
     private String holdKey(Long scheduleId, Long scheduleSeatId) {
