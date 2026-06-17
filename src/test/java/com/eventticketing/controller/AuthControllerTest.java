@@ -28,6 +28,7 @@ import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -149,6 +150,43 @@ class AuthControllerTest {
                 .andExpect(header().string(HttpHeaders.SET_COOKIE, org.hamcrest.Matchers.containsString("Max-Age=0")));
 
         verify(authService).logout(principal, "access-token");
+    }
+
+    @DisplayName("Authorization 헤더가 Bearer 형식이 아니면 로그아웃에 실패한다")
+    @Test
+    void logout_invalidAuthorizationHeader_fail() throws Exception {
+        //given
+        MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
+        UsernamePasswordAuthenticationToken authentication =
+                new UsernamePasswordAuthenticationToken(principal, "access-token", principal.getAuthorities());
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+
+        //when then
+        mockMvc.perform(post("/auth/logout")
+                        .header(HttpHeaders.AUTHORIZATION, "access-token"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("401"))
+                .andExpect(jsonPath("$.message").value("Invalid access token."));
+
+        verify(authService, never()).logout(any(), any());
+    }
+
+    @DisplayName("Authorization 헤더가 없으면 로그아웃에 실패한다")
+    @Test
+    void logout_missingAuthorizationHeader_fail() throws Exception {
+        //given
+        MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
+        UsernamePasswordAuthenticationToken authentication =
+                new UsernamePasswordAuthenticationToken(principal, "access-token", principal.getAuthorities());
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+
+        //when then
+        mockMvc.perform(post("/auth/logout"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("401"))
+                .andExpect(jsonPath("$.message").value("Invalid access token."));
+
+        verify(authService, never()).logout(any(), any());
     }
 
     @TestConfiguration

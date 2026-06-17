@@ -7,6 +7,7 @@ import com.eventticketing.dto.auth.TokenReissueRequest;
 import com.eventticketing.dto.auth.TokenResponse;
 import com.eventticketing.global.config.security.jwt.JwtProperties;
 import com.eventticketing.global.config.security.jwt.MemberPrincipal;
+import com.eventticketing.global.exception.AuthException;
 import com.eventticketing.global.response.ApiResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -58,9 +59,18 @@ public class AuthController {
             @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
             HttpServletResponse response
     ) {
-        authService.logout(principal, authorization.substring(BEARER_PREFIX.length()));
+        authService.logout(principal, resolveBearerToken(authorization));
         expireRefreshTokenCookie(response);
         return ApiResponse.ok();
+    }
+
+    private String resolveBearerToken(String authorization) {
+        if (authorization == null || !authorization.startsWith(BEARER_PREFIX)
+                || authorization.length() == BEARER_PREFIX.length()) {
+            throw new AuthException("Invalid access token.");
+        }
+
+        return authorization.substring(BEARER_PREFIX.length());
     }
 
     private void addRefreshTokenCookie(HttpServletResponse response, String refreshToken) {
