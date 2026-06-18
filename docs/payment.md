@@ -103,6 +103,49 @@ CANCELING
 
 `CANCEL_FAILED`는 이후 재처리 스케줄러나 운영 도구가 대상으로 삼을 상태입니다.
 
+## Refund
+
+결제 완료(RESERVED) 예약을 사용자가 취소하면 환불 API가 PG 취소와 예약 환불 처리를 함께 수행합니다. 결제 전(HOLD) 취소는 `cancel`이, 결제 후(RESERVED) 취소는 `refund`가 담당합니다.
+
+```text
+POST /payments/toss/refund     body: { reservationId }
+```
+
+정상 흐름:
+
+```text
+APPROVED
+  -> CONFIRMING 단계 없이 곧바로 CANCELING   (startRefund)
+  -> Toss cancel 요청
+  -> 결제 CANCELED + 예약 REFUNDED + 좌석 AVAILABLE   (finishRefund)
+```
+
+`confirm`과 동일하게 `refund`는 외부 PG 호출을 트랜잭션 밖에 두고, 상태 변경은 `PaymentTransactionService`의 짧은 별도 트랜잭션으로 처리합니다.
+
+순서 원칙:
+
+```text
+환불 성공 전까지 좌석을 풀지 않는다.
+Toss 취소가 성공한 뒤에만 예약 REFUNDED + 좌석 AVAILABLE로 전환한다.
+Toss 취소가 실패하면 CANCEL_FAILED와 실패 이력을 남기고 좌석/예약은 그대로 둔다. (돈을 돌려주지 못했으면 좌석도 풀지 않는다)
+```
+
+상태 검증:
+
+```text
+RESERVED가 아닌 예약은 환불할 수 없다. (Only reserved reservation can be refunded.)
+APPROVED 결제가 없으면 환불할 수 없다. (Approved payment not found.)
+이미 환불된 예약을 다시 환불 요청하면 RESERVED가 아니므로 환불 전에 막힌다. (멱등)
+```
+
+남은 한계:
+
+```text
+Toss 취소 성공 후 예약 환불 처리(좌석 반환)가 일시적 DB 오류로 끝까지 실패하면,
+결제는 CANCELED인데 예약은 RESERVED로 남을 수 있다. (돈은 환불됨, 좌석만 미반환)
+짧은 재시도로 대부분 흡수하며, 이 경우는 confirm의 승인-확정 사이 공백과 함께 재처리 대상으로 다룬다.
+```
+
 ## Status
 
 ```text
