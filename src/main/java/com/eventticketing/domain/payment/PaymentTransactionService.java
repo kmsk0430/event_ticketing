@@ -40,6 +40,23 @@ public class PaymentTransactionService {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public PaymentRefundOperation startRefund(Long memberId, Long reservationId) {
+        Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(reservationId, memberId)
+                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+        reservation.validateRefundable();
+
+        Payment payment = paymentRepository.findByReservationIdAndStatus(reservationId, PaymentStatus.APPROVED)
+                .orElseThrow(() -> new IllegalStateException("Approved payment not found."));
+        payment.canceling();
+
+        return new PaymentRefundOperation(
+                payment.getId(),
+                reservationId,
+                payment.getPaymentKey()
+        );
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Payment markApproved(Long paymentId, String paymentKey) {
         Payment payment = findPaymentForUpdate(paymentId);
         payment.approve(paymentKey);

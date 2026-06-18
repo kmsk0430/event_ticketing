@@ -67,6 +67,67 @@ Redis 실행 상태와 선점 키 만료 동작 확인
 다음 수정 우선순위
 ```
 
+#### 검증 결과 (2026-06-18)
+
+머지(`5fb2d8b` Toss 결제 흐름)는 충돌 마커 없이 깨끗하게 통합됐고, 컴파일과 전체 테스트가 통과한다. 다만 결제·예약은 티어 H라 "테스트 통과"가 정합성을 보장하지 못하므로, 라인 단위 리뷰에서 확인한 정상 범위와 남은 리스크를 아래에 남긴다.
+
+정상 동작이 확인된 흐름:
+
+```text
+confirm() 오케스트레이션 - confirm 자체는 비트랜잭션, 각 단계는 REQUIRES_NEW로 분리해 외부 PG 호출을 트랜잭션 밖에 둠
+승인 후 예약 확정 실패 시 FULFILLMENT_FAILED 기록 -> Toss 보상 취소 -> CANCELED (보상 트랜잭션)
+confirmPaid 재시도는 TransientDataAccessException만 잡고 매 시도가 새 트랜잭션이라 재시도가 유효
+```
+
+남은 리스크 (심각도 순):
+
+```text
+1. (해결됨) RESERVED(결제 완료) 예약을 취소하면 환불이 안 되던 문제.
+   - 원인: ReservationService.cancel은 READY 결제만 정리하는데 Reservation.cancel이 RESERVED도 허용해, 좌석만 풀리고 환불이 누락됐다.
+   - 조치: cancel을 HOLD 전용으로 축소(별도 커밋)하고, 결제 후 취소는 refund 흐름으로 분리했다.
+   - refund: POST /payments/toss/refund -> APPROVED 결제 CANCELING -> Toss 취소 -> 결제 CANCELED + 예약 REFUNDED + 좌석 AVAILABLE. 실패 시 CANCEL_FAILED.
+   - 새 상태 REFUNDED(종단)를 추가해 취소(CANCELED)와 환불(REFUNDED)을 구분한다. 자세한 흐름은 docs/payment.md 참고.
+
+2. (실연동 전 확인) Toss confirm 응답 필드 매핑 의심.
+   - PaymentConfirmResult는 amount 필드인데 Toss 승인 응답의 금액 필드는 totalAmount일 가능성이 크다.
+   - 매핑 어노테이션이 없어 실연동 시 result.amount()가 null이 되면 validateGatewayResult가 실패한다.
+   - 이때는 이미 Toss 승인(과금)이 끝난 뒤이고 CONFIRM_FAILED 경로에는 보상 취소가 없어 환불되지 않는다.
+   - 현재는 secret-key가 비어 클라이언트가 먼저 막고 테스트는 mock이라 드러나지 않는다. 실 Toss 응답 JSON으로 필드명 확인 필요.
+
+3. (운영 복구) 승인과 예약 확정 사이 크래시에 대한 복구 잡이 없다.
+   - markApproved 커밋 후 confirmPaid 전에 죽으면 결제 APPROVED, 예약 HOLD로 남고 이후 스케줄러가 HOLD를 EXPIRED 처리한다.
+   - payment_failure에 이력은 쌓이지만 재처리하는 잡이 없다. (CANCEL_FAILED 재처리 스케줄러와 함께 다룰 후보)
+
+4. (설계상 수용, 설명 포인트) confirm 중 hold 만료 레이스.
+   - startConfirm 커밋 후 락이 풀린 동안 만료 스케줄러가 HOLD를 EXPIRED 처리하고 좌석을 풀 수 있다.
+   - 이 경우 confirmPaid가 실패하고 보상 취소로 환불되므로 정합성은 지켜진다. 보상 취소가 왜 필요한지 설명하기 좋은 사례.
+
+5. (사소) 정리 후보.
+   - cancelReadyPayments가 쿼리로 이미 READY만 거른 뒤 if (status == READY)로 다시 검사 (ReservationService, ExpireScheduler 동일, 중복).
+   - ReservationService는 jakarta, PaymentService는 spring의 @Transactional을 혼용. 동작엔 문제없으나 컨벤션 통일 권장.
+```
+
+다음 수정 우선순위 제안:
+
+```text
+1번(RESERVED 취소 환불)은 cancel HOLD 전용 축소 + refund 흐름 분리로 해결됨.
+2번(Toss 응답 매핑)은 돈이 걸린 문제라 실연동 전 사람이 매핑을 검증한다. (confirm/cancel 응답 공통)
+3번은 5. 결제 흐름 후속 정리의 CANCEL_FAILED 재처리 스케줄러와 함께 묶는다. refund의 좌석 미반환 잔여 케이스도 같이 다룬다.
+```
+
+#### 환불(refund) 구현 후 검증 필요 (2026-06-18)
+
+오늘 cancel을 HOLD 전용으로 축소하고 결제 후 취소를 refund 흐름으로 분리했다. 단위/통합 테스트(mock + H2)는 통과하지만, 결제·동시성·외부 연동이라 아래는 실행/실연동으로 추가 검증이 필요하다.
+
+```text
+1. refund E2E 미검증 - 실제 Toss 취소 API까지 호출하는 end-to-end는 안 됨. (현재 mock 게이트웨이만 검증)
+   확인: RESERVED 예약 refund -> Toss 취소 성공 -> 결제 CANCELED + 예약 REFUNDED + 좌석 AVAILABLE
+2. Toss 취소 응답(PaymentCancelResult) 필드 매핑 - 위 2번 리스크와 동일. cancel 응답도 amount 필드라 실 Toss 응답과 맞는지 확인 필요.
+3. refund 후 좌석 미반환 잔여 케이스 - Toss 취소는 성공했는데 markRefunded가 일시 DB 오류로 3회 재시도까지 실패하면 결제 CANCELED + 예약 RESERVED로 남는다. 돈은 환불됨, 좌석만 미반환. 재처리 잡 필요(3번과 묶음).
+4. 환불 멱등성 - 동시/중복 refund 요청이 startRefund(RESERVED 검증, APPROVED 결제 락)에서 실제로 막혀 중복 환불이 안 되는지 동시 요청으로 확인.
+5. cancel 축소의 클라이언트 영향 - 기존에 RESERVED 예약에 cancel을 호출하던 화면/클라이언트가 있으면 이제 거부된다. refund로 분기하도록 FE 연동 확인.
+```
+
 ### 2. Docker 설치 후 모니터링 실행 검증
 
 이 프로젝트는 좌석 선점 동시성 처리와 k6 부하 테스트가 중요한 강점이다. Prometheus와 Grafana를 붙이면 부하 테스트 중 서버 상태를 수치와 대시보드로 확인할 수 있다.

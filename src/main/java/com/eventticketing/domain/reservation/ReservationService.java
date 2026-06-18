@@ -74,6 +74,19 @@ public class ReservationService {
         return ReservationResponse.from(reservation);
     }
 
+    public ReservationResponse markRefunded(Long memberId, Long reservationId) {
+        Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(reservationId, memberId)
+                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+
+        reservation.refund();
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
+                .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+        scheduleSeat.available();
+        redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
+
+        return ReservationResponse.from(reservation);
+    }
+
     public List<ReservationResponse> getMyReservations(Long memberId) {
         return reservationRepository.findAllByMemberIdOrderByCreatedAtDesc(memberId).stream()
                 .map(ReservationResponse::from)

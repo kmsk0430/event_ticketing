@@ -10,6 +10,7 @@ import com.eventticketing.domain.reservation.ReservationStatus;
 import com.eventticketing.dto.payment.PaymentConfirmRequest;
 import com.eventticketing.dto.payment.PaymentReadyRequest;
 import com.eventticketing.dto.payment.PaymentReadyResponse;
+import com.eventticketing.dto.payment.PaymentResponse;
 import com.eventticketing.dto.reservation.ReservationResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -28,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -160,6 +162,72 @@ class PaymentServiceTest {
         verify(paymentTransactionService).markCanceling(10L);
         verify(paymentGateway).cancel("payment-key", "Reservation confirmation failed.");
         verify(paymentTransactionService).markCanceled(10L);
+    }
+
+    @DisplayName("결제 완료 예약을 환불하면 결제가 취소되고 예약 환불 처리를 호출한다")
+    @Test
+    void refund_success() {
+        //given
+        Payment canceledPayment = canceledPayment(10L, 1L, 1L, "order-1", 10000L, "payment-key");
+        when(paymentTransactionService.startRefund(1L, 1L))
+                .thenReturn(new PaymentRefundOperation(10L, 1L, "payment-key"));
+        when(paymentGateway.cancel("payment-key", "Customer requested refund."))
+                .thenReturn(new PaymentCancelResult("payment-key", "order-1", 10000L));
+        when(paymentTransactionService.markCanceled(10L)).thenReturn(canceledPayment);
+        when(reservationService.markRefunded(1L, 1L))
+                .thenReturn(new ReservationResponse(1L, 1L, 1L, 1L, ReservationStatus.REFUNDED, null));
+
+        //when
+        PaymentResponse response = paymentService.refund(1L, 1L);
+
+        //then
+        assertThat(response.status()).isEqualTo(PaymentStatus.CANCELED);
+        verify(paymentGateway).cancel("payment-key", "Customer requested refund.");
+        verify(paymentTransactionService).markCanceled(10L);
+        verify(reservationService).markRefunded(1L, 1L);
+    }
+
+    @DisplayName("결제 완료 상태가 아닌 예약은 환불 전에 실패하고 PG 취소를 호출하지 않는다")
+    @Test
+    void refund_notReserved_fail() {
+        //given
+        when(paymentTransactionService.startRefund(1L, 1L))
+                .thenThrow(new IllegalStateException("Only reserved reservation can be refunded."));
+
+        //when then
+        assertThatThrownBy(() -> paymentService.refund(1L, 1L))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Only reserved reservation can be refunded.");
+
+        verify(paymentGateway, never()).cancel(any(), any());
+        verify(paymentTransactionService, never()).markCanceled(any());
+        verify(reservationService, never()).markRefunded(any(), any());
+    }
+
+    @DisplayName("PG 취소가 실패하면 취소 실패 상태와 실패 이력을 남기고 예약은 환불 처리하지 않는다")
+    @Test
+    void refund_gatewayFail_cancelFailed() {
+        //given
+        RuntimeException gatewayException = new IllegalStateException("Toss cancel failed.");
+        when(paymentTransactionService.startRefund(1L, 1L))
+                .thenReturn(new PaymentRefundOperation(10L, 1L, "payment-key"));
+        doThrow(gatewayException).when(paymentGateway).cancel("payment-key", "Customer requested refund.");
+
+        //when then
+        assertThatThrownBy(() -> paymentService.refund(1L, 1L))
+                .isSameAs(gatewayException);
+
+        verify(paymentTransactionService).markCancelFailed(10L);
+        verify(paymentTransactionService).recordFailure(10L, PaymentFailureType.CANCEL_FAILED, gatewayException);
+        verify(paymentTransactionService, never()).markCanceled(any());
+        verify(reservationService, never()).markRefunded(any(), any());
+    }
+
+    private Payment canceledPayment(Long id, Long memberId, Long reservationId, String orderId, Long amount, String paymentKey) {
+        Payment payment = approvedPayment(id, memberId, reservationId, orderId, amount, paymentKey);
+        payment.canceling();
+        payment.cancel();
+        return payment;
     }
 
     private Reservation holdReservation(Long id, Long memberId) {

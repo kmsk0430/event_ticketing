@@ -35,3 +35,6 @@ out/
 
 ### VS Code ###
 .vscode/
+
+### 개인 정리용 문서 (커밋 제외, AGENTS.md 참고) ###
+docs/portfolio.md
