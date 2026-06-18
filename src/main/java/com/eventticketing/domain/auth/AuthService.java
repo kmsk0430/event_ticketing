@@ -75,7 +75,7 @@ public class AuthService {
     }
 
     public void logout(MemberPrincipal principal, String accessToken) {
-        tokenRedisRepository.deleteRefreshToken(principal.id());
+        tokenRedisRepository.deleteRefreshToken(principal.memberId());
         tokenRedisRepository.blacklistAccessToken(accessToken, jwtTokenProvider.getRemainingMilliseconds(accessToken));
     }
 }

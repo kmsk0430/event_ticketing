@@ -33,11 +33,11 @@ public class MemberController {
             @AuthenticationPrincipal MemberPrincipal principal,
             @RequestBody @Valid MemberUpdateRequest request
     ) {
-        return ApiResponse.ok(memberService.update(principal.id(), request));
+        return ApiResponse.ok(memberService.update(principal.memberId(), request));
     }
 
     @DeleteMapping("/members/me")
     public ApiResponse<MemberResponse> delete(@AuthenticationPrincipal MemberPrincipal principal) {
-        return ApiResponse.ok(memberService.delete(principal.id()));
+        return ApiResponse.ok(memberService.delete(principal.memberId()));
     }
 }

@@ -28,14 +28,14 @@ public class ReservationController {
             @AuthenticationPrincipal MemberPrincipal principal,
             @RequestBody @Valid ReservationHoldRequest request
     ) {
-        return ApiResponse.ok(reservationService.holdWithRedis(principal.id(), request));
+        return ApiResponse.ok(reservationService.holdWithRedis(principal.memberId(), request));
     }
 
     @GetMapping("/reservations/me")
     public ApiResponse<List<ReservationResponse>> getMyReservations(
             @AuthenticationPrincipal MemberPrincipal principal
     ) {
-        return ApiResponse.ok(reservationService.getMyReservations(principal.id()));
+        return ApiResponse.ok(reservationService.getMyReservations(principal.memberId()));
     }
 
     @GetMapping("/reservations/{reservationId}")
@@ -43,7 +43,7 @@ public class ReservationController {
             @AuthenticationPrincipal MemberPrincipal principal,
             @PathVariable Long reservationId
     ) {
-        return ApiResponse.ok(reservationService.getReservation(principal.id(), reservationId));
+        return ApiResponse.ok(reservationService.getReservation(principal.memberId(), reservationId));
     }
 
     @PatchMapping("/reservations/{reservationId}/cancel")
@@ -51,7 +51,7 @@ public class ReservationController {
             @AuthenticationPrincipal MemberPrincipal principal,
             @PathVariable Long reservationId
     ) {
-        return ApiResponse.ok(reservationService.cancel(principal.id(), reservationId));
+        return ApiResponse.ok(reservationService.cancel(principal.memberId(), reservationId));
     }
 
     //test
@@ -60,7 +60,7 @@ public class ReservationController {
             @AuthenticationPrincipal MemberPrincipal principal,
             @RequestBody @Valid ReservationHoldRequest request
     ) {
-        return ApiResponse.ok(reservationService.holdWithConditionalUpdate(principal.id(), request));
+        return ApiResponse.ok(reservationService.holdWithConditionalUpdate(principal.memberId(), request));
     }
 
     //test
@@ -69,7 +69,7 @@ public class ReservationController {
             @AuthenticationPrincipal MemberPrincipal principal,
             @RequestBody @Valid ReservationHoldRequest request
     ) {
-        return ApiResponse.ok(reservationService.holdWithPessimisticLock(principal.id(), request));
+        return ApiResponse.ok(reservationService.holdWithPessimisticLock(principal.memberId(), request));
     }
 
 }

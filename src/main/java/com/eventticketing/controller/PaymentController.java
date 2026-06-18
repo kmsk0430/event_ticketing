@@ -25,7 +25,7 @@ public class PaymentController {
             @AuthenticationPrincipal MemberPrincipal principal,
             @RequestBody @Valid PaymentReadyRequest request
     ) {
-        return ApiResponse.ok(paymentService.ready(principal.id(), request));
+        return ApiResponse.ok(paymentService.ready(principal.memberId(), request));
     }
 
     @PostMapping("/payments/toss/confirm")
@@ -33,6 +33,6 @@ public class PaymentController {
             @AuthenticationPrincipal MemberPrincipal principal,
             @RequestBody @Valid PaymentConfirmRequest request
     ) {
-        return ApiResponse.ok(paymentService.confirm(principal.id(), request));
+        return ApiResponse.ok(paymentService.confirm(principal.memberId(), request));
     }
 }

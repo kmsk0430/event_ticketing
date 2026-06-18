@@ -9,7 +9,7 @@ import java.util.Collection;
 import java.util.List;
 
 public record MemberPrincipal(
-        Long id,
+        Long memberId,
         String loginId,
         String password,
         Collection<? extends GrantedAuthority> authorities
