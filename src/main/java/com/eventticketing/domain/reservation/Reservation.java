@@ -74,8 +74,8 @@ public class Reservation extends BaseEntity {
     }
 
     public void cancel() {
-        if (this.status != ReservationStatus.HOLD && this.status != ReservationStatus.RESERVED) {
-            throw new IllegalStateException("Only hold or reserved reservation can be canceled.");
+        if (this.status != ReservationStatus.HOLD) {
+            throw new IllegalStateException("Only hold reservation can be canceled.");
         }
         this.status = ReservationStatus.CANCELED;
     }
