@@ -97,9 +97,9 @@ class ReservationServiceTest {
                 .hasMessage("Reservation hold has expired.");
     }
 
-    @DisplayName("예약 취소에 성공하고 좌석이 다시 사용 가능 상태가 된다")
+    @DisplayName("결제 완료(RESERVED) 예약은 취소 API로 취소할 수 없다")
     @Test
-    void cancel_success() {
+    void cancel_reservedReservation_fail() {
         Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1"));
@@ -109,13 +109,9 @@ class ReservationServiceTest {
         );
         reservationService.confirmPaid(member.getId(), holdResponse.id());
 
-        ReservationResponse response = reservationService.cancel(member.getId(), holdResponse.id());
-
-        Reservation reservation = reservationRepository.findById(response.id()).orElseThrow();
-        ScheduleSeat canceledSeat = scheduleSeatRepository.findById(scheduleSeat.getId()).orElseThrow();
-
-        assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.CANCELED);
-        assertThat(canceledSeat.getStatus()).isEqualTo(ScheduleSeatStatus.AVAILABLE);
+        assertThatThrownBy(() -> reservationService.cancel(member.getId(), holdResponse.id()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Only hold reservation can be canceled.");
     }
 
     @DisplayName("확정 전 선점(HOLD) 상태인 예약도 취소할 수 있다")
@@ -170,7 +166,7 @@ class ReservationServiceTest {
 
         assertThatThrownBy(() -> reservationService.cancel(member.getId(), holdResponse.id()))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Only hold or reserved reservation can be canceled.");
+                .hasMessage("Only hold reservation can be canceled.");
     }
 
     @DisplayName("내 예약 목록 조회에 성공한다")
