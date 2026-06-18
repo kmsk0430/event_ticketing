@@ -123,9 +123,29 @@ confirmPaid 재시도는 TransientDataAccessException만 잡고 매 시도가 �
 1. refund E2E 미검증 - 실제 Toss 취소 API까지 호출하는 end-to-end는 안 됨. (현재 mock 게이트웨이만 검증)
    확인: RESERVED 예약 refund -> Toss 취소 성공 -> 결제 CANCELED + 예약 REFUNDED + 좌석 AVAILABLE
 2. Toss 취소 응답(PaymentCancelResult) 필드 매핑 - 위 2번 리스크와 동일. cancel 응답도 amount 필드라 실 Toss 응답과 맞는지 확인 필요.
-3. refund 후 좌석 미반환 잔여 케이스 - Toss 취소는 성공했는데 markRefunded가 일시 DB 오류로 3회 재시도까지 실패하면 결제 CANCELED + 예약 RESERVED로 남는다. 돈은 환불됨, 좌석만 미반환. 재처리 잡 필요(3번과 묶음).
-4. 환불 멱등성 - 동시/중복 refund 요청이 startRefund(RESERVED 검증, APPROVED 결제 락)에서 실제로 막혀 중복 환불이 안 되는지 동시 요청으로 확인.
-5. cancel 축소의 클라이언트 영향 - 기존에 RESERVED 예약에 cancel을 호출하던 화면/클라이언트가 있으면 이제 거부된다. refund로 분기하도록 FE 연동 확인.
+3. (H, 우선 보완) Toss 취소 성공 후 markCanceled 실패/프로세스 종료 구간.
+   - 원격 환불은 성공했지만 로컬 payment는 CANCELING에 멈추고 실패 이력도 남지 않는다.
+   - 현재 startRefund는 APPROVED만 조회하므로 같은 API 재요청도 불가능하다.
+   - 필요: CANCELING 장기 체류 감지, PG 상태 조회/멱등 재호출, 실패 이력 및 운영 복구 경로.
+4. (H, 우선 보완) CANCEL_FAILED 환불 재시도 경로 부재.
+   - PG 취소 실패 시 CANCEL_FAILED를 남기지만 startRefund는 APPROVED만 허용해 사용자 재요청으로 복구할 수 없다.
+   - 필요: CANCEL_FAILED 전용 재처리 잡/운영 API, 재시도 횟수와 backoff, PG 결과 멱등성 확인.
+5. (H, 우선 보완) payment CANCELED 후 예약/좌석 반영 실패.
+   - markRefunded가 3회 재시도 후에도 실패하면 payment CANCELED + reservation RESERVED + seat RESERVED로 남는다.
+   - 환불은 됐지만 재고가 미반환되며, 이 실패도 payment_failure에 기록되지 않는다.
+   - 필요: CANCELED + RESERVED 불일치 감지/재처리, 예약 환불 실패 이력, 좌석 반환 멱등성.
+6. 환불 멱등성 - 동시/중복 refund 요청이 startRefund(RESERVED 검증, APPROVED 결제 락)에서 실제로 막혀 중복 환불이 안 되는지 동시 요청으로 확인.
+7. 문서/구현 일치 - docs/payment.md의 finishRefund 표현은 실제로 분리된 markCanceled, markRefunded 트랜잭션 구조로 수정.
+8. cancel 축소의 클라이언트 영향 - 기존에 RESERVED 예약에 cancel을 호출하던 화면/클라이언트가 있으면 이제 거부된다. refund로 분기하도록 FE 연동 확인.
+```
+
+권장 처리 순서:
+
+```text
+1. CANCELING/CANCEL_FAILED 재처리 정책과 PG 멱등성 전략 결정
+2. 환불 실패 이력과 운영 재처리 구현
+3. payment CANCELED + reservation RESERVED 불일치 복구 잡 구현
+4. 동시/중복 요청과 프로세스 종료 구간 통합 테스트
 ```
 
 ### 2. Docker 설치 후 모니터링 실행 검증
