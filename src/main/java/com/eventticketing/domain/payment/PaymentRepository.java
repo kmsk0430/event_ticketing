@@ -21,4 +21,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Payment> findByOrderIdAndMemberId(String orderId, Long memberId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Payment> findByReservationIdAndStatus(Long reservationId, PaymentStatus status);
 }

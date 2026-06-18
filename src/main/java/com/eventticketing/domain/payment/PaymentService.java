@@ -25,6 +25,7 @@ public class PaymentService {
     private static final int RESERVATION_CONFIRM_MAX_ATTEMPTS = 3;
     private static final long RESERVATION_CONFIRM_RETRY_DELAY_MILLIS = 100L;
     private static final String FULFILLMENT_CANCEL_REASON = "Reservation confirmation failed.";
+    private static final String REFUND_CANCEL_REASON = "Customer requested refund.";
 
     private final PaymentRepository paymentRepository;
     private final ReservationRepository reservationRepository;
@@ -112,6 +113,37 @@ public class PaymentService {
         }
 
         return PaymentResponse.from(approvedPayment);
+    }
+
+    public PaymentResponse refund(Long memberId, Long reservationId) {
+        PaymentRefundOperation operation = paymentTransactionService.startRefund(memberId, reservationId);
+
+        try {
+            paymentGateway.cancel(operation.paymentKey(), REFUND_CANCEL_REASON);
+        } catch (RuntimeException exception) {
+            paymentTransactionService.markCancelFailed(operation.paymentId());
+            paymentTransactionService.recordFailure(operation.paymentId(), PaymentFailureType.CANCEL_FAILED, exception);
+            throw exception;
+        }
+
+        Payment canceledPayment = paymentTransactionService.markCanceled(operation.paymentId());
+        refundReservationWithRetry(memberId, operation.reservationId());
+
+        return PaymentResponse.from(canceledPayment);
+    }
+
+    private void refundReservationWithRetry(Long memberId, Long reservationId) {
+        for (int attempt = 1; attempt <= RESERVATION_CONFIRM_MAX_ATTEMPTS; attempt++) {
+            try {
+                reservationService.markRefunded(memberId, reservationId);
+                return;
+            } catch (TransientDataAccessException exception) {
+                if (attempt == RESERVATION_CONFIRM_MAX_ATTEMPTS) {
+                    throw exception;
+                }
+                sleepBeforeRetry(attempt);
+            }
+        }
     }
 
     private void validateGatewayResult(PaymentConfirmRequest request, PaymentConfirmResult result) {

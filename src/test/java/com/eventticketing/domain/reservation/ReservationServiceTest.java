@@ -260,6 +260,43 @@ class ReservationServiceTest {
                 .hasMessage("Event schedule not found.");
     }
 
+    @DisplayName("결제 완료(RESERVED) 예약을 환불 처리하면 REFUNDED가 되고 좌석이 다시 사용 가능 상태가 된다")
+    @Test
+    void markRefunded_success() {
+        Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
+        EventSchedule schedule = eventScheduleRepository.save(createSchedule());
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1"));
+        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+                member.getId(),
+                createHoldRequest(schedule.getId(), scheduleSeat.getId())
+        );
+        reservationService.confirmPaid(member.getId(), holdResponse.id());
+
+        ReservationResponse response = reservationService.markRefunded(member.getId(), holdResponse.id());
+
+        Reservation reservation = reservationRepository.findById(response.id()).orElseThrow();
+        ScheduleSeat refundedSeat = scheduleSeatRepository.findById(scheduleSeat.getId()).orElseThrow();
+
+        assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.REFUNDED);
+        assertThat(refundedSeat.getStatus()).isEqualTo(ScheduleSeatStatus.AVAILABLE);
+    }
+
+    @DisplayName("확정 전(HOLD) 예약은 환불 처리할 수 없다")
+    @Test
+    void markRefunded_holdReservation_fail() {
+        Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
+        EventSchedule schedule = eventScheduleRepository.save(createSchedule());
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1"));
+        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+                member.getId(),
+                createHoldRequest(schedule.getId(), scheduleSeat.getId())
+        );
+
+        assertThatThrownBy(() -> reservationService.markRefunded(member.getId(), holdResponse.id()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Only reserved reservation can be refunded.");
+    }
+
     private EventSchedule createSchedule() {
         LocalDateTime startsAt = LocalDateTime.now().plusDays(1);
         return EventSchedule.create(1L, startsAt, startsAt.plusHours(2));

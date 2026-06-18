@@ -116,6 +116,38 @@ class PaymentControllerTest {
         verify(paymentService).confirm(eq(1L), any());
     }
 
+    @DisplayName("Toss 결제 환불 API 호출에 성공한다")
+    @Test
+    void refund_success() throws Exception {
+        //given
+        MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
+        SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
+        when(paymentService.refund(eq(1L), eq(1L)))
+                .thenReturn(new PaymentResponse(
+                        10L,
+                        1L,
+                        "order-1",
+                        "payment-key",
+                        10000L,
+                        PaymentStatus.CANCELED,
+                        PaymentProvider.TOSS
+                ));
+
+        //when then
+        mockMvc.perform(post("/payments/toss/refund")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "reservationId": 1
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paymentId").value(10L))
+                .andExpect(jsonPath("$.data.status").value("CANCELED"));
+
+        verify(paymentService).refund(eq(1L), eq(1L));
+    }
+
     private UsernamePasswordAuthenticationToken authenticationToken(MemberPrincipal principal) {
         return new UsernamePasswordAuthenticationToken(principal, "access-token", principal.getAuthorities());
     }
