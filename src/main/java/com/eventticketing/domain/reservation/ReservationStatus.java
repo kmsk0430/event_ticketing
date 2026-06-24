@@ -4,6 +4,9 @@ public enum ReservationStatus {
     // 좌석을 임시 선점했고 결제 가능 시간이 남아 있는 상태.
     HOLD,
 
+    // PG 승인 처리 중이라 예약 만료 스케줄러가 건드리면 안 되는 상태.
+    PAYMENT_PENDING,
+
     // 결제 승인과 좌석 확정이 완료된 상태.
     RESERVED,
 

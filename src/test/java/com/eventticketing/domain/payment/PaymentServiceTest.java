@@ -4,6 +4,8 @@ import com.eventticketing.domain.payment.failure.PaymentFailureType;
 import com.eventticketing.domain.payment.gateway.PaymentCancelResult;
 import com.eventticketing.domain.payment.gateway.PaymentConfirmResult;
 import com.eventticketing.domain.payment.gateway.PaymentGateway;
+import com.eventticketing.domain.payment.gateway.PaymentGatewayStatus;
+import com.eventticketing.domain.payment.gateway.PaymentLookupResult;
 import com.eventticketing.domain.reservation.Reservation;
 import com.eventticketing.domain.reservation.ReservationRepository;
 import com.eventticketing.domain.reservation.ReservationService;
@@ -12,7 +14,6 @@ import com.eventticketing.dto.payment.PaymentConfirmRequest;
 import com.eventticketing.dto.payment.PaymentReadyRequest;
 import com.eventticketing.dto.payment.PaymentReadyResponse;
 import com.eventticketing.dto.payment.PaymentResponse;
-import com.eventticketing.dto.reservation.ReservationResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -119,12 +120,11 @@ class PaymentServiceTest {
         //given
         Payment approvedPayment = approvedPayment(10L, 1L, 1L, "order-1", 10000L, "payment-key");
         when(paymentTransactionService.startConfirm(1L, new PaymentConfirmRequest("payment-key", "order-1", 10000L)))
-                .thenReturn(new PaymentConfirmOperation(10L, 1L, "order-1", "payment-key", 10000L));
+                .thenReturn(new PaymentConfirmOperation(10L, 1L, 1L, "order-1", "payment-key", 10000L));
         when(paymentGateway.confirm("payment-key", "order-1", 10000L))
                 .thenReturn(new PaymentConfirmResult("payment-key", "order-1", 10000L));
         when(paymentTransactionService.markApproved(10L, "payment-key")).thenReturn(approvedPayment);
-        when(reservationService.confirmPaid(1L, 1L))
-                .thenReturn(new ReservationResponse(1L, 1L, 1L, 1L, ReservationStatus.RESERVED, null));
+        when(reservationService.finalizeApprovedPayment(10L)).thenReturn(approvedPayment);
 
         //when
         var response = paymentService.confirm(
@@ -135,23 +135,74 @@ class PaymentServiceTest {
         //then
         assertThat(response.status()).isEqualTo(PaymentStatus.APPROVED);
         assertThat(response.paymentKey()).isEqualTo("payment-key");
-        verify(reservationService).confirmPaid(eq(1L), eq(1L));
+        verify(reservationService).finalizeApprovedPayment(10L);
     }
 
-    @DisplayName("예약 확정 실패 시 결제 실패 상태를 기록하고 즉시 취소한다")
+    @DisplayName("Toss 승인 요청이 실패했지만 조회 결과 승인 완료면 예약 확정으로 복구한다")
     @Test
-    void confirm_fulfillmentFail_cancelPayment() {
+    void confirm_gatewayFail_lookupDone_finalizeReservation() {
         //given
         Payment approvedPayment = approvedPayment(10L, 1L, 1L, "order-1", 10000L, "payment-key");
+        RuntimeException gatewayException = new IllegalStateException("Toss confirm timeout.");
+        when(paymentTransactionService.startConfirm(1L, new PaymentConfirmRequest("payment-key", "order-1", 10000L)))
+                .thenReturn(new PaymentConfirmOperation(10L, 1L, 1L, "order-1", "payment-key", 10000L));
+        doThrow(gatewayException).when(paymentGateway).confirm("payment-key", "order-1", 10000L);
+        when(paymentGateway.getPayment("payment-key"))
+                .thenReturn(new PaymentLookupResult("payment-key", "order-1", 10000L, PaymentGatewayStatus.DONE));
+        when(paymentTransactionService.markApproved(10L, "payment-key")).thenReturn(approvedPayment);
+        when(reservationService.finalizeApprovedPayment(10L)).thenReturn(approvedPayment);
+
+        //when
+        PaymentResponse response = paymentService.confirm(
+                1L,
+                new PaymentConfirmRequest("payment-key", "order-1", 10000L)
+        );
+
+        //then
+        assertThat(response.status()).isEqualTo(PaymentStatus.APPROVED);
+        verify(paymentTransactionService).markApproved(10L, "payment-key");
+        verify(reservationService).finalizeApprovedPayment(10L);
+        verify(reservationService, never()).releaseConfirmFailed(any());
+    }
+
+    @DisplayName("Toss 승인 요청과 조회가 모두 불명확하면 CONFIRMING 상태를 유지해 복구 잡으로 넘긴다")
+    @Test
+    void confirm_gatewayFail_lookupFail_keepConfirming() {
+        //given
+        RuntimeException gatewayException = new IllegalStateException("Toss confirm timeout.");
+        RuntimeException lookupException = new IllegalStateException("Toss lookup timeout.");
+        when(paymentTransactionService.startConfirm(1L, new PaymentConfirmRequest("payment-key", "order-1", 10000L)))
+                .thenReturn(new PaymentConfirmOperation(10L, 1L, 1L, "order-1", "payment-key", 10000L));
+        doThrow(gatewayException).when(paymentGateway).confirm("payment-key", "order-1", 10000L);
+        doThrow(lookupException).when(paymentGateway).getPayment("payment-key");
+
+        //when then
+        assertThatThrownBy(() -> paymentService.confirm(
+                1L,
+                new PaymentConfirmRequest("payment-key", "order-1", 10000L)
+        ))
+                .isSameAs(gatewayException)
+                .satisfies(exception -> assertThat(exception.getSuppressed()).contains(lookupException));
+
+        verify(reservationService, never()).releaseConfirmFailed(any());
+    }
+
+    @DisplayName("예약 확정 실패 시 보상 취소 후 결제/예약/좌석을 마무리한다")
+    @Test
+    void confirm_fulfillmentFail_cancelAndFinalizeCompensation() {
+        //given
+        Payment approvedPayment = approvedPayment(10L, 1L, 1L, "order-1", 10000L, "payment-key");
+        Payment canceledPayment = canceledPayment(10L, 1L, 1L, "order-1", 10000L, "payment-key");
         RuntimeException reservationException = new IllegalStateException("Reservation confirmation failed.");
         when(paymentTransactionService.startConfirm(1L, new PaymentConfirmRequest("payment-key", "order-1", 10000L)))
-                .thenReturn(new PaymentConfirmOperation(10L, 1L, "order-1", "payment-key", 10000L));
+                .thenReturn(new PaymentConfirmOperation(10L, 1L, 1L, "order-1", "payment-key", 10000L));
         when(paymentGateway.confirm("payment-key", "order-1", 10000L))
                 .thenReturn(new PaymentConfirmResult("payment-key", "order-1", 10000L));
         when(paymentTransactionService.markApproved(10L, "payment-key")).thenReturn(approvedPayment);
-        doThrow(reservationException).when(reservationService).confirmPaid(1L, 1L);
+        doThrow(reservationException).when(reservationService).finalizeApprovedPayment(10L);
         when(paymentGateway.cancel("payment-key", "Reservation confirmation failed."))
                 .thenReturn(new PaymentCancelResult("payment-key", "order-1", 10000L));
+        when(reservationService.finalizeFulfillmentCompensation(10L)).thenReturn(canceledPayment);
 
         //when then
         assertThatThrownBy(() -> paymentService.confirm(
@@ -164,7 +215,40 @@ class PaymentServiceTest {
         verify(paymentTransactionService).recordFailure(10L, PaymentFailureType.FULFILLMENT_FAILED, reservationException);
         verify(paymentTransactionService).markCanceling(10L, PaymentCancellationType.FULFILLMENT_COMPENSATION);
         verify(paymentGateway).cancel("payment-key", "Reservation confirmation failed.");
-        verify(paymentTransactionService).markCanceled(10L);
+        verify(reservationService).finalizeFulfillmentCompensation(10L);
+        verify(paymentTransactionService, never()).markCanceled(any());
+    }
+
+    @DisplayName("예약 확정 실패 후 PG 취소가 성공했지만 로컬 마무리에 실패하면 CANCELING 복구로 넘긴다")
+    @Test
+    void confirm_fulfillmentFail_finalizeCompensationFail_keepCanceling() {
+        //given
+        Payment approvedPayment = approvedPayment(10L, 1L, 1L, "order-1", 10000L, "payment-key");
+        RuntimeException reservationException = new IllegalStateException("Reservation confirmation failed.");
+        RuntimeException finalizeException = new IllegalStateException("Schedule seat not found.");
+        when(paymentTransactionService.startConfirm(1L, new PaymentConfirmRequest("payment-key", "order-1", 10000L)))
+                .thenReturn(new PaymentConfirmOperation(10L, 1L, 1L, "order-1", "payment-key", 10000L));
+        when(paymentGateway.confirm("payment-key", "order-1", 10000L))
+                .thenReturn(new PaymentConfirmResult("payment-key", "order-1", 10000L));
+        when(paymentTransactionService.markApproved(10L, "payment-key")).thenReturn(approvedPayment);
+        doThrow(reservationException).when(reservationService).finalizeApprovedPayment(10L);
+        when(paymentGateway.cancel("payment-key", "Reservation confirmation failed."))
+                .thenReturn(new PaymentCancelResult("payment-key", "order-1", 10000L));
+        doThrow(finalizeException).when(reservationService).finalizeFulfillmentCompensation(10L);
+
+        //when then
+        assertThatThrownBy(() -> paymentService.confirm(
+                1L,
+                new PaymentConfirmRequest("payment-key", "order-1", 10000L)
+        ))
+                .isSameAs(reservationException)
+                .satisfies(exception -> assertThat(exception.getSuppressed()).contains(finalizeException));
+
+        verify(paymentTransactionService).markCanceling(10L, PaymentCancellationType.FULFILLMENT_COMPENSATION);
+        verify(paymentGateway).cancel("payment-key", "Reservation confirmation failed.");
+        verify(reservationService).finalizeFulfillmentCompensation(10L);
+        verify(paymentTransactionService, never()).markCancelFailed(10L);
+        verify(paymentTransactionService, never()).recordFailure(10L, PaymentFailureType.CANCEL_FAILED, finalizeException);
     }
 
     @DisplayName("결제 완료 예약을 환불하면 PG 취소 후 결제/예약/좌석을 한 트랜잭션으로 마무리한다")
@@ -290,7 +374,7 @@ class PaymentServiceTest {
 
     private Payment approvedPayment(Long id, Long memberId, Long reservationId, String orderId, Long amount, String paymentKey) {
         Payment payment = readyPayment(id, memberId, reservationId, orderId, amount);
-        payment.confirming();
+        payment.confirming(paymentKey);
         payment.approve(paymentKey);
         return payment;
     }

@@ -158,6 +158,7 @@ class ReservationServiceRedisTest {
     void confirmPaid_success() {
         //given
         Reservation reservation = holdReservation(1L, 1L, 1L);
+        reservation.paymentPending();
         ScheduleSeat scheduleSeat = scheduleSeat(1L);
         scheduleSeat.hold();
         when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L)).thenReturn(Optional.of(reservation));

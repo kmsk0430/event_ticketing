@@ -43,7 +43,11 @@
 - Toss 결제 준비 API
 - Toss 결제 승인 confirm 서버 검증
 - 결제 승인 후 예약/좌석 확정
+- 결제 승인 시작 시 예약 `PAYMENT_PENDING` 전환
+- `CONFIRMING` 장기 체류 결제 Toss 조회 기반 자동 복구 스케줄러
 - 예약 확정 실패 시 보상 취소 시도
+- confirm 실패 시 예약 `PAYMENT_PENDING`을 `HOLD`로 복원
+- `APPROVED` 장기 체류 결제 자동 복구 스케줄러
 - 결제 후 환불 API
 - 사용자 환불과 보상 취소 목적 구분 (`PaymentCancellationType`)
 - `CANCELING` 결제 자동 복구 스케줄러
@@ -60,30 +64,7 @@
 
 ## 구현 필요
 
-### 1. 승인 후 예약 확정 전 크래시 복구
-
-상태:
-
-```text
-미구현
-```
-
-문제:
-
-```text
-Toss 승인 성공 후 Payment APPROVED 저장
--> confirmPaid 실행 전 프로세스 종료
--> payment=APPROVED, reservation=HOLD 또는 EXPIRED로 남을 수 있음
-```
-
-구현 후보:
-
-- `APPROVED` 상태가 오래 지속된 결제 감지
-- 예약이 아직 `HOLD`이고 만료 전이면 예약 확정 재시도
-- 예약이 만료됐거나 확정 불가능하면 보상 취소 진입
-- 실패 이력과 운영 확인 대상 기록
-
-### 2. `CANCEL_FAILED` 재처리 정책과 구현
+### 1. `CANCEL_FAILED` 재처리 정책과 구현
 
 상태:
 
@@ -107,7 +88,7 @@ CANCEL_FAILED는 PG 취소 호출 자체가 실패한 상태라 자동 재시도
 - 일정 횟수 초과 시 사람 개입 큐로 분리
 - `payment_failure.retryCount` 갱신
 
-### 3. 복구 실패 관측성 보강
+### 2. 복구 실패 관측성 보강
 
 상태:
 
@@ -127,7 +108,7 @@ CANCEL_FAILED는 PG 취소 호출 자체가 실패한 상태라 자동 재시도
 - 운영자가 볼 수 있는 실패 이력 조회 API
 - 반복 실패 알림 또는 수동 처리 대상 표시
 
-### 4. 관리자/사용자 권한 분리
+### 3. 관리자/사용자 권한 분리
 
 상태:
 
@@ -143,7 +124,7 @@ CANCEL_FAILED는 PG 취소 호출 자체가 실패한 상태라 자동 재시도
 - 복구 API는 ADMIN 전용으로 제한
 - 테스트용 예약 API는 dev/test profile 또는 관리자 API로 분리
 
-### 5. 테스트용 예약 API 분리
+### 4. 테스트용 예약 API 분리
 
 상태:
 
@@ -161,7 +142,7 @@ CANCEL_FAILED는 PG 취소 호출 자체가 실패한 상태라 자동 재시도
 - 운영 기본 API는 Redis 기반 선점만 유지
 - 비교용 API는 dev/test profile 전용 컨트롤러로 분리
 
-### 6. 운영 DB 전환과 마이그레이션
+### 5. 운영 DB 전환과 마이그레이션
 
 상태:
 
@@ -176,7 +157,7 @@ CANCEL_FAILED는 PG 취소 호출 자체가 실패한 상태라 자동 재시도
 - Flyway 또는 Liquibase 도입
 - 기존 H2 테스트는 `test` profile에서 유지
 
-### 7. 프론트엔드 Toss SDK 연동 예시
+### 6. 프론트엔드 Toss SDK 연동 예시
 
 상태:
 

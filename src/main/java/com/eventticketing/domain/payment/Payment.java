@@ -15,6 +15,8 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.util.Objects;
+
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -84,6 +86,9 @@ public class Payment extends BaseEntity {
     }
 
     public void approve(String paymentKey) {
+        if (this.status == PaymentStatus.APPROVED && Objects.equals(this.paymentKey, paymentKey)) {
+            return;
+        }
         validateConfirming();
         this.paymentKey = paymentKey;
         this.status = PaymentStatus.APPROVED;
@@ -95,12 +100,16 @@ public class Payment extends BaseEntity {
         }
     }
 
-    public void confirming() {
+    public void confirming(String paymentKey) {
         validateReady();
+        this.paymentKey = paymentKey;
         this.status = PaymentStatus.CONFIRMING;
     }
 
     public void confirmFail(String paymentKey) {
+        if (this.status == PaymentStatus.CONFIRM_FAILED && Objects.equals(this.paymentKey, paymentKey)) {
+            return;
+        }
         if (this.status != PaymentStatus.CONFIRMING) {
             throw new IllegalStateException("Only confirming payment can fail confirm.");
         }
