@@ -1,0 +1,325 @@
+= Event Ticketing Frontend API
+:doctype: book
+:toc: left
+:toclevels: 3
+:sectlinks:
+:source-highlighter: highlightjs
+
+이 문서는 화면 개발에 필요한 사용자 API 계약을 설명한다.
+문서의 요청과 응답 예시는 Spring REST Docs 테스트에서 생성되므로 실제 컨트롤러 응답과 함께 검증된다.
+
+== 공통 규칙
+
+=== 기본 URL
+
+로컬 서버의 기본 URL은 `http://localhost:8080/api`다.
+
+=== 인증
+
+인증이 필요한 API는 다음 헤더를 사용한다.
+
+[source,http]
+----
+Authorization: Bearer {accessToken}
+----
+
+Access Token은 로그인 또는 토큰 재발급 응답의 `data.accessToken`으로 전달된다.
+Refresh Token은 JavaScript에서 읽지 않는 HttpOnly 쿠키로 전달되며 `/api/auth` 경로에만 전송된다.
+
+=== 공통 응답
+
+모든 API는 다음 형식으로 응답한다.
+
+[cols="1,1,3"]
+|===
+|필드 |타입 |설명
+
+|`code`
+|String
+|HTTP 상태 코드 문자열
+
+|`status`
+|String
+|HTTP 상태 이름
+
+|`message`
+|String
+|성공 또는 실패 메시지
+
+|`data`
+|Object, Array 또는 null
+|API별 응답 데이터
+|===
+
+=== 페이징 응답
+
+[cols="1,1,3"]
+|===
+|필드 |타입 |설명
+
+|`content` |Array |현재 페이지 데이터
+|`page` |Number |0부터 시작하는 현재 페이지
+|`size` |Number |페이지 크기
+|`totalElements` |Number |전체 데이터 수
+|`totalPages` |Number |전체 페이지 수
+|`hasNext` |Boolean |다음 페이지 존재 여부
+|===
+
+=== 오류 응답
+
+[cols="1,2,3"]
+|===
+|HTTP 상태 |대표 상황 |화면 처리
+
+|400 Bad Request
+|요청값 오류, 존재하지 않거나 소유하지 않은 리소스
+|`message`를 사용자 메시지로 표시
+
+|401 Unauthorized
+|토큰 누락·만료·무효
+|토큰 재발급을 한 번 시도하고 실패하면 로그인으로 이동
+
+|409 Conflict
+|이미 선점된 좌석, 허용되지 않는 상태 전이
+|최신 데이터를 다시 조회하고 `message` 표시
+
+|500 Internal Server Error
+|처리되지 않은 서버 오류
+|일반 오류 안내 및 재시도 제공
+|===
+
+대표 오류 응답 예시다. 모든 오류는 위 공통 응답 형식(`code`, `status`, `message`, `data`=null)을 따르므로 화면에서는 `status`/`message`로 분기·표시한다.
+
+==== 400 Bad Request
+
+존재하지 않거나 본인 소유가 아닌 리소스를 요청한 경우다.
+
+operation::error-bad-request[snippets='http-response']
+
+==== 401 Unauthorized
+
+로그인 실패 등 인증에 실패한 경우다.
+
+operation::error-unauthorized[snippets='http-response']
+
+==== 409 Conflict
+
+이미 선점된 좌석을 다시 선점하는 등 허용되지 않는 상태 전이다.
+
+operation::error-conflict[snippets='http-response']
+
+== 인증 API
+
+=== 로그인
+
+`POST /api/auth/login`
+
+로그인 성공 시 Access Token은 응답 body로, Refresh Token은 HttpOnly `Set-Cookie` 헤더로 전달된다.
+
+operation::auth-login[snippets='curl-request,http-request,http-response']
+
+=== 토큰 재발급
+
+`POST /api/auth/reissue`
+
+브라우저가 `refreshToken` 쿠키를 전송해야 하므로 프런트 요청에서 credentials를 포함해야 한다.
+
+operation::auth-reissue[snippets='curl-request,http-request,http-response']
+
+=== 로그아웃
+
+`POST /api/auth/logout` — 인증 필요
+
+Access Token을 무효화하고 Refresh Token 쿠키를 만료시킨다.
+
+operation::auth-logout[snippets='curl-request,http-request,http-response']
+
+== 회원 API
+
+=== 회원가입
+
+`POST /api/members`
+
+`loginId`, `password`, `name`, `phoneNumber`는 모두 필수다.
+
+operation::member-create[snippets='curl-request,http-request,http-response']
+
+=== 내 정보 수정
+
+`PATCH /api/members/me` — 인증 필요
+
+현재 API에서는 `password`, `name`, `phoneNumber`를 모두 전달해야 한다.
+
+operation::member-update[snippets='curl-request,http-request,http-response']
+
+=== 회원 탈퇴
+
+`DELETE /api/members/me` — 인증 필요
+
+응답의 회원 상태는 `DELETED`다.
+
+operation::member-delete[snippets='curl-request,http-request,http-response']
+
+== 이벤트와 회차 API
+
+=== 이벤트 목록
+
+`GET /api/events` — 인증 불필요
+
+[cols="1,1,3"]
+|===
+|Query |필수 |설명
+|`title` |아니오 |제목 부분 검색
+|`page` |아니오 |0부터 시작, 기본값 0
+|`size` |아니오 |기본값 20
+|`sort` |아니오 |기본값 `id,desc`
+|===
+
+operation::event-list[snippets='curl-request,http-request,http-response']
+
+=== 이벤트 상세
+
+`GET /api/events/{eventId}` — 인증 불필요
+
+operation::event-detail[snippets='curl-request,http-request,http-response']
+
+=== 이벤트 회차 목록
+
+`GET /api/events/{eventId}/schedules` — 인증 불필요
+
+`includeEnded=false`이면 종료된 회차를 제외한다.
+
+operation::event-schedule-list[snippets='curl-request,http-request,http-response']
+
+=== 이벤트 회차 상세
+
+`GET /api/event-schedules/{scheduleId}` — 인증 불필요
+
+`startsAt`, `endsAt`은 ISO-8601 로컬 날짜시간 문자열이다.
+
+operation::event-schedule-detail[snippets='curl-request,http-request,http-response']
+
+== 좌석 API
+
+=== 회차 좌석 목록
+
+`GET /api/event-schedules/{scheduleId}/seats` — 인증 불필요
+
+좌석의 `x`, `y`를 배치 좌표로 사용한다. `section`, `rowName`, `seatNumber`는 사용자 표시값이다.
+
+operation::schedule-seat-list[snippets='curl-request,http-request,http-response']
+
+== 예약 API
+
+=== 좌석 선점
+
+`POST /api/reservations/hold` — 인증 필요
+
+성공하면 예약과 좌석이 `HOLD`가 된다. 화면의 남은 시간은 응답의 `holdExpiredAt`을 기준으로 계산한다.
+좌석 목록에서 `AVAILABLE`이어도 동시 요청으로 선점에 실패할 수 있으므로 이 API 응답을 최종 결과로 사용한다.
+
+operation::reservation-hold[snippets='curl-request,http-request,http-response']
+
+=== 내 예약 목록
+
+`GET /api/reservations/me` — 인증 필요
+
+operation::reservation-list[snippets='curl-request,http-request,http-response']
+
+=== 예약 상세
+
+`GET /api/reservations/{reservationId}` — 인증 필요
+
+본인 예약만 조회할 수 있다.
+
+operation::reservation-detail[snippets='curl-request,http-request,http-response']
+
+=== 결제 전 예약 취소
+
+`PATCH /api/reservations/{reservationId}/cancel` — 인증 필요
+
+`HOLD` 예약만 취소할 수 있다. 결제가 완료된 `RESERVED` 예약은 결제 환불 API를 사용한다.
+
+operation::reservation-cancel[snippets='curl-request,http-request,http-response']
+
+== 결제 API
+
+=== Toss 결제 준비
+
+`POST /api/payments/toss/ready` — 인증 필요
+
+`HOLD` 상태이며 만료되지 않은 예약만 결제를 준비할 수 있다. 응답의 `clientKey`, `orderId`, `amount`,
+`orderName`, `successUrl`, `failUrl`을 Toss 결제창 호출에 사용한다.
+
+operation::payment-ready[snippets='curl-request,http-request,http-response']
+
+=== Toss 결제 승인
+
+`POST /api/payments/toss/confirm` — 인증 필요
+
+Toss 성공 URL로 전달된 `paymentKey`, `orderId`, `amount`를 그대로 전달한다.
+서버는 저장된 주문과 금액 및 Toss 승인 결과를 검증한 뒤 예약과 좌석을 확정한다.
+
+operation::payment-confirm[snippets='curl-request,http-request,http-response']
+
+=== 결제 환불
+
+`POST /api/payments/toss/refund` — 인증 필요
+
+`RESERVED` 예약과 연결된 `APPROVED` 결제만 환불할 수 있다. 성공하면 결제는 `CANCELED`,
+예약은 `REFUNDED`, 좌석은 `AVAILABLE`이 된다.
+
+operation::payment-refund[snippets='curl-request,http-request,http-response']
+
+=== 내 결제 목록
+
+`GET /api/payments/me` — 인증 필요
+
+페이징 응답이며 기본 정렬은 `createdAt,desc`다.
+
+operation::payment-list[snippets='curl-request,http-request,http-response']
+
+=== 결제 상세
+
+`GET /api/payments/{paymentId}` — 인증 필요
+
+본인 결제만 조회할 수 있다.
+
+operation::payment-detail[snippets='curl-request,http-request,http-response']
+
+== 상태값
+
+=== 회원 상태
+
+`ACTIVE`, `INACTIVE`, `DELETED`
+
+=== 좌석 상태
+
+`AVAILABLE`, `HOLD`, `RESERVED`
+
+=== 예약 상태
+
+[cols="1,3"]
+|===
+|상태 |설명
+|`HOLD` |결제 전 임시 선점
+|`RESERVED` |결제 승인과 좌석 확정 완료
+|`EXPIRED` |선점 시간 만료
+|`CANCELED` |결제 전 사용자 취소
+|`REFUNDED` |결제 후 환불 완료
+|===
+
+=== 결제 상태
+
+[cols="1,3"]
+|===
+|상태 |설명
+|`READY` |결제 준비 완료
+|`CONFIRMING` |PG 승인 처리 중
+|`APPROVED` |PG 승인 완료
+|`CONFIRM_FAILED` |PG 승인 실패
+|`FULFILLMENT_FAILED` |PG 승인 후 내부 예약 확정 실패
+|`CANCELING` |PG 취소 처리 중
+|`CANCELED` |PG 취소 완료
+|`CANCEL_FAILED` |PG 취소 실패
+|===

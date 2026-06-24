@@ -1,4 +1,4 @@
-package com.eventticketing.domain.payment;
+package com.eventticketing.domain.payment.failure;
 
 import com.eventticketing.global.config.jpa.BaseEntity;
 import jakarta.persistence.Column;

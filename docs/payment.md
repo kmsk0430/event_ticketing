@@ -101,7 +101,8 @@ CANCELING
   -> CANCEL_FAILED
 ```
 
-`CANCEL_FAILED`는 이후 재처리 스케줄러나 운영 도구가 대상으로 삼을 상태입니다.
+`CANCEL_FAILED`는 현재 자동 재처리하지 않고 수동 운영 처리 영역으로 둡니다.
+재시도 상한, 백오프, PG 멱등성 정책이 정해지면 후속 작업에서 자동 재처리를 검토합니다.
 
 ## Refund
 
@@ -117,10 +118,11 @@ POST /payments/toss/refund     body: { reservationId }
 APPROVED
   -> CONFIRMING 단계 없이 곧바로 CANCELING   (startRefund)
   -> Toss cancel 요청
-  -> 결제 CANCELED + 예약 REFUNDED + 좌석 AVAILABLE   (finishRefund)
+  -> 결제 CANCELED + 예약 REFUNDED + 좌석 AVAILABLE   (finalizeRefund)
 ```
 
-`confirm`과 동일하게 `refund`는 외부 PG 호출을 트랜잭션 밖에 두고, 상태 변경은 `PaymentTransactionService`의 짧은 별도 트랜잭션으로 처리합니다.
+`confirm`과 동일하게 `refund`는 외부 PG 호출을 트랜잭션 밖에 둡니다. PG 취소 성공 뒤 로컬 정합성
+마무리(`Payment CANCELED + Reservation REFUNDED + ScheduleSeat AVAILABLE`)는 한 트랜잭션으로 처리합니다.
 
 순서 원칙:
 
@@ -128,6 +130,18 @@ APPROVED
 환불 성공 전까지 좌석을 풀지 않는다.
 Toss 취소가 성공한 뒤에만 예약 REFUNDED + 좌석 AVAILABLE로 전환한다.
 Toss 취소가 실패하면 CANCEL_FAILED와 실패 이력을 남기고 좌석/예약은 그대로 둔다. (돈을 돌려주지 못했으면 좌석도 풀지 않는다)
+```
+
+`CANCELING`은 PG 취소 진행 상태일 뿐 취소 목적을 설명하지 못합니다. 사용자 환불과 예약 확정 실패 보상 취소는
+로컬 후처리가 다르므로 `Payment.cancellationType`으로 목적을 구분합니다.
+
+```text
+USER_REFUND
+  -> 결제 CANCELED + 예약 REFUNDED + 좌석 AVAILABLE
+
+FULFILLMENT_COMPENSATION
+  -> 예약 HOLD면 결제 CANCELED + 예약 CANCELED + 좌석 AVAILABLE
+  -> 예약이 이미 EXPIRED/CANCELED면 결제만 CANCELED로 마무리하고 좌석/Redis 키는 건드리지 않음
 ```
 
 상태 검증:
@@ -141,9 +155,9 @@ APPROVED 결제가 없으면 환불할 수 없다. (Approved payment not found.)
 남은 한계:
 
 ```text
-Toss 취소 성공 후 예약 환불 처리(좌석 반환)가 일시적 DB 오류로 끝까지 실패하면,
-결제는 CANCELED인데 예약은 RESERVED로 남을 수 있다. (돈은 환불됨, 좌석만 미반환)
-짧은 재시도로 대부분 흡수하며, 이 경우는 confirm의 승인-확정 사이 공백과 함께 재처리 대상으로 다룬다.
+Toss 취소 성공 후 로컬 마무리(결제/예약/좌석)가 일시적 DB 오류로 끝까지 실패하면,
+트랜잭션이 롤백되어 결제는 CANCELING에 남는다. 복구 스케줄러가 cancellationType을 기준으로
+사용자 환불과 보상 취소를 나눠 다시 마무리한다.
 ```
 
 ## Status
@@ -196,4 +210,5 @@ FULFILLMENT_FAILED
 CANCEL_FAILED
 ```
 
-현재는 실패 이력을 저장하고, 취소 실패 건은 `CANCEL_FAILED` 상태로 남깁니다. 다음 단계는 `CANCEL_FAILED` 결제를 재처리하는 스케줄러입니다.
+현재는 실패 이력을 저장하고, 취소 실패 건은 `CANCEL_FAILED` 상태로 남깁니다. 자동 재처리는 보류했고,
+운영 정책이 정해지면 `CANCEL_FAILED` 재처리 스케줄러를 후속으로 검토합니다.

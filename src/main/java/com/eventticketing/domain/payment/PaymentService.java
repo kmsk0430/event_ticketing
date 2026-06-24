@@ -2,6 +2,7 @@ package com.eventticketing.domain.payment;
 
 import com.eventticketing.domain.payment.gateway.PaymentConfirmResult;
 import com.eventticketing.domain.payment.gateway.PaymentGateway;
+import com.eventticketing.domain.payment.failure.PaymentFailureType;
 import com.eventticketing.domain.reservation.Reservation;
 import com.eventticketing.domain.reservation.ReservationRepository;
 import com.eventticketing.domain.reservation.ReservationService;
@@ -9,9 +10,11 @@ import com.eventticketing.dto.payment.PaymentConfirmRequest;
 import com.eventticketing.dto.payment.PaymentReadyRequest;
 import com.eventticketing.dto.payment.PaymentReadyResponse;
 import com.eventticketing.dto.payment.PaymentResponse;
+import com.eventticketing.global.response.PageResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.TransientDataAccessException;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -126,22 +129,40 @@ public class PaymentService {
             throw exception;
         }
 
-        Payment canceledPayment = paymentTransactionService.markCanceled(operation.paymentId());
-        refundReservationWithRetry(memberId, operation.reservationId());
+        // PG 취소 성공 후 결제 CANCELED + 예약 REFUNDED + 좌석 AVAILABLE를 단일 트랜잭션으로 마무리한다.
+        // 여기서 실패하면 결제는 CANCELING으로 남고, 복구 스케줄러가 멱등 재취소로 마저 처리한다.
+        Payment canceledPayment = finalizeRefundWithRetry(operation.paymentId());
 
         return PaymentResponse.from(canceledPayment);
     }
 
-    private void refundReservationWithRetry(Long memberId, Long reservationId) {
-        for (int attempt = 1; attempt <= RESERVATION_CONFIRM_MAX_ATTEMPTS; attempt++) {
+    @Transactional(readOnly = true)
+    public PageResponse<PaymentResponse> getMyPayments(Long memberId, Pageable pageable) {
+        return PageResponse.from(
+                paymentRepository.findAllByMemberId(memberId, pageable)
+                        .map(PaymentResponse::from)
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public PaymentResponse getPayment(Long memberId, Long paymentId) {
+        Payment payment = paymentRepository.findByIdAndMemberId(paymentId, memberId)
+                .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
+
+        return PaymentResponse.from(payment);
+    }
+
+    private Payment finalizeRefundWithRetry(Long paymentId) {
+        int attempt = 1;
+        while (true) {
             try {
-                reservationService.markRefunded(memberId, reservationId);
-                return;
+                return reservationService.finalizeRefund(paymentId);
             } catch (TransientDataAccessException exception) {
-                if (attempt == RESERVATION_CONFIRM_MAX_ATTEMPTS) {
+                if (attempt >= RESERVATION_CONFIRM_MAX_ATTEMPTS) {
                     throw exception;
                 }
                 sleepBeforeRetry(attempt);
+                attempt++;
             }
         }
     }
@@ -180,7 +201,7 @@ public class PaymentService {
 
     private void cancelAfterFulfillmentFailed(Long paymentId, String paymentKey) {
         try {
-            paymentTransactionService.markCanceling(paymentId);
+            paymentTransactionService.markCanceling(paymentId, PaymentCancellationType.FULFILLMENT_COMPENSATION);
             paymentGateway.cancel(paymentKey, FULFILLMENT_CANCEL_REASON);
             paymentTransactionService.markCanceled(paymentId);
         } catch (RuntimeException exception) {

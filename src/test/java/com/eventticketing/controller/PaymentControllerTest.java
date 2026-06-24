@@ -7,6 +7,7 @@ import com.eventticketing.dto.payment.PaymentReadyResponse;
 import com.eventticketing.dto.payment.PaymentResponse;
 import com.eventticketing.global.config.security.jwt.JwtAuthenticationFilter;
 import com.eventticketing.global.config.security.jwt.MemberPrincipal;
+import com.eventticketing.global.response.PageResponse;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -146,6 +148,50 @@ class PaymentControllerTest {
                 .andExpect(jsonPath("$.data.status").value("CANCELED"));
 
         verify(paymentService).refund(eq(1L), eq(1L));
+    }
+
+    @DisplayName("내 결제 목록 조회 API 호출에 성공한다")
+    @Test
+    void getMyPayments_success() throws Exception {
+        //given
+        MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
+        SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
+        PaymentResponse payment = new PaymentResponse(
+                10L, 1L, "order-1", "payment-key", 10000L,
+                PaymentStatus.APPROVED, PaymentProvider.TOSS
+        );
+        when(paymentService.getMyPayments(eq(1L), any()))
+                .thenReturn(new PageResponse<>(List.of(payment), 0, 20, 1, 1, false));
+
+        //when then
+        mockMvc.perform(get("/payments/me"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].paymentId").value(10L))
+                .andExpect(jsonPath("$.data.content[0].status").value("APPROVED"))
+                .andExpect(jsonPath("$.data.totalElements").value(1));
+
+        verify(paymentService).getMyPayments(eq(1L), any());
+    }
+
+    @DisplayName("결제 상세 조회 API 호출에 성공한다")
+    @Test
+    void getPayment_success() throws Exception {
+        //given
+        MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
+        SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
+        when(paymentService.getPayment(1L, 10L))
+                .thenReturn(new PaymentResponse(
+                        10L, 1L, "order-1", "payment-key", 10000L,
+                        PaymentStatus.APPROVED, PaymentProvider.TOSS
+                ));
+
+        //when then
+        mockMvc.perform(get("/payments/{paymentId}", 10L))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paymentId").value(10L))
+                .andExpect(jsonPath("$.data.orderId").value("order-1"));
+
+        verify(paymentService).getPayment(1L, 10L);
     }
 
     private UsernamePasswordAuthenticationToken authenticationToken(MemberPrincipal principal) {

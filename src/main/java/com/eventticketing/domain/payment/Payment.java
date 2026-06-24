@@ -8,6 +8,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -17,7 +18,10 @@ import lombok.NoArgsConstructor;
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-@Table(name = "payment")
+@Table(name = "payment", indexes = {
+        // 복구 스케줄러가 CANCELING에 오래 머문 결제를 조회하는 경로. 데이터 증가 시 풀스캔 방지.
+        @Index(name = "idx_payment_status_updated_at", columnList = "status, updated_at")
+})
 public class Payment extends BaseEntity {
 
     @Id
@@ -45,6 +49,9 @@ public class Payment extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private PaymentProvider provider;
+
+    @Enumerated(EnumType.STRING)
+    private PaymentCancellationType cancellationType;
 
     @Builder
     private Payment(
@@ -108,12 +115,16 @@ public class Payment extends BaseEntity {
         this.status = PaymentStatus.FULFILLMENT_FAILED;
     }
 
-    public void canceling() {
+    public void canceling(PaymentCancellationType cancellationType) {
         if (this.status != PaymentStatus.APPROVED
                 && this.status != PaymentStatus.FULFILLMENT_FAILED
                 && this.status != PaymentStatus.CANCEL_FAILED) {
             throw new IllegalStateException("Only approved or failed fulfillment payment can be canceling.");
         }
+        if (cancellationType == null) {
+            throw new IllegalArgumentException("Payment cancellation type is required.");
+        }
+        this.cancellationType = cancellationType;
         this.status = PaymentStatus.CANCELING;
     }
 

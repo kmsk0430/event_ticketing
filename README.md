@@ -108,6 +108,25 @@ http/curl-windows.md
 http/curl-macos.md
 ```
 
+## Frontend API Documentation
+
+화면 연동용 API 문서는 Spring REST Docs 테스트와 Asciidoctor로 생성합니다.
+
+```bash
+./gradlew asciidoctor
+./gradlew bootRun
+```
+
+로컬 프로필로 실행한 뒤 브라우저에서 확인합니다.
+
+```text
+http://localhost:8080/api/docs/index.html
+```
+
+문서 원본은 `src/docs/asciidoc/index.adoc`, 생성된 HTML은
+`build/docs/asciidoc/index.html`에 위치합니다. `/api/docs/**` 리소스 제공은
+`local` 프로필에서만 활성화됩니다.
+
 ## Load Test
 
 k6 스크립트와 결과 문서는 `k6` 디렉터리에 있습니다.

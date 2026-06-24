@@ -2,6 +2,7 @@ package com.eventticketing.domain.reservation;
 
 import com.eventticketing.domain.event.EventScheduleRepository;
 import com.eventticketing.domain.member.MemberRepository;
+import com.eventticketing.domain.payment.Payment;
 import com.eventticketing.domain.payment.PaymentRepository;
 import com.eventticketing.domain.payment.PaymentStatus;
 import com.eventticketing.domain.scheduleseat.ScheduleSeat;
@@ -74,17 +75,62 @@ public class ReservationService {
         return ReservationResponse.from(reservation);
     }
 
-    public ReservationResponse markRefunded(Long memberId, Long reservationId) {
-        Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(reservationId, memberId)
+    /**
+     * 결제 취소(PG 호출) 후 로컬 정합성을 한 트랜잭션으로 마무리한다.
+     * 결제 CANCELED + 예약 REFUNDED + 좌석 AVAILABLE가 원자적으로 함께 반영되므로,
+     * 도중에 실패/프로세스 종료가 나면 모두 롤백되어 결제는 CANCELING으로 남는다.
+     * 그 상태는 복구 스케줄러가 멱등 재취소로 다시 마무리한다. 각 전이는 멱등하므로 재실행해도 안전하다.
+     *
+     * <p>인가는 호출 전 {@code startRefund}에서 끝나므로 여기서는 회원 검증을 하지 않는다
+     * (복구 스케줄러는 회원 컨텍스트가 없다).
+     *
+     * <p>대상 예약은 호출자가 따로 넘기지 않고 결제에서 파생한다. paymentId 하나만 받으므로
+     * "A 결제를 취소하면서 B 예약을 환불"하는 불일치 조합 자체가 표현될 수 없다.
+     */
+    public Payment finalizeRefund(Long paymentId) {
+        Payment payment = paymentRepository.findById(paymentId)
+                .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
+        if (payment.getStatus() != PaymentStatus.CANCELED) {
+            payment.cancel();
+        }
+
+        Reservation reservation = reservationRepository.findByIdForUpdate(payment.getReservationId())
                 .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+        if (reservation.getStatus() != ReservationStatus.REFUNDED) {
+            reservation.refund();
+            ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
+                    .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+            scheduleSeat.available();
+            redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
+        }
 
-        reservation.refund();
-        ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
-                .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
-        scheduleSeat.available();
-        redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
+        return payment;
+    }
 
-        return ReservationResponse.from(reservation);
+    /**
+     * PG 승인 후 예약 확정 실패로 발생한 보상 취소를 마무리한다.
+     * 사용자 환불과 달리 예약은 RESERVED가 아니므로 REFUNDED로 만들지 않는다.
+     */
+    public Payment finalizeFulfillmentCompensation(Long paymentId) {
+        Payment payment = paymentRepository.findById(paymentId)
+                .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
+        if (payment.getStatus() != PaymentStatus.CANCELED) {
+            payment.cancel();
+        }
+
+        Reservation reservation = reservationRepository.findByIdForUpdate(payment.getReservationId())
+                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+        if (reservation.getStatus() == ReservationStatus.HOLD) {
+            reservation.cancel();
+            releaseSeatAndHoldKey(reservation);
+            return payment;
+        }
+        if (reservation.getStatus() == ReservationStatus.EXPIRED
+                || reservation.getStatus() == ReservationStatus.CANCELED) {
+            return payment;
+        }
+
+        throw new IllegalStateException("Fulfillment compensation reservation is already finalized.");
     }
 
     public List<ReservationResponse> getMyReservations(Long memberId) {
@@ -123,6 +169,13 @@ public class ReservationService {
                 payment.cancel();
             }
         });
+    }
+
+    private void releaseSeatAndHoldKey(Reservation reservation) {
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
+                .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+        scheduleSeat.available();
+        redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
     }
 
     private String holdKey(Long scheduleId, Long scheduleSeatId) {

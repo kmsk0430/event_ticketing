@@ -1,0 +1,522 @@
+package com.eventticketing.docs;
+
+import com.eventticketing.controller.AuthController;
+import com.eventticketing.controller.EventController;
+import com.eventticketing.controller.MemberController;
+import com.eventticketing.controller.PaymentController;
+import com.eventticketing.controller.ReservationController;
+import com.eventticketing.controller.ScheduleSeatController;
+import com.eventticketing.domain.auth.AuthService;
+import com.eventticketing.domain.event.EventService;
+import com.eventticketing.domain.member.MemberService;
+import com.eventticketing.domain.member.MemberStatus;
+import com.eventticketing.domain.payment.PaymentProvider;
+import com.eventticketing.domain.payment.PaymentService;
+import com.eventticketing.domain.payment.PaymentStatus;
+import com.eventticketing.domain.reservation.ReservationService;
+import com.eventticketing.domain.reservation.ReservationStatus;
+import com.eventticketing.domain.scheduleseat.ScheduleSeatService;
+import com.eventticketing.domain.scheduleseat.ScheduleSeatStatus;
+import com.eventticketing.domain.venue.VenueSeatType;
+import com.eventticketing.dto.auth.AuthToken;
+import com.eventticketing.dto.auth.LoginRequest;
+import com.eventticketing.dto.auth.TokenReissueRequest;
+import com.eventticketing.dto.event.EventResponse;
+import com.eventticketing.dto.event.EventScheduleResponse;
+import com.eventticketing.dto.member.MemberCreateRequest;
+import com.eventticketing.dto.member.MemberResponse;
+import com.eventticketing.dto.member.MemberUpdateRequest;
+import com.eventticketing.dto.payment.PaymentConfirmRequest;
+import com.eventticketing.dto.payment.PaymentReadyRequest;
+import com.eventticketing.dto.payment.PaymentReadyResponse;
+import com.eventticketing.dto.payment.PaymentRefundRequest;
+import com.eventticketing.dto.payment.PaymentResponse;
+import com.eventticketing.dto.reservation.ReservationHoldRequest;
+import com.eventticketing.dto.reservation.ReservationResponse;
+import com.eventticketing.dto.scheduleseat.ScheduleSeatResponse;
+import com.eventticketing.global.config.security.jwt.JwtAuthenticationFilter;
+import com.eventticketing.global.exception.AuthException;
+import com.eventticketing.global.config.security.jwt.JwtProperties;
+import com.eventticketing.global.config.security.jwt.MemberPrincipal;
+import com.eventticketing.global.response.PageResponse;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.restdocs.AutoConfigureRestDocs;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.when;
+import static org.springframework.restdocs.mockmvc.MockMvcRestDocumentation.document;
+import static org.springframework.restdocs.operation.preprocess.Preprocessors.prettyPrint;
+import static org.springframework.restdocs.operation.preprocess.Preprocessors.preprocessRequest;
+import static org.springframework.restdocs.operation.preprocess.Preprocessors.preprocessResponse;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest({
+        AuthController.class,
+        MemberController.class,
+        EventController.class,
+        ScheduleSeatController.class,
+        ReservationController.class,
+        PaymentController.class
+})
+@AutoConfigureMockMvc(addFilters = false)
+@AutoConfigureRestDocs(uriScheme = "http", uriHost = "localhost", uriPort = 8080)
+class FrontendApiDocumentationTest {
+
+    private static final String API_CONTEXT_PATH = "/api";
+    private static final String ACCESS_TOKEN = "access-token";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private AuthService authService;
+
+    @MockitoBean
+    private MemberService memberService;
+
+    @MockitoBean
+    private EventService eventService;
+
+    @MockitoBean
+    private ScheduleSeatService scheduleSeatService;
+
+    @MockitoBean
+    private ReservationService reservationService;
+
+    @MockitoBean
+    private PaymentService paymentService;
+
+    @MockitoBean
+    private JwtAuthenticationFilter jwtAuthenticationFilter;
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void authLogin() throws Exception {
+        when(authService.login(any(LoginRequest.class)))
+                .thenReturn(new AuthToken("Bearer", ACCESS_TOKEN, "refresh-token", 1800L));
+
+        mockMvc.perform(apiPost("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "loginId": "test1",
+                                  "password": "password1234"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andDo(document("auth-login", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
+    void authReissue() throws Exception {
+        when(authService.reissue(any(TokenReissueRequest.class)))
+                .thenReturn(new AuthToken("Bearer", "new-access-token", "new-refresh-token", 1800L));
+
+        mockMvc.perform(apiPost("/auth/reissue")
+                        .cookie(new Cookie("refreshToken", "refresh-token")))
+                .andExpect(status().isOk())
+                .andDo(document("auth-reissue", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
+    void authLogout() throws Exception {
+        authenticate();
+
+        mockMvc.perform(apiPost("/auth/logout")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andDo(document("auth-logout", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
+    void memberCreate() throws Exception {
+        when(memberService.create(any(MemberCreateRequest.class)))
+                .thenReturn(memberResponse(MemberStatus.ACTIVE));
+
+        mockMvc.perform(apiPost("/members")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "loginId": "test1",
+                                  "password": "password1234",
+                                  "name": "홍길동",
+                                  "phoneNumber": "01012345678"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andDo(document("member-create", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
+    void memberUpdate() throws Exception {
+        authenticate();
+        when(memberService.update(eq(1L), any(MemberUpdateRequest.class)))
+                .thenReturn(new MemberResponse(1L, "test1", "김길동", "01087654321", MemberStatus.ACTIVE));
+
+        mockMvc.perform(apiPatch("/members/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "password": "newPassword1234",
+                                  "name": "김길동",
+                                  "phoneNumber": "01087654321"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andDo(document("member-update", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
+    void memberDelete() throws Exception {
+        authenticate();
+        when(memberService.delete(1L)).thenReturn(memberResponse(MemberStatus.DELETED));
+
+        mockMvc.perform(apiDelete("/members/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andDo(document("member-delete", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
+    void eventList() throws Exception {
+        when(eventService.getEvents(isNull(), any(Pageable.class)))
+                .thenReturn(new PageResponse<>(List.of(eventResponse()), 0, 20, 1L, 1, false));
+
+        mockMvc.perform(apiGet("/events?page=0&size=20"))
+                .andExpect(status().isOk())
+                .andDo(document("event-list", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
+    void eventDetail() throws Exception {
+        when(eventService.getEvent(1L)).thenReturn(eventResponse());
+
+        mockMvc.perform(apiGet("/events/1"))
+                .andExpect(status().isOk())
+                .andDo(document("event-detail", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
+    void eventScheduleList() throws Exception {
+        when(eventService.getSchedules(1L, false)).thenReturn(List.of(scheduleResponse()));
+
+        mockMvc.perform(apiGet("/events/1/schedules?includeEnded=false"))
+                .andExpect(status().isOk())
+                .andDo(document("event-schedule-list", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
+    void eventScheduleDetail() throws Exception {
+        when(eventService.getSchedule(10L)).thenReturn(scheduleResponse());
+
+        mockMvc.perform(apiGet("/event-schedules/10"))
+                .andExpect(status().isOk())
+                .andDo(document("event-schedule-detail", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
+    void scheduleSeatList() throws Exception {
+        when(scheduleSeatService.getSeats(10L)).thenReturn(List.of(scheduleSeatResponse()));
+
+        mockMvc.perform(apiGet("/event-schedules/10/seats"))
+                .andExpect(status().isOk())
+                .andDo(document("schedule-seat-list", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
+    void reservationHold() throws Exception {
+        authenticate();
+        when(reservationService.holdWithRedis(eq(1L), any(ReservationHoldRequest.class)))
+                .thenReturn(reservationResponse(ReservationStatus.HOLD));
+
+        mockMvc.perform(apiPost("/reservations/hold")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "scheduleId": 10,
+                                  "scheduleSeatId": 100
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andDo(document("reservation-hold", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
+    void reservationList() throws Exception {
+        authenticate();
+        when(reservationService.getMyReservations(1L))
+                .thenReturn(List.of(reservationResponse(ReservationStatus.HOLD)));
+
+        mockMvc.perform(apiGet("/reservations/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andDo(document("reservation-list", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
+    void reservationDetail() throws Exception {
+        authenticate();
+        when(reservationService.getReservation(1L, 1000L))
+                .thenReturn(reservationResponse(ReservationStatus.HOLD));
+
+        mockMvc.perform(apiGet("/reservations/1000")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andDo(document("reservation-detail", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
+    void reservationCancel() throws Exception {
+        authenticate();
+        when(reservationService.cancel(1L, 1000L))
+                .thenReturn(reservationResponse(ReservationStatus.CANCELED));
+
+        mockMvc.perform(apiPatch("/reservations/1000/cancel")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andDo(document("reservation-cancel", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
+    void paymentReady() throws Exception {
+        authenticate();
+        when(paymentService.ready(eq(1L), any(PaymentReadyRequest.class)))
+                .thenReturn(paymentReadyResponse());
+
+        mockMvc.perform(apiPost("/payments/toss/ready")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "reservationId": 1000
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andDo(document("payment-ready", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
+    void paymentConfirm() throws Exception {
+        authenticate();
+        when(paymentService.confirm(eq(1L), any(PaymentConfirmRequest.class)))
+                .thenReturn(paymentResponse(PaymentStatus.APPROVED));
+
+        mockMvc.perform(apiPost("/payments/toss/confirm")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "paymentKey": "payment-key",
+                                  "orderId": "reservation-1000-order",
+                                  "amount": 10000
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andDo(document("payment-confirm", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
+    void paymentRefund() throws Exception {
+        authenticate();
+        when(paymentService.refund(eq(1L), eq(1000L)))
+                .thenReturn(paymentResponse(PaymentStatus.CANCELED));
+
+        mockMvc.perform(apiPost("/payments/toss/refund")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "reservationId": 1000
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andDo(document("payment-refund", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
+    void paymentList() throws Exception {
+        authenticate();
+        when(paymentService.getMyPayments(eq(1L), any(Pageable.class)))
+                .thenReturn(new PageResponse<>(List.of(paymentResponse(PaymentStatus.APPROVED)), 0, 20, 1L, 1, false));
+
+        mockMvc.perform(apiGet("/payments/me?page=0&size=20")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andDo(document("payment-list", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
+    void paymentDetail() throws Exception {
+        authenticate();
+        when(paymentService.getPayment(1L, 2000L))
+                .thenReturn(paymentResponse(PaymentStatus.APPROVED));
+
+        mockMvc.perform(apiGet("/payments/2000")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andDo(document("payment-detail", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
+    void errorBadRequest() throws Exception {
+        authenticate();
+        when(reservationService.getReservation(1L, 9999L))
+                .thenThrow(new IllegalArgumentException("Reservation not found."));
+
+        mockMvc.perform(apiGet("/reservations/9999")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isBadRequest())
+                .andDo(document("error-bad-request", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
+    void errorUnauthorized() throws Exception {
+        when(authService.login(any(LoginRequest.class)))
+                .thenThrow(new AuthException("Invalid login id or password."));
+
+        mockMvc.perform(apiPost("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "loginId": "test1",
+                                  "password": "wrong-password"
+                                }
+                                """))
+                .andExpect(status().isUnauthorized())
+                .andDo(document("error-unauthorized", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
+    void errorConflict() throws Exception {
+        authenticate();
+        when(reservationService.holdWithRedis(eq(1L), any(ReservationHoldRequest.class)))
+                .thenThrow(new IllegalStateException("Schedule seat is not available."));
+
+        mockMvc.perform(apiPost("/reservations/hold")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "scheduleId": 10,
+                                  "scheduleSeatId": 100
+                                }
+                                """))
+                .andExpect(status().isConflict())
+                .andDo(document("error-conflict", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    private void authenticate() {
+        MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, ACCESS_TOKEN, principal.getAuthorities())
+        );
+    }
+
+    private MockHttpServletRequestBuilder apiGet(String path) {
+        return get(API_CONTEXT_PATH + path).contextPath(API_CONTEXT_PATH);
+    }
+
+    private MockHttpServletRequestBuilder apiPost(String path) {
+        return post(API_CONTEXT_PATH + path).contextPath(API_CONTEXT_PATH);
+    }
+
+    private MockHttpServletRequestBuilder apiPatch(String path) {
+        return patch(API_CONTEXT_PATH + path).contextPath(API_CONTEXT_PATH);
+    }
+
+    private MockHttpServletRequestBuilder apiDelete(String path) {
+        return delete(API_CONTEXT_PATH + path).contextPath(API_CONTEXT_PATH);
+    }
+
+    private MemberResponse memberResponse(MemberStatus status) {
+        return new MemberResponse(1L, "test1", "홍길동", "01012345678", status);
+    }
+
+    private EventResponse eventResponse() {
+        return new EventResponse(1L, 5L, "Spring Concert");
+    }
+
+    private EventScheduleResponse scheduleResponse() {
+        return new EventScheduleResponse(
+                10L,
+                1L,
+                LocalDateTime.of(2026, 7, 1, 19, 0),
+                LocalDateTime.of(2026, 7, 1, 21, 0)
+        );
+    }
+
+    private ScheduleSeatResponse scheduleSeatResponse() {
+        return new ScheduleSeatResponse(
+                100L, 10L, 50L, "A", "1", "1", 100, 80,
+                VenueSeatType.VIP, ScheduleSeatStatus.AVAILABLE
+        );
+    }
+
+    private ReservationResponse reservationResponse(ReservationStatus status) {
+        return new ReservationResponse(
+                1000L, 1L, 10L, 100L, status,
+                LocalDateTime.of(2026, 7, 1, 18, 5)
+        );
+    }
+
+    private PaymentReadyResponse paymentReadyResponse() {
+        return new PaymentReadyResponse(
+                2000L, 1000L, "reservation-1000-order", 10000L, PaymentStatus.READY,
+                "test-client-key", "Reservation 1000",
+                "http://localhost:3000/payments/toss/success",
+                "http://localhost:3000/payments/toss/fail"
+        );
+    }
+
+    private PaymentResponse paymentResponse(PaymentStatus status) {
+        return new PaymentResponse(
+                2000L, 1000L, "reservation-1000-order", "payment-key",
+                10000L, status, PaymentProvider.TOSS
+        );
+    }
+
+    @TestConfiguration
+    static class JwtTestConfig {
+
+        @Bean
+        JwtProperties jwtProperties() {
+            return new JwtProperties(
+                    "event-ticketing-jwt-secret-key-for-test-environment-must-be-long-enough",
+                    Duration.ofMinutes(30),
+                    Duration.ofDays(30),
+                    new JwtProperties.RefreshTokenCookie("refreshToken", "/api/auth", false, "Lax")
+            );
+        }
+    }
+}
