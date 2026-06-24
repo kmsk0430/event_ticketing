@@ -1,0 +1,60 @@
+# Manual Verification
+
+이 문서는 사람이 직접 실행하거나 눈으로 확인해야 하는 항목을 정리한다.
+기능 구현 TODO는 `docs/todo.md`에서 관리한다.
+
+## 코드 리뷰/분석
+
+- 결제/예약 상태 전이 리뷰
+- `CANCELING` 복구가 `PaymentCancellationType` 기준으로 올바르게 분기되는지 확인
+- `CANCEL_FAILED`를 자동 재시도하지 않는 현재 정책이 화면/운영 흐름과 충돌하지 않는지 확인
+- 테스트가 보장하지 못하는 크래시 구간 확인
+
+## 로컬 실행 검증
+
+- 회원 가입/로그인/토큰 재발급/로그아웃
+- 이벤트/회차/좌석 생성과 조회
+- Redis 기반 좌석 선점
+- 예약 HOLD 만료
+- 결제 전 예약 취소
+- 결제 후 환불 API
+- `CANCELING` 복구 수동 API
+- REST Docs 페이지 확인
+
+## Toss 실연동 검증
+
+화면 결제 플로우가 연결된 뒤 직접 확인한다.
+
+- `/payments/toss/ready` 응답의 `clientKey`, `orderId`, `amount` 확인
+- Toss 테스트 결제창에서 결제 성공
+- successUrl에서 받은 `paymentKey`, `orderId`, `amount`로 `/payments/toss/confirm` 호출
+- 결제 `APPROVED` 전환 확인
+- 예약 `RESERVED` 전환 확인
+- 좌석 `RESERVED` 전환 확인
+- Toss confirm 응답 금액 필드 매핑 확인
+- Toss cancel 응답 금액 필드 매핑 확인
+- 결제 후 환불 E2E 확인
+
+## 동시성/부하 테스트
+
+- Redis 기반 선점 k6 테스트
+- 조건부 업데이트 기반 선점 k6 테스트
+- 비관적 락 기반 선점 k6 테스트
+- 같은 조건에서 요청 수, 동시 사용자 수, 평균 응답 시간, p95/p99, 성공률, 실패 사유 비교
+- 환불 중복 요청이 중복 PG 취소로 이어지지 않는지 확인
+
+## Docker/모니터링 검증
+
+- Docker Desktop 설치
+- `docker compose -f docker-compose.monitoring.yml up -d`
+- Prometheus target UP 확인
+- Grafana datasource 연결 확인
+- Grafana dashboard 표시 확인
+- k6 테스트 중 HTTP/JVM/Tomcat/HikariCP 지표 확인
+
+## 문서 확인
+
+- `README.md` 실행 방법 확인
+- `docs/payment.md`와 실제 결제 흐름 일치 여부 확인
+- REST Docs 생성 결과 확인
+- 프론트엔드에서 필요한 API 요청/응답 예시 확인
