@@ -25,6 +25,10 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
 
     Optional<Reservation> findByIdAndMemberId(Long id, Long memberId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from Reservation r where r.id = :id")
+    Optional<Reservation> findByIdForUpdate(@Param("id") Long id);
+
     List<Reservation> findAllByMemberIdOrderByCreatedAtDesc(Long memberId);
 
     boolean existsByScheduleIdAndScheduleSeatIdAndStatusIn(

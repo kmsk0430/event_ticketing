@@ -4,6 +4,11 @@ import com.eventticketing.domain.event.EventSchedule;
 import com.eventticketing.domain.event.EventScheduleRepository;
 import com.eventticketing.domain.member.Member;
 import com.eventticketing.domain.member.MemberRepository;
+import com.eventticketing.domain.payment.Payment;
+import com.eventticketing.domain.payment.PaymentCancellationType;
+import com.eventticketing.domain.payment.PaymentProvider;
+import com.eventticketing.domain.payment.PaymentRepository;
+import com.eventticketing.domain.payment.PaymentStatus;
 import com.eventticketing.domain.scheduleseat.ScheduleSeat;
 import com.eventticketing.domain.scheduleseat.ScheduleSeatRepository;
 import com.eventticketing.domain.scheduleseat.ScheduleSeatStatus;
@@ -41,6 +46,9 @@ class ReservationServiceTest {
 
     @Autowired
     private ScheduleSeatRepository scheduleSeatRepository;
+
+    @Autowired
+    private PaymentRepository paymentRepository;
 
     @DisplayName("좌석 선점에 성공한다")
     @Test
@@ -260,9 +268,9 @@ class ReservationServiceTest {
                 .hasMessage("Event schedule not found.");
     }
 
-    @DisplayName("결제 완료(RESERVED) 예약을 환불 처리하면 REFUNDED가 되고 좌석이 다시 사용 가능 상태가 된다")
+    @DisplayName("환불 마무리는 결제 CANCELED, 예약 REFUNDED, 좌석 AVAILABLE을 한 트랜잭션으로 반영한다")
     @Test
-    void markRefunded_success() {
+    void finalizeRefund_success() {
         Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1"));
@@ -271,19 +279,21 @@ class ReservationServiceTest {
                 createHoldRequest(schedule.getId(), scheduleSeat.getId())
         );
         reservationService.confirmPaid(member.getId(), holdResponse.id());
+        Payment payment = savedCancelingPayment(member.getId(), holdResponse.id());
 
-        ReservationResponse response = reservationService.markRefunded(member.getId(), holdResponse.id());
+        Payment result = reservationService.finalizeRefund(payment.getId());
 
-        Reservation reservation = reservationRepository.findById(response.id()).orElseThrow();
+        Reservation reservation = reservationRepository.findById(holdResponse.id()).orElseThrow();
         ScheduleSeat refundedSeat = scheduleSeatRepository.findById(scheduleSeat.getId()).orElseThrow();
 
+        assertThat(result.getStatus()).isEqualTo(PaymentStatus.CANCELED);
         assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.REFUNDED);
         assertThat(refundedSeat.getStatus()).isEqualTo(ScheduleSeatStatus.AVAILABLE);
     }
 
-    @DisplayName("확정 전(HOLD) 예약은 환불 처리할 수 없다")
+    @DisplayName("환불 마무리를 다시 호출해도 멱등하게 동일 상태를 유지한다")
     @Test
-    void markRefunded_holdReservation_fail() {
+    void finalizeRefund_idempotent() {
         Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1"));
@@ -291,10 +301,89 @@ class ReservationServiceTest {
                 member.getId(),
                 createHoldRequest(schedule.getId(), scheduleSeat.getId())
         );
+        reservationService.confirmPaid(member.getId(), holdResponse.id());
+        Payment payment = savedCancelingPayment(member.getId(), holdResponse.id());
 
-        assertThatThrownBy(() -> reservationService.markRefunded(member.getId(), holdResponse.id()))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Only reserved reservation can be refunded.");
+        reservationService.finalizeRefund(payment.getId());
+        Payment result = reservationService.finalizeRefund(payment.getId());
+
+        Reservation reservation = reservationRepository.findById(holdResponse.id()).orElseThrow();
+        ScheduleSeat refundedSeat = scheduleSeatRepository.findById(scheduleSeat.getId()).orElseThrow();
+
+        assertThat(result.getStatus()).isEqualTo(PaymentStatus.CANCELED);
+        assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.REFUNDED);
+        assertThat(refundedSeat.getStatus()).isEqualTo(ScheduleSeatStatus.AVAILABLE);
+    }
+
+    @DisplayName("보상 취소 마무리는 HOLD 예약을 CANCELED로 닫고 좌석을 반환한다")
+    @Test
+    void finalizeFulfillmentCompensation_holdReservation_success() {
+        Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
+        EventSchedule schedule = eventScheduleRepository.save(createSchedule());
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1"));
+        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+                member.getId(),
+                createHoldRequest(schedule.getId(), scheduleSeat.getId())
+        );
+        Payment payment = savedCancelingPayment(
+                member.getId(),
+                holdResponse.id(),
+                PaymentCancellationType.FULFILLMENT_COMPENSATION
+        );
+
+        Payment result = reservationService.finalizeFulfillmentCompensation(payment.getId());
+
+        Reservation reservation = reservationRepository.findById(holdResponse.id()).orElseThrow();
+        ScheduleSeat releasedSeat = scheduleSeatRepository.findById(scheduleSeat.getId()).orElseThrow();
+
+        assertThat(result.getStatus()).isEqualTo(PaymentStatus.CANCELED);
+        assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.CANCELED);
+        assertThat(releasedSeat.getStatus()).isEqualTo(ScheduleSeatStatus.AVAILABLE);
+    }
+
+    @DisplayName("보상 취소 마무리는 이미 만료된 예약의 좌석을 다시 건드리지 않는다")
+    @Test
+    void finalizeFulfillmentCompensation_expiredReservation_doesNotReleaseCurrentHold() {
+        Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
+        EventSchedule schedule = eventScheduleRepository.save(createSchedule());
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1"));
+        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+                member.getId(),
+                createHoldRequest(schedule.getId(), scheduleSeat.getId())
+        );
+        Payment payment = savedCancelingPayment(
+                member.getId(),
+                holdResponse.id(),
+                PaymentCancellationType.FULFILLMENT_COMPENSATION
+        );
+        Reservation expiredReservation = reservationRepository.findById(holdResponse.id()).orElseThrow();
+        expiredReservation.expire();
+        scheduleSeat.hold();
+
+        Payment result = reservationService.finalizeFulfillmentCompensation(payment.getId());
+
+        Reservation reservation = reservationRepository.findById(holdResponse.id()).orElseThrow();
+        ScheduleSeat currentSeat = scheduleSeatRepository.findById(scheduleSeat.getId()).orElseThrow();
+
+        assertThat(result.getStatus()).isEqualTo(PaymentStatus.CANCELED);
+        assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.EXPIRED);
+        assertThat(currentSeat.getStatus()).isEqualTo(ScheduleSeatStatus.HOLD);
+    }
+
+    private Payment savedCancelingPayment(Long memberId, Long reservationId) {
+        return savedCancelingPayment(memberId, reservationId, PaymentCancellationType.USER_REFUND);
+    }
+
+    private Payment savedCancelingPayment(
+            Long memberId,
+            Long reservationId,
+            PaymentCancellationType cancellationType
+    ) {
+        Payment payment = Payment.ready(memberId, reservationId, "order-" + reservationId, 10000L, PaymentProvider.TOSS);
+        payment.confirming();
+        payment.approve("payment-key-" + reservationId);
+        payment.canceling(cancellationType);
+        return paymentRepository.save(payment);
     }
 
     private EventSchedule createSchedule() {

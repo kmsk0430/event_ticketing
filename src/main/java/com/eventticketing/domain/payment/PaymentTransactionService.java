@@ -1,5 +1,8 @@
 package com.eventticketing.domain.payment;
 
+import com.eventticketing.domain.payment.failure.PaymentFailure;
+import com.eventticketing.domain.payment.failure.PaymentFailureRepository;
+import com.eventticketing.domain.payment.failure.PaymentFailureType;
 import com.eventticketing.domain.reservation.Reservation;
 import com.eventticketing.domain.reservation.ReservationRepository;
 import com.eventticketing.dto.payment.PaymentConfirmRequest;
@@ -47,11 +50,10 @@ public class PaymentTransactionService {
 
         Payment payment = paymentRepository.findByReservationIdAndStatus(reservationId, PaymentStatus.APPROVED)
                 .orElseThrow(() -> new IllegalStateException("Approved payment not found."));
-        payment.canceling();
+        payment.canceling(PaymentCancellationType.USER_REFUND);
 
         return new PaymentRefundOperation(
                 payment.getId(),
-                reservationId,
                 payment.getPaymentKey()
         );
     }
@@ -78,9 +80,9 @@ public class PaymentTransactionService {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public Payment markCanceling(Long paymentId) {
+    public Payment markCanceling(Long paymentId, PaymentCancellationType cancellationType) {
         Payment payment = findPaymentForUpdate(paymentId);
-        payment.canceling();
+        payment.canceling(cancellationType);
         return payment;
     }
 
