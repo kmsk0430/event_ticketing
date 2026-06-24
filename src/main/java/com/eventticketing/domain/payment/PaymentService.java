@@ -2,6 +2,7 @@ package com.eventticketing.domain.payment;
 
 import com.eventticketing.domain.payment.gateway.PaymentConfirmResult;
 import com.eventticketing.domain.payment.gateway.PaymentGateway;
+import com.eventticketing.domain.payment.gateway.PaymentLookupResult;
 import com.eventticketing.domain.payment.failure.PaymentFailureType;
 import com.eventticketing.domain.reservation.Reservation;
 import com.eventticketing.domain.reservation.ReservationRepository;
@@ -99,19 +100,21 @@ public class PaymentService {
             );
             validateGatewayResult(request, result);
         } catch (RuntimeException exception) {
-            paymentTransactionService.markConfirmFailed(operation.paymentId(), request.paymentKey());
-            paymentTransactionService.recordFailure(operation.paymentId(), PaymentFailureType.CONFIRM_FAILED, exception);
+            PaymentResponse recoveredResponse = recoverConfirmingAfterGatewayException(operation, exception);
+            if (recoveredResponse != null) {
+                return recoveredResponse;
+            }
             throw exception;
         }
 
         Payment approvedPayment = paymentTransactionService.markApproved(operation.paymentId(), result.paymentKey());
 
         try {
-            confirmReservationWithRetry(memberId, operation.reservationId());
+            finalizeApprovedPaymentWithRetry(operation.paymentId());
         } catch (RuntimeException exception) {
             paymentTransactionService.markFulfillmentFailed(operation.paymentId());
             paymentTransactionService.recordFailure(operation.paymentId(), PaymentFailureType.FULFILLMENT_FAILED, exception);
-            cancelAfterFulfillmentFailed(operation.paymentId(), result.paymentKey());
+            cancelAfterFulfillmentFailed(operation.paymentId(), result.paymentKey(), exception);
             throw exception;
         }
 
@@ -167,6 +170,36 @@ public class PaymentService {
         }
     }
 
+    private Payment finalizeApprovedPaymentWithRetry(Long paymentId) {
+        int attempt = 1;
+        while (true) {
+            try {
+                return reservationService.finalizeApprovedPayment(paymentId);
+            } catch (TransientDataAccessException exception) {
+                if (attempt >= RESERVATION_CONFIRM_MAX_ATTEMPTS) {
+                    throw exception;
+                }
+                sleepBeforeRetry(attempt);
+                attempt++;
+            }
+        }
+    }
+
+    private Payment finalizeFulfillmentCompensationWithRetry(Long paymentId) {
+        int attempt = 1;
+        while (true) {
+            try {
+                return reservationService.finalizeFulfillmentCompensation(paymentId);
+            } catch (TransientDataAccessException exception) {
+                if (attempt >= RESERVATION_CONFIRM_MAX_ATTEMPTS) {
+                    throw exception;
+                }
+                sleepBeforeRetry(attempt);
+                attempt++;
+            }
+        }
+    }
+
     private void validateGatewayResult(PaymentConfirmRequest request, PaymentConfirmResult result) {
         if (result == null
                 || !request.paymentKey().equals(result.paymentKey())
@@ -176,17 +209,69 @@ public class PaymentService {
         }
     }
 
-    private void confirmReservationWithRetry(Long memberId, Long reservationId) {
-        for (int attempt = 1; attempt <= RESERVATION_CONFIRM_MAX_ATTEMPTS; attempt++) {
+    private PaymentResponse recoverConfirmingAfterGatewayException(
+            PaymentConfirmOperation operation,
+            RuntimeException originalException
+    ) {
+        PaymentLookupResult lookupResult;
+        try {
+            lookupResult = paymentGateway.getPayment(operation.paymentKey());
+        } catch (RuntimeException lookupException) {
+            originalException.addSuppressed(lookupException);
+            return null;
+        }
+
+        if (lookupResult.isApproved()) {
+            validateLookupResult(operation, lookupResult);
+            Payment approvedPayment = paymentTransactionService.markApproved(
+                    operation.paymentId(),
+                    lookupResult.paymentKey()
+            );
             try {
-                reservationService.confirmPaid(memberId, reservationId);
-                return;
-            } catch (TransientDataAccessException exception) {
-                if (attempt == RESERVATION_CONFIRM_MAX_ATTEMPTS) {
-                    throw exception;
-                }
-                sleepBeforeRetry(attempt);
+                finalizeApprovedPaymentWithRetry(operation.paymentId());
+            } catch (RuntimeException fulfillmentException) {
+                paymentTransactionService.markFulfillmentFailed(operation.paymentId());
+                paymentTransactionService.recordFailure(
+                        operation.paymentId(),
+                        PaymentFailureType.FULFILLMENT_FAILED,
+                        fulfillmentException
+                );
+                cancelAfterFulfillmentFailed(
+                        operation.paymentId(),
+                        lookupResult.paymentKey(),
+                        fulfillmentException
+                );
+                throw fulfillmentException;
             }
+            return PaymentResponse.from(approvedPayment);
+        }
+
+        if (lookupResult.isFailed()) {
+            releaseConfirmFailedAfterGatewayException(operation.paymentId(), originalException);
+            paymentTransactionService.recordFailure(
+                    operation.paymentId(),
+                    PaymentFailureType.CONFIRM_FAILED,
+                    originalException
+            );
+        }
+
+        return null;
+    }
+
+    private void validateLookupResult(PaymentConfirmOperation operation, PaymentLookupResult result) {
+        if (result == null
+                || !operation.paymentKey().equals(result.paymentKey())
+                || !operation.orderId().equals(result.orderId())
+                || !operation.amount().equals(result.amount())) {
+            throw new IllegalStateException("Payment lookup result does not match.");
+        }
+    }
+
+    private void releaseConfirmFailedAfterGatewayException(Long paymentId, RuntimeException originalException) {
+        try {
+            reservationService.releaseConfirmFailed(paymentId);
+        } catch (RuntimeException releaseException) {
+            originalException.addSuppressed(releaseException);
         }
     }
 
@@ -199,14 +284,25 @@ public class PaymentService {
         }
     }
 
-    private void cancelAfterFulfillmentFailed(Long paymentId, String paymentKey) {
+    private void cancelAfterFulfillmentFailed(
+            Long paymentId,
+            String paymentKey,
+            RuntimeException originalException
+    ) {
+        paymentTransactionService.markCanceling(paymentId, PaymentCancellationType.FULFILLMENT_COMPENSATION);
         try {
-            paymentTransactionService.markCanceling(paymentId, PaymentCancellationType.FULFILLMENT_COMPENSATION);
             paymentGateway.cancel(paymentKey, FULFILLMENT_CANCEL_REASON);
-            paymentTransactionService.markCanceled(paymentId);
         } catch (RuntimeException exception) {
             paymentTransactionService.markCancelFailed(paymentId);
             paymentTransactionService.recordFailure(paymentId, PaymentFailureType.CANCEL_FAILED, exception);
+            originalException.addSuppressed(exception);
+            return;
+        }
+
+        try {
+            finalizeFulfillmentCompensationWithRetry(paymentId);
+        } catch (RuntimeException exception) {
+            originalException.addSuppressed(exception);
         }
     }
 }

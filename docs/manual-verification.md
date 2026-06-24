@@ -19,6 +19,9 @@
 - 결제 전 예약 취소
 - 결제 후 환불 API
 - `CANCELING` 복구 수동 API
+- 결제 승인 중 예약 `PAYMENT_PENDING` 전환
+- `CONFIRMING` 장기 체류 결제 Toss 조회 기반 복구
+- `APPROVED` 장기 체류 복구 스케줄러
 - REST Docs 페이지 확인
 
 ## Toss 실연동 검증
@@ -29,11 +32,26 @@
 - Toss 테스트 결제창에서 결제 성공
 - successUrl에서 받은 `paymentKey`, `orderId`, `amount`로 `/payments/toss/confirm` 호출
 - 결제 `APPROVED` 전환 확인
+- 승인 처리 중 예약 `PAYMENT_PENDING` 전환 확인
 - 예약 `RESERVED` 전환 확인
 - 좌석 `RESERVED` 전환 확인
 - Toss confirm 응답 금액 필드 매핑 확인
+- Toss 결제 조회 응답의 `status`, `orderId`, `totalAmount` 필드 매핑 확인
 - Toss cancel 응답 금액 필드 매핑 확인
 - 결제 후 환불 E2E 확인
+
+### Toss 조회 기반 `CONFIRMING` 복구 확인
+
+화면 결제 플로우가 연결된 뒤 직접 확인한다. mock 테스트는 상태 분기만 검증하므로, 실제 Toss 응답 매핑과
+운영에서 사람이 판단해야 하는 결과 불명확 상황은 여기서 확인한다.
+
+- Toss 조회 API `GET /v1/payments/{paymentKey}` 응답이 `PaymentLookupResult`에 올바르게 매핑되는지 확인
+- 조회 응답 `status=DONE`이면 결제 `APPROVED`, 예약 `RESERVED`, 좌석 `RESERVED`로 복구되는지 확인
+- 조회 응답 `status=ABORTED`, `EXPIRED`, `CANCELED`이면 결제 `CONFIRM_FAILED`, 예약 `HOLD`로 복원되는지 확인
+- 충분히 오래 지난 `CONFIRMING`에서 조회 결과가 `NOT_FOUND`일 때 결제 `CONFIRM_FAILED`, 예약 `HOLD`로 복원되는지 확인
+- Toss 조회 자체가 네트워크 오류/5xx로 실패하면 결제 `CONFIRMING`, 예약 `PAYMENT_PENDING`이 유지되고 다음 복구 실행으로 이월되는지 확인
+- `DONE` 응답의 `paymentKey`, `orderId`, `totalAmount`가 로컬 결제 정보와 다를 때 자동 확정하지 않고 실패로 격리되는지 확인
+- 위 복구 케이스에서 `payment_failure` 이력이 기대한 타입으로 남는지 확인
 
 ## 동시성/부하 테스트
 

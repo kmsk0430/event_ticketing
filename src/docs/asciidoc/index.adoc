@@ -303,6 +303,7 @@ operation::payment-detail[snippets='curl-request,http-request,http-response']
 |===
 |상태 |설명
 |`HOLD` |결제 전 임시 선점
+|`PAYMENT_PENDING` |PG 승인 처리 중인 예약 보호 상태
 |`RESERVED` |결제 승인과 좌석 확정 완료
 |`EXPIRED` |선점 시간 만료
 |`CANCELED` |결제 전 사용자 취소

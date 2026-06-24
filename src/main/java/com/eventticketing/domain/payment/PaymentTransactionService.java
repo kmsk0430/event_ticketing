@@ -27,14 +27,15 @@ public class PaymentTransactionService {
         if (!payment.getAmount().equals(request.amount())) {
             throw new IllegalArgumentException("Payment amount does not match.");
         }
-        payment.confirming();
+        payment.confirming(request.paymentKey());
 
         Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(payment.getReservationId(), memberId)
                 .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
-        reservation.validatePayable();
+        reservation.paymentPending();
 
         return new PaymentConfirmOperation(
                 payment.getId(),
+                payment.getMemberId(),
                 payment.getReservationId(),
                 payment.getOrderId(),
                 request.paymentKey(),
@@ -62,13 +63,6 @@ public class PaymentTransactionService {
     public Payment markApproved(Long paymentId, String paymentKey) {
         Payment payment = findPaymentForUpdate(paymentId);
         payment.approve(paymentKey);
-        return payment;
-    }
-
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public Payment markConfirmFailed(Long paymentId, String paymentKey) {
-        Payment payment = findPaymentForUpdate(paymentId);
-        payment.confirmFail(paymentKey);
         return payment;
     }
 

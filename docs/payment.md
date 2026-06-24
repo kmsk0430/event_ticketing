@@ -21,6 +21,8 @@ domain/payment/gateway
   PaymentGateway.java
   PaymentConfirmResult.java
   PaymentCancelResult.java
+  PaymentLookupResult.java
+  PaymentGatewayStatus.java
 
 domain/payment/client
   TossPaymentClient.java
@@ -60,14 +62,18 @@ POST /payments/toss/confirm
 정상 흐름:
 
 ```text
-READY
-  -> CONFIRMING
+Payment READY
+Reservation HOLD
+  -> Payment CONFIRMING + Reservation PAYMENT_PENDING
   -> Toss confirm 요청
-  -> APPROVED
-  -> 예약 확정
+  -> Payment APPROVED
+  -> Reservation RESERVED + ScheduleSeat RESERVED
 ```
 
-`CONFIRMING`과 `APPROVED` 저장은 `PaymentTransactionService`에서 별도 트랜잭션으로 처리합니다. Toss 승인 성공 이후 내부 저장이 롤백으로 사라지는 상황을 줄이기 위한 구조입니다.
+`CONFIRMING`/`APPROVED` 저장은 `PaymentTransactionService`에서 별도 트랜잭션으로 처리합니다.
+승인 시작 시 예약을 `PAYMENT_PENDING`으로 바꿔 예약 만료 스케줄러가 결제 진행 중인 선점을
+`EXPIRED`로 풀지 못하게 합니다. Toss confirm 요청 중 프로세스가 종료되거나 결과가 불명확하면,
+`CONFIRMING` 복구 스케줄러가 Toss 결제 조회로 실제 승인 여부를 확인합니다.
 
 ## Fulfillment Failure
 
@@ -87,10 +93,12 @@ Toss 승인은 성공했지만 내부 예약 확정이 실패할 수 있습니�
 APPROVED
   -> FULFILLMENT_FAILED
   -> CANCELING
-  -> CANCELED
+  -> 결제 CANCELED + 예약 CANCELED + 좌석 AVAILABLE
 ```
 
 예약 확정은 일시적인 DB 오류에 대해 짧게 즉시 재시도합니다. 비즈니스 상태 오류는 재시도하지 않고 실패 처리합니다.
+PG 취소가 성공했지만 로컬 보상 마무리가 실패하면 결제는 `CANCELING`에 남고, 복구 스케줄러가
+`FULFILLMENT_COMPENSATION` 목적에 맞춰 다시 마무리합니다.
 
 ## Cancel Failure
 
@@ -160,6 +168,27 @@ Toss 취소 성공 후 로컬 마무리(결제/예약/좌석)가 일시적 DB �
 사용자 환불과 보상 취소를 나눠 다시 마무리한다.
 ```
 
+## Recovery
+
+복구 스케줄러는 세 종류의 장기 체류 상태를 처리합니다.
+
+```text
+CONFIRMING
+  -> Toss 조회 결과 DONE이면 APPROVED 전환 후 예약 확정
+  -> Toss 조회 결과 ABORTED/EXPIRED/CANCELED/NOT_FOUND면 CONFIRM_FAILED + 예약 HOLD 복원
+  -> Toss 조회 실패 또는 결과 불명확이면 상태 유지 후 다음 실행에서 재시도
+
+APPROVED
+  -> 예약이 PAYMENT_PENDING이고 확정 가능하면 RESERVED로 확정
+  -> 예약 확정이 불가능하면 FULFILLMENT_COMPENSATION 취소로 보상
+
+CANCELING
+  -> payment.cancellationType 기준으로 USER_REFUND 또는 FULFILLMENT_COMPENSATION 후처리
+```
+
+`CANCEL_FAILED`는 PG 취소 호출 자체가 실패한 상태라 현재 자동 복구하지 않습니다. 재시도 상한,
+백오프, Toss 멱등성 검증이 정해지면 후속 작업에서 재처리 정책을 추가합니다.
+
 ## Status
 
 ```text
@@ -212,3 +241,14 @@ CANCEL_FAILED
 
 현재는 실패 이력을 저장하고, 취소 실패 건은 `CANCEL_FAILED` 상태로 남깁니다. 자동 재처리는 보류했고,
 운영 정책이 정해지면 `CANCEL_FAILED` 재처리 스케줄러를 후속으로 검토합니다.
+
+## Reservation Status During Payment
+
+결제 중 예약 상태 의미:
+
+- `HOLD`: 좌석을 임시 선점했고 결제 가능 시간이 남아 있음
+- `PAYMENT_PENDING`: PG 승인 처리 중이라 만료 스케줄러가 건드리면 안 됨
+- `RESERVED`: 결제 승인과 좌석 확정 완료
+- `EXPIRED`: 선점 시간이 지나 자동 해제됨
+- `CANCELED`: 결제 전 취소 또는 보상 취소로 선점 해제됨
+- `REFUNDED`: 결제 후 환불 완료

@@ -57,8 +57,8 @@ public class Reservation extends BaseEntity {
     }
 
     public void confirmPaid() {
-        if (this.status != ReservationStatus.HOLD) {
-            throw new IllegalStateException("Only hold reservation can be confirmed.");
+        if (this.status != ReservationStatus.PAYMENT_PENDING) {
+            throw new IllegalStateException("Only payment pending reservation can be confirmed.");
         }
         if (this.holdExpiredAt.isBefore(LocalDateTime.now())) {
             throw new IllegalStateException("Reservation hold has expired.");
@@ -74,8 +74,8 @@ public class Reservation extends BaseEntity {
     }
 
     public void cancel() {
-        if (this.status != ReservationStatus.HOLD) {
-            throw new IllegalStateException("Only hold reservation can be canceled.");
+        if (this.status != ReservationStatus.HOLD && this.status != ReservationStatus.PAYMENT_PENDING) {
+            throw new IllegalStateException("Only hold or payment pending reservation can be canceled.");
         }
         this.status = ReservationStatus.CANCELED;
     }
@@ -102,5 +102,17 @@ public class Reservation extends BaseEntity {
         if (this.holdExpiredAt.isBefore(LocalDateTime.now())) {
             throw new IllegalStateException("Reservation hold has expired.");
         }
+    }
+
+    public void paymentPending() {
+        validatePayable();
+        this.status = ReservationStatus.PAYMENT_PENDING;
+    }
+
+    public void paymentFail() {
+        if (this.status != ReservationStatus.PAYMENT_PENDING) {
+            throw new IllegalStateException("Only payment pending reservation can fail payment.");
+        }
+        this.status = ReservationStatus.HOLD;
     }
 }

@@ -66,13 +66,48 @@ public class ReservationService {
         Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(reservationId, memberId)
                 .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
 
-        reservation.confirmPaid();
-        ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
-                .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
-        scheduleSeat.reserve();
-        redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
+        completePaidReservation(reservation);
 
         return ReservationResponse.from(reservation);
+    }
+
+    public Payment finalizeApprovedPayment(Long paymentId) {
+        Payment payment = paymentRepository.findById(paymentId)
+                .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
+        if (payment.getStatus() != PaymentStatus.APPROVED) {
+            throw new IllegalStateException("Only approved payment can finalize reservation.");
+        }
+        Reservation reservation = reservationRepository.findByIdForUpdate(payment.getReservationId())
+                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+        if (reservation.getStatus() == ReservationStatus.RESERVED) {
+            return payment;
+        }
+
+        completePaidReservation(reservation);
+        return payment;
+    }
+
+    /**
+     * confirm 실패를 마무리한다. 결제 CONFIRM_FAILED + 예약 PAYMENT_PENDING→HOLD 복원을 한 트랜잭션으로
+     * 함께 반영하므로, 도중에 실패하면 모두 롤백되어 결제는 CONFIRMING으로 남는다. 그 상태는 복구 잡
+     * (recoverStuckConfirmings)이 다시 마무리하므로 "결제는 실패인데 예약만 PAYMENT_PENDING"인 고아가 안 생긴다.
+     *
+     * <p>대상 예약은 결제에서 파생하고 paymentId 하나만 받으므로 불일치 조합이 표현될 수 없다. 결제 전이는
+     * {@code confirmFail}이 CONFIRMING만 허용(이미 CONFIRM_FAILED면 멱등)하므로, 동시에 승인된(APPROVED)
+     * 결제를 잘못 실패 처리하지 않는다.
+     */
+    public Payment releaseConfirmFailed(Long paymentId) {
+        Payment payment = paymentRepository.findById(paymentId)
+                .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
+        payment.confirmFail(payment.getPaymentKey());
+
+        Reservation reservation = reservationRepository.findByIdForUpdate(payment.getReservationId())
+                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+        if (reservation.getStatus() == ReservationStatus.PAYMENT_PENDING) {
+            reservation.paymentFail();
+        }
+
+        return payment;
     }
 
     /**
@@ -120,7 +155,8 @@ public class ReservationService {
 
         Reservation reservation = reservationRepository.findByIdForUpdate(payment.getReservationId())
                 .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
-        if (reservation.getStatus() == ReservationStatus.HOLD) {
+        if (reservation.getStatus() == ReservationStatus.HOLD
+                || reservation.getStatus() == ReservationStatus.PAYMENT_PENDING) {
             reservation.cancel();
             releaseSeatAndHoldKey(reservation);
             return payment;
@@ -175,6 +211,14 @@ public class ReservationService {
         ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
                 .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
         scheduleSeat.available();
+        redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
+    }
+
+    private void completePaidReservation(Reservation reservation) {
+        reservation.confirmPaid();
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
+                .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+        scheduleSeat.reserve();
         redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
     }
 

@@ -277,7 +277,7 @@ type 종류:
 H:
 
 - 좌석 선점: Redis, 비관적 락, 조건부 업데이트
-- 예약 상태 전이: HOLD, RESERVED, EXPIRED, CANCELED
+- 예약 상태 전이: HOLD, PAYMENT_PENDING, RESERVED, EXPIRED, CANCELED, REFUNDED
 - 예약 만료 스케줄러
 - Redis 선점 키 만료/삭제
 - `SecurityConfig`

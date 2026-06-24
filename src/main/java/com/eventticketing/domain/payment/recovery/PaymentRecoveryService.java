@@ -3,12 +3,16 @@ package com.eventticketing.domain.payment.recovery;
 import com.eventticketing.domain.payment.Payment;
 import com.eventticketing.domain.payment.PaymentCancellationType;
 import com.eventticketing.domain.payment.PaymentRepository;
+import com.eventticketing.domain.payment.PaymentTransactionService;
 import com.eventticketing.domain.payment.PaymentStatus;
+import com.eventticketing.domain.payment.failure.PaymentFailureType;
 import com.eventticketing.domain.payment.gateway.PaymentGateway;
+import com.eventticketing.domain.payment.gateway.PaymentLookupResult;
 import com.eventticketing.domain.reservation.ReservationService;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.TransientDataAccessException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
@@ -39,10 +43,55 @@ public class PaymentRecoveryService {
 
     private static final int RECOVERY_BATCH_SIZE = 100;
     private static final String RECOVERY_CANCEL_REASON = "Payment cancellation recovery.";
+    private static final String APPROVED_COMPENSATION_CANCEL_REASON = "Approved payment recovery compensation.";
 
     private final PaymentRepository paymentRepository;
     private final PaymentGateway paymentGateway;
     private final ReservationService reservationService;
+    private final PaymentTransactionService paymentTransactionService;
+
+    /**
+     * PG 승인 결과가 불명확한 채 CONFIRMING에 멈춘 결제를 PG 조회로 복구한다.
+     */
+    public PaymentRecoveryResult recoverStuckConfirmings(Duration minAge) {
+        LocalDateTime cutoff = LocalDateTime.now().minus(minAge);
+        List<Payment> stuck = paymentRepository.findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAsc(
+                PaymentStatus.CONFIRMING,
+                cutoff,
+                PageRequest.of(0, RECOVERY_BATCH_SIZE)
+        );
+
+        int recovered = 0;
+        int failed = 0;
+        for (Payment payment : stuck) {
+            try {
+                if (payment.getPaymentKey() == null || payment.getPaymentKey().isBlank()) {
+                    throw new IllegalStateException("Confirming payment key is required.");
+                }
+
+                PaymentLookupResult lookupResult = paymentGateway.getPayment(payment.getPaymentKey());
+                if (lookupResult.isApproved()) {
+                    recoverApprovedConfirming(payment, lookupResult);
+                    recovered++;
+                    continue;
+                }
+
+                if (lookupResult.isFailedOrNotFound()) {
+                    failConfirming(payment);
+                    recovered++;
+                    continue;
+                }
+
+                failed++;
+            } catch (RuntimeException exception) {
+                log.warn("Failed to recover confirming payment {} (reservation {}).",
+                        payment.getId(), payment.getReservationId(), exception);
+                failed++;
+            }
+        }
+
+        return new PaymentRecoveryResult(stuck.size(), recovered, failed);
+    }
 
     /**
      * @param minAge 이보다 오래 CANCELING에 머문 건만 처리한다. 진행 중인 정상 환불을 잘못 건드리지
@@ -74,6 +123,42 @@ public class PaymentRecoveryService {
         return new PaymentRecoveryResult(stuck.size(), recovered, failed);
     }
 
+    /**
+     * PG 승인은 완료됐지만 예약 확정 트랜잭션 전후로 프로세스가 종료된 APPROVED 결제를 복구한다.
+     */
+    public PaymentRecoveryResult recoverStuckApprovals(Duration minAge) {
+        LocalDateTime cutoff = LocalDateTime.now().minus(minAge);
+        List<Payment> stuck = paymentRepository.findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAsc(
+                PaymentStatus.APPROVED,
+                cutoff,
+                PageRequest.of(0, RECOVERY_BATCH_SIZE)
+        );
+
+        int recovered = 0;
+        int failed = 0;
+        for (Payment payment : stuck) {
+            try {
+                reservationService.finalizeApprovedPayment(payment.getId());
+                recovered++;
+            } catch (TransientDataAccessException exception) {
+                log.warn("Transient failure while recovering approved payment {} (reservation {}).",
+                        payment.getId(), payment.getReservationId(), exception);
+                failed++;
+            } catch (RuntimeException exception) {
+                try {
+                    compensateApprovedPayment(payment, exception);
+                    recovered++;
+                } catch (RuntimeException compensationException) {
+                    log.warn("Failed to recover approved payment {} (reservation {}).",
+                            payment.getId(), payment.getReservationId(), compensationException);
+                    failed++;
+                }
+            }
+        }
+
+        return new PaymentRecoveryResult(stuck.size(), recovered, failed);
+    }
+
     private void finalizeByCancellationType(Payment payment) {
         if (payment.getCancellationType() == PaymentCancellationType.USER_REFUND) {
             reservationService.finalizeRefund(payment.getId());
@@ -84,5 +169,59 @@ public class PaymentRecoveryService {
             return;
         }
         throw new IllegalStateException("Payment cancellation type is required.");
+    }
+
+    private void recoverApprovedConfirming(Payment payment, PaymentLookupResult lookupResult) {
+        validateLookupResult(payment, lookupResult);
+        paymentTransactionService.markApproved(payment.getId(), lookupResult.paymentKey());
+        try {
+            reservationService.finalizeApprovedPayment(payment.getId());
+        } catch (TransientDataAccessException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            compensateApprovedPayment(payment, exception);
+        }
+    }
+
+    private void failConfirming(Payment payment) {
+        RuntimeException cause = new IllegalStateException("Confirming payment was not approved by gateway.");
+        // 결제 CONFIRM_FAILED + 예약 HOLD 복원을 한 트랜잭션으로 묶는다. recordFailure는 전이 뒤에 두어
+        // (전이가 커밋되면 더는 CONFIRMING이 아니라 재선택되지 않으므로) 재시도 시 이력 중복을 피한다.
+        reservationService.releaseConfirmFailed(payment.getId());
+        paymentTransactionService.recordFailure(payment.getId(), PaymentFailureType.CONFIRM_FAILED, cause);
+    }
+
+    private void compensateApprovedPayment(Payment payment, RuntimeException cause) {
+        paymentTransactionService.markFulfillmentFailed(payment.getId());
+        paymentTransactionService.recordFailure(payment.getId(), PaymentFailureType.FULFILLMENT_FAILED, cause);
+        paymentTransactionService.markCanceling(
+                payment.getId(),
+                PaymentCancellationType.FULFILLMENT_COMPENSATION
+        );
+        try {
+            paymentGateway.cancel(payment.getPaymentKey(), APPROVED_COMPENSATION_CANCEL_REASON);
+        } catch (RuntimeException exception) {
+            recordCancelFailure(payment, exception);
+            throw exception;
+        }
+        reservationService.finalizeFulfillmentCompensation(payment.getId());
+    }
+
+    private void validateLookupResult(Payment payment, PaymentLookupResult result) {
+        if (result == null
+                || !payment.getPaymentKey().equals(result.paymentKey())
+                || !payment.getOrderId().equals(result.orderId())
+                || !payment.getAmount().equals(result.amount())) {
+            throw new IllegalStateException("Payment lookup result does not match.");
+        }
+    }
+
+    private void recordCancelFailure(Payment payment, RuntimeException exception) {
+        try {
+            paymentTransactionService.markCancelFailed(payment.getId());
+        } catch (RuntimeException markException) {
+            log.warn("Failed to mark payment {} as cancel failed.", payment.getId(), markException);
+        }
+        paymentTransactionService.recordFailure(payment.getId(), PaymentFailureType.CANCEL_FAILED, exception);
     }
 }
