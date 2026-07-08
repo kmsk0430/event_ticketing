@@ -14,11 +14,12 @@ public record ScheduleSeatResponse(
         Integer x,
         Integer y,
         VenueSeatType seatType,
+        Long price,
         ScheduleSeatStatus status
 ) {
 
     public ScheduleSeatResponse(Long id, Long scheduleId, String seatNumber, ScheduleSeatStatus status) {
-        this(id, scheduleId, null, null, null, seatNumber, null, null, null, status);
+        this(id, scheduleId, null, null, null, seatNumber, null, null, null, null, status);
     }
 
     public static ScheduleSeatResponse from(ScheduleSeat scheduleSeat) {
@@ -32,6 +33,7 @@ public record ScheduleSeatResponse(
                 scheduleSeat.getX(),
                 scheduleSeat.getY(),
                 scheduleSeat.getSeatType(),
+                scheduleSeat.getPrice(),
                 scheduleSeat.getStatus()
         );
     }

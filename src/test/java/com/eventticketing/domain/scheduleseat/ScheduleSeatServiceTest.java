@@ -50,6 +50,7 @@ class ScheduleSeatServiceTest {
         ScheduleSeatCreateRequest request = ScheduleSeatCreateRequest.builder()
                 .scheduleId(schedule.getId())
                 .venueSeatId(venueSeat.getId())
+                .price(12000L)
                 .build();
 
         //when
@@ -60,6 +61,7 @@ class ScheduleSeatServiceTest {
 
         assertThat(scheduleSeat.getScheduleId()).isEqualTo(schedule.getId());
         assertThat(scheduleSeat.getSeatNumber()).isEqualTo("A1");
+        assertThat(scheduleSeat.getPrice()).isEqualTo(12000L);
         assertThat(scheduleSeat.getStatus()).isEqualTo(ScheduleSeatStatus.AVAILABLE);
     }
 
@@ -72,6 +74,7 @@ class ScheduleSeatServiceTest {
         ScheduleSeatCreateRequest request = ScheduleSeatCreateRequest.builder()
                 .scheduleId(schedule.getId())
                 .venueSeatId(venueSeat.getId())
+                .price(12000L)
                 .build();
         ScheduleSeatService.create(request);
 

@@ -81,6 +81,7 @@ class EventServiceTest {
                 .eventId(event.id())
                 .startsAt(startsAt)
                 .endsAt(startsAt.plusHours(2))
+                .defaultPrice(12000L)
                 .build();
 
         //when
@@ -93,7 +94,8 @@ class EventServiceTest {
         assertThat(eventSchedule.getStartsAt()).isEqualTo(startsAt);
         assertThat(eventSchedule.getEndsAt()).isEqualTo(startsAt.plusHours(2));
         assertThat(scheduleSeatRepository.findAllByScheduleIdOrderBySectionAscRowNameAscSeatNumberAsc(response.id()))
-                .hasSize(2);
+                .hasSize(2)
+                .allSatisfy(scheduleSeat -> assertThat(scheduleSeat.getPrice()).isEqualTo(12000L));
     }
 
     @DisplayName("존재하지 않는 이벤트의 스케줄 생성은 실패한다")
@@ -105,6 +107,7 @@ class EventServiceTest {
                 .eventId(999L)
                 .startsAt(startsAt)
                 .endsAt(startsAt.plusHours(2))
+                .defaultPrice(12000L)
                 .build();
 
         //when then
@@ -123,6 +126,7 @@ class EventServiceTest {
                 .eventId(event.id())
                 .startsAt(startsAt)
                 .endsAt(startsAt)
+                .defaultPrice(12000L)
                 .build();
 
         //when then

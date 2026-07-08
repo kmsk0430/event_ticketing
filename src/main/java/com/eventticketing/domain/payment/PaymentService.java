@@ -8,6 +8,8 @@ import com.eventticketing.domain.reservation.Reservation;
 import com.eventticketing.domain.reservation.ReservationDisplayResolver;
 import com.eventticketing.domain.reservation.ReservationRepository;
 import com.eventticketing.domain.reservation.ReservationService;
+import com.eventticketing.domain.scheduleseat.ScheduleSeat;
+import com.eventticketing.domain.scheduleseat.ScheduleSeatRepository;
 import com.eventticketing.dto.payment.PaymentConfirmRequest;
 import com.eventticketing.dto.payment.PaymentReadyRequest;
 import com.eventticketing.dto.payment.PaymentReadyResponse;
@@ -44,6 +46,7 @@ public class PaymentService {
     private final PaymentGateway paymentGateway;
     private final PaymentTransactionService paymentTransactionService;
     private final ReservationDisplayResolver reservationDisplayResolver;
+    private final ScheduleSeatRepository scheduleSeatRepository;
 
     @Value("${payment.toss.client-key:}")
     private String tossClientKey;
@@ -54,14 +57,13 @@ public class PaymentService {
     @Value("${payment.toss.fail-url:http://localhost:3000/payments/toss/fail}")
     private String tossFailUrl;
 
-    @Value("${payment.default-amount:10000}")
-    private Long defaultAmount;
-
     @Transactional
     public PaymentReadyResponse ready(Long memberId, PaymentReadyRequest request) {
         Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(request.reservationId(), memberId)
                 .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
         reservation.validatePayable();
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.findById(reservation.getScheduleSeatId())
+                .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
 
         if (paymentRepository.existsByReservationIdAndStatusIn(
                 reservation.getId(),
@@ -82,7 +84,7 @@ public class PaymentService {
                 memberId,
                 reservation.getId(),
                 orderId,
-                defaultAmount,
+                scheduleSeat.getPrice(),
                 PaymentProvider.TOSS
         );
         Payment savedPayment = paymentRepository.save(payment);

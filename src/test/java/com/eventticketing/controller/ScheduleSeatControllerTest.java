@@ -39,7 +39,9 @@ class ScheduleSeatControllerTest {
     void create_success() throws Exception {
         //given
         when(ScheduleSeatService.create(any(ScheduleSeatCreateRequest.class)))
-                .thenReturn(new ScheduleSeatResponse(1L, 10L, 20L, "A", "1", "A-1", 100, 80, null, ScheduleSeatStatus.AVAILABLE));
+                .thenReturn(new ScheduleSeatResponse(
+                        1L, 10L, 20L, "A", "1", "A-1", 100, 80, null, 12000L,
+                        ScheduleSeatStatus.AVAILABLE));
 
         //when then
         mockMvc.perform(post("/schedule-seats")
@@ -47,7 +49,8 @@ class ScheduleSeatControllerTest {
                         .content("""
                                 {
                                   "scheduleId": 10,
-                                  "venueSeatId": 20
+                                  "venueSeatId": 20,
+                                  "price": 12000
                                 }
                                 """))
                 .andExpect(status().isOk())
@@ -55,6 +58,7 @@ class ScheduleSeatControllerTest {
                 .andExpect(jsonPath("$.data.scheduleId").value(10L))
                 .andExpect(jsonPath("$.data.venueSeatId").value(20L))
                 .andExpect(jsonPath("$.data.seatNumber").value("A-1"))
+                .andExpect(jsonPath("$.data.price").value(12000L))
                 .andExpect(jsonPath("$.data.status").value("AVAILABLE"));
 
         verify(ScheduleSeatService).create(any(ScheduleSeatCreateRequest.class));
@@ -73,7 +77,8 @@ class ScheduleSeatControllerTest {
                         .content("""
                                 {
                                   "scheduleId": 10,
-                                  "venueSeatId": 20
+                                  "venueSeatId": 20,
+                                  "price": 12000
                                 }
                                 """))
                 .andExpect(status().isInternalServerError())

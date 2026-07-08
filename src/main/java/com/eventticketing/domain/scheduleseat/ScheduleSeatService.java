@@ -30,7 +30,7 @@ public class ScheduleSeatService {
             throw new IllegalArgumentException("Venue seat already exists in event schedule.");
         }
 
-        ScheduleSeat scheduleSeat = ScheduleSeat.createFromVenueSeat(request.scheduleId(), venueSeat);
+        ScheduleSeat scheduleSeat = ScheduleSeat.createFromVenueSeat(request.scheduleId(), venueSeat, request.price());
 
         ScheduleSeat savedSeat = scheduleSeatRepository.save(scheduleSeat);
 

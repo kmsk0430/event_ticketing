@@ -171,7 +171,7 @@ class ReservationExpireSchedulerTest {
     }
 
     private ScheduleSeat heldSeat(Long id, Long scheduleId) {
-        ScheduleSeat scheduleSeat = ScheduleSeat.create(scheduleId, "A" + id);
+        ScheduleSeat scheduleSeat = ScheduleSeat.create(scheduleId, "A" + id, 10000L);
         ReflectionTestUtils.setField(scheduleSeat, "id", id);
         scheduleSeat.hold();
         return scheduleSeat;

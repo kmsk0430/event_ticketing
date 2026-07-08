@@ -231,7 +231,7 @@ class ReservationServiceRedisTest {
     }
 
     private ScheduleSeat scheduleSeat(Long id) {
-        ScheduleSeat scheduleSeat = ScheduleSeat.create(1L, "A" + id);
+        ScheduleSeat scheduleSeat = ScheduleSeat.create(1L, "A" + id, 10000L);
         ReflectionTestUtils.setField(scheduleSeat, "id", id);
         return scheduleSeat;
     }
