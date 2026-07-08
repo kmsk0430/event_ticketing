@@ -32,6 +32,10 @@ spring:
       host: localhost
       port: 6379
 
+app:
+  cors:
+    allowed-origins: http://localhost:3001,http://127.0.0.1:3001
+
 server:
   port: 8080
   tomcat:
@@ -78,8 +82,8 @@ payment:
   toss:
     client-key: test_gck_docs_Ovk5rk1EwkEbP0W43n07xlzm
     secret-key: test_gsk_docs_OaPz8L5KdmQXkzRz3y47BMw6
-    success-url: http://localhost:3000/payments/toss/success
-    fail-url: http://localhost:3000/payments/toss/fail
+    success-url: http://localhost:3001/payments/toss/success
+    fail-url: http://localhost:3001/payments/toss/fail
 
 ---
 spring:
