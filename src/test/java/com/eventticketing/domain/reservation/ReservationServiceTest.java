@@ -1,5 +1,7 @@
 package com.eventticketing.domain.reservation;
 
+import com.eventticketing.domain.event.Event;
+import com.eventticketing.domain.event.EventRepository;
 import com.eventticketing.domain.event.EventSchedule;
 import com.eventticketing.domain.event.EventScheduleRepository;
 import com.eventticketing.domain.member.Member;
@@ -18,6 +20,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,6 +46,9 @@ class ReservationServiceTest {
 
     @Autowired
     private EventScheduleRepository eventScheduleRepository;
+
+    @Autowired
+    private EventRepository eventRepository;
 
     @Autowired
     private ScheduleSeatRepository scheduleSeatRepository;
@@ -184,18 +190,24 @@ class ReservationServiceTest {
     @Test
     void getMyReservations_success() {
         Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
-        EventSchedule schedule = eventScheduleRepository.save(createSchedule());
+        Event event = eventRepository.save(Event.create("Spring Concert", 1L));
+        LocalDateTime startsAt = LocalDateTime.of(2026, 8, 20, 19, 0);
+        EventSchedule schedule = eventScheduleRepository.save(
+                EventSchedule.create(event.getId(), startsAt, startsAt.plusHours(2)));
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1"));
         ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
                 member.getId(),
                 createHoldRequest(schedule.getId(), scheduleSeat.getId())
         );
 
-        var responses = reservationService.getMyReservations(member.getId());
+        var response = reservationService.getMyReservations(member.getId(), PageRequest.of(0, 20));
 
-        assertThat(responses).hasSize(1);
-        assertThat(responses.get(0).id()).isEqualTo(holdResponse.id());
-        assertThat(responses.get(0).memberId()).isEqualTo(member.getId());
+        assertThat(response.content()).hasSize(1);
+        assertThat(response.content().get(0).id()).isEqualTo(holdResponse.id());
+        assertThat(response.content().get(0).eventTitle()).isEqualTo("Spring Concert");
+        assertThat(response.content().get(0).scheduleStartsAt()).isEqualTo(startsAt);
+        assertThat(response.content().get(0).seatNumber()).isEqualTo("A1");
+        assertThat(response.totalElements()).isEqualTo(1);
     }
 
     @DisplayName("예약 상세 조회에 성공한다")

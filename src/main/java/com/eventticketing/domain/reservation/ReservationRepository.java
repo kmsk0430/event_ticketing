@@ -1,6 +1,7 @@
 package com.eventticketing.domain.reservation;
 
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -29,7 +30,7 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
     @Query("select r from Reservation r where r.id = :id")
     Optional<Reservation> findByIdForUpdate(@Param("id") Long id);
 
-    List<Reservation> findAllByMemberIdOrderByCreatedAtDesc(Long memberId);
+    Page<Reservation> findAllByMemberId(Long memberId, Pageable pageable);
 
     boolean existsByScheduleIdAndScheduleSeatIdAndStatusIn(
             Long scheduleId,

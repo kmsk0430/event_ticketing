@@ -5,22 +5,29 @@ import com.eventticketing.domain.payment.gateway.PaymentGateway;
 import com.eventticketing.domain.payment.gateway.PaymentLookupResult;
 import com.eventticketing.domain.payment.failure.PaymentFailureType;
 import com.eventticketing.domain.reservation.Reservation;
+import com.eventticketing.domain.reservation.ReservationDisplayResolver;
 import com.eventticketing.domain.reservation.ReservationRepository;
 import com.eventticketing.domain.reservation.ReservationService;
 import com.eventticketing.dto.payment.PaymentConfirmRequest;
 import com.eventticketing.dto.payment.PaymentReadyRequest;
 import com.eventticketing.dto.payment.PaymentReadyResponse;
 import com.eventticketing.dto.payment.PaymentResponse;
+import com.eventticketing.dto.payment.PaymentSummaryResponse;
+import com.eventticketing.dto.reservation.ReservationDisplay;
 import com.eventticketing.global.response.PageResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.TransientDataAccessException;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -36,6 +43,7 @@ public class PaymentService {
     private final ReservationService reservationService;
     private final PaymentGateway paymentGateway;
     private final PaymentTransactionService paymentTransactionService;
+    private final ReservationDisplayResolver reservationDisplayResolver;
 
     @Value("${payment.toss.client-key:}")
     private String tossClientKey;
@@ -140,11 +148,23 @@ public class PaymentService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<PaymentResponse> getMyPayments(Long memberId, Pageable pageable) {
-        return PageResponse.from(
-                paymentRepository.findAllByMemberId(memberId, pageable)
-                        .map(PaymentResponse::from)
-        );
+    public PageResponse<PaymentSummaryResponse> getMyPayments(Long memberId, Pageable pageable) {
+        Page<Payment> payments = paymentRepository.findAllByMemberId(memberId, pageable);
+
+        List<Long> reservationIds = payments.getContent().stream()
+                .map(Payment::getReservationId)
+                .distinct()
+                .toList();
+        Map<Long, Reservation> reservations = reservationRepository.findAllById(reservationIds).stream()
+                .collect(Collectors.toMap(Reservation::getId, Function.identity()));
+        Map<Long, ReservationDisplay> displays =
+                reservationDisplayResolver.resolve(List.copyOf(reservations.values()));
+
+        return PageResponse.from(payments.map(payment -> {
+            Reservation reservation = reservations.get(payment.getReservationId());
+            ReservationDisplay display = reservation == null ? null : displays.get(reservation.getId());
+            return PaymentSummaryResponse.of(payment, display);
+        }));
     }
 
     @Transactional(readOnly = true)

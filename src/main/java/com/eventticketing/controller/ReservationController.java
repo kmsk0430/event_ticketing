@@ -3,10 +3,15 @@ package com.eventticketing.controller;
 import com.eventticketing.domain.reservation.ReservationService;
 import com.eventticketing.dto.reservation.ReservationHoldRequest;
 import com.eventticketing.dto.reservation.ReservationResponse;
+import com.eventticketing.dto.reservation.ReservationSummaryResponse;
 import com.eventticketing.global.config.security.jwt.MemberPrincipal;
 import com.eventticketing.global.response.ApiResponse;
+import com.eventticketing.global.response.PageResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -14,8 +19,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.util.List;
 
 @RestController
 @RequiredArgsConstructor
@@ -32,10 +35,11 @@ public class ReservationController {
     }
 
     @GetMapping("/reservations/me")
-    public ApiResponse<List<ReservationResponse>> getMyReservations(
-            @AuthenticationPrincipal MemberPrincipal principal
+    public ApiResponse<PageResponse<ReservationSummaryResponse>> getMyReservations(
+            @AuthenticationPrincipal MemberPrincipal principal,
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
     ) {
-        return ApiResponse.ok(reservationService.getMyReservations(principal.memberId()));
+        return ApiResponse.ok(reservationService.getMyReservations(principal.memberId(), pageable));
     }
 
     @GetMapping("/reservations/{reservationId}")

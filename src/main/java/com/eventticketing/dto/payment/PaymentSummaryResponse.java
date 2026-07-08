@@ -1,0 +1,46 @@
+package com.eventticketing.dto.payment;
+
+import com.eventticketing.domain.payment.Payment;
+import com.eventticketing.domain.payment.PaymentProvider;
+import com.eventticketing.domain.payment.PaymentStatus;
+import com.eventticketing.domain.venue.VenueSeatType;
+import com.eventticketing.dto.reservation.ReservationDisplay;
+
+import java.time.LocalDateTime;
+
+/**
+ * 내 결제 목록 화면용 응답. 결제 정보에 더해 어떤 공연·좌석 결제인지 표시 정보를 함께 담는다.
+ * paymentKey 같은 내부 식별자는 목록에 노출하지 않고, 필요 시 결제 상세({@link PaymentResponse})에서 제공한다.
+ */
+public record PaymentSummaryResponse(
+        Long paymentId,
+        Long reservationId,
+        String orderId,
+        Long amount,
+        PaymentStatus status,
+        PaymentProvider provider,
+        LocalDateTime scheduleStartsAt,
+        String eventTitle,
+        String section,
+        String rowName,
+        String seatNumber,
+        VenueSeatType seatType
+) {
+
+    public static PaymentSummaryResponse of(Payment payment, ReservationDisplay display) {
+        return new PaymentSummaryResponse(
+                payment.getId(),
+                payment.getReservationId(),
+                payment.getOrderId(),
+                payment.getAmount(),
+                payment.getStatus(),
+                payment.getProvider(),
+                display == null ? null : display.scheduleStartsAt(),
+                display == null ? null : display.eventTitle(),
+                display == null ? null : display.section(),
+                display == null ? null : display.rowName(),
+                display == null ? null : display.seatNumber(),
+                display == null ? null : display.seatType()
+        );
+    }
+}

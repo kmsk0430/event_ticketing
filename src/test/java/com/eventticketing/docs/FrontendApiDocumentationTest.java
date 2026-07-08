@@ -31,8 +31,10 @@ import com.eventticketing.dto.payment.PaymentReadyRequest;
 import com.eventticketing.dto.payment.PaymentReadyResponse;
 import com.eventticketing.dto.payment.PaymentRefundRequest;
 import com.eventticketing.dto.payment.PaymentResponse;
+import com.eventticketing.dto.payment.PaymentSummaryResponse;
 import com.eventticketing.dto.reservation.ReservationHoldRequest;
 import com.eventticketing.dto.reservation.ReservationResponse;
+import com.eventticketing.dto.reservation.ReservationSummaryResponse;
 import com.eventticketing.dto.scheduleseat.ScheduleSeatResponse;
 import com.eventticketing.global.config.security.jwt.JwtAuthenticationFilter;
 import com.eventticketing.global.exception.AuthException;
@@ -275,10 +277,11 @@ class FrontendApiDocumentationTest {
     @Test
     void reservationList() throws Exception {
         authenticate();
-        when(reservationService.getMyReservations(1L))
-                .thenReturn(List.of(reservationResponse(ReservationStatus.HOLD)));
+        when(reservationService.getMyReservations(eq(1L), any(Pageable.class)))
+                .thenReturn(new PageResponse<>(
+                        List.of(reservationSummaryResponse(ReservationStatus.HOLD)), 0, 20, 1L, 1, false));
 
-        mockMvc.perform(apiGet("/reservations/me")
+        mockMvc.perform(apiGet("/reservations/me?page=0&size=20")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN))
                 .andExpect(status().isOk())
                 .andDo(document("reservation-list", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
@@ -368,7 +371,8 @@ class FrontendApiDocumentationTest {
     void paymentList() throws Exception {
         authenticate();
         when(paymentService.getMyPayments(eq(1L), any(Pageable.class)))
-                .thenReturn(new PageResponse<>(List.of(paymentResponse(PaymentStatus.APPROVED)), 0, 20, 1L, 1, false));
+                .thenReturn(new PageResponse<>(
+                        List.of(paymentSummaryResponse(PaymentStatus.APPROVED)), 0, 20, 1L, 1, false));
 
         mockMvc.perform(apiGet("/payments/me?page=0&size=20")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN))
@@ -490,12 +494,28 @@ class FrontendApiDocumentationTest {
         );
     }
 
+    private ReservationSummaryResponse reservationSummaryResponse(ReservationStatus status) {
+        return new ReservationSummaryResponse(
+                1000L, status, LocalDateTime.of(2026, 7, 1, 18, 5),
+                10L, LocalDateTime.of(2026, 7, 1, 19, 0), "Spring Concert",
+                100L, "A", "1", "1", VenueSeatType.VIP
+        );
+    }
+
+    private PaymentSummaryResponse paymentSummaryResponse(PaymentStatus status) {
+        return new PaymentSummaryResponse(
+                2000L, 1000L, "reservation-1000-order", 10000L, status, PaymentProvider.TOSS,
+                LocalDateTime.of(2026, 7, 1, 19, 0), "Spring Concert",
+                "A", "1", "1", VenueSeatType.VIP
+        );
+    }
+
     private PaymentReadyResponse paymentReadyResponse() {
         return new PaymentReadyResponse(
                 2000L, 1000L, "reservation-1000-order", 10000L, PaymentStatus.READY,
                 "test-client-key", "Reservation 1000",
-                "http://localhost:3000/payments/toss/success",
-                "http://localhost:3000/payments/toss/fail"
+                "http://localhost:3001/payments/toss/success",
+                "http://localhost:3001/payments/toss/fail"
         );
     }
 

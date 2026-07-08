@@ -8,15 +8,21 @@ import com.eventticketing.domain.payment.PaymentStatus;
 import com.eventticketing.domain.scheduleseat.ScheduleSeat;
 import com.eventticketing.domain.scheduleseat.ScheduleSeatRepository;
 import com.eventticketing.domain.scheduleseat.ScheduleSeatStatus;
+import com.eventticketing.dto.reservation.ReservationDisplay;
 import com.eventticketing.dto.reservation.ReservationHoldRequest;
 import com.eventticketing.dto.reservation.ReservationResponse;
+import com.eventticketing.dto.reservation.ReservationSummaryResponse;
+import com.eventticketing.global.response.PageResponse;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -31,6 +37,7 @@ public class ReservationService {
     private final ScheduleSeatRepository scheduleSeatRepository;
     private final StringRedisTemplate redisTemplate;
     private final PaymentRepository paymentRepository;
+    private final ReservationDisplayResolver reservationDisplayResolver;
 
     public ReservationResponse holdWithRedis(Long memberId, ReservationHoldRequest request) {
         String holdKey = holdKey(request.scheduleId(), request.scheduleSeatId());
@@ -169,10 +176,14 @@ public class ReservationService {
         throw new IllegalStateException("Fulfillment compensation reservation is already finalized.");
     }
 
-    public List<ReservationResponse> getMyReservations(Long memberId) {
-        return reservationRepository.findAllByMemberIdOrderByCreatedAtDesc(memberId).stream()
-                .map(ReservationResponse::from)
-                .toList();
+    public PageResponse<ReservationSummaryResponse> getMyReservations(Long memberId, Pageable pageable) {
+        Page<Reservation> reservations = reservationRepository.findAllByMemberId(memberId, pageable);
+        Map<Long, ReservationDisplay> displays = reservationDisplayResolver.resolve(reservations.getContent());
+
+        return PageResponse.from(
+                reservations.map(reservation ->
+                        ReservationSummaryResponse.of(reservation, displays.get(reservation.getId())))
+        );
     }
 
     public ReservationResponse getReservation(Long memberId, Long reservationId) {
