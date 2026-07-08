@@ -155,7 +155,8 @@ class EventControllerTest {
                                 {
                                   "eventId": 10,
                                   "startsAt": "2026-06-01T19:00:00",
-                                  "endsAt": "2026-06-01T21:00:00"
+                                  "endsAt": "2026-06-01T21:00:00",
+                                  "defaultPrice": 12000
                                 }
                                 """))
                 .andExpect(status().isOk())

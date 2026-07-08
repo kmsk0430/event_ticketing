@@ -65,7 +65,7 @@ class ReservationConcurrencyTest {
         memberRepository.deleteAllInBatch();
 
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
-        ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1"));
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));
         List<Member> members = memberRepository.saveAll(createMembers());
 
         ExecutorService executorService = Executors.newFixedThreadPool(THREAD_POOL_SIZE);

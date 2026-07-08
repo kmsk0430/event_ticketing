@@ -78,7 +78,6 @@ jwt:
     same-site: Lax
 
 payment:
-  default-amount: 10000
   toss:
     client-key: test_gck_docs_Ovk5rk1EwkEbP0W43n07xlzm
     secret-key: test_gsk_docs_OaPz8L5KdmQXkzRz3y47BMw6

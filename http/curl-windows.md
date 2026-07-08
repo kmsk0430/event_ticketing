@@ -79,7 +79,7 @@ curl.exe -X GET "http://localhost:8080/api/events/1"
 curl.exe -X POST "http://localhost:8080/api/event-schedules" `
   -H "Content-Type: application/json" `
   -H "Authorization: Bearer <ACCESS_TOKEN>" `
-  -d '{ "eventId": 1, "startsAt": "2026-06-20T19:00:00", "endsAt": "2026-06-20T21:00:00" }'
+  -d '{ "eventId": 1, "startsAt": "2026-06-20T19:00:00", "endsAt": "2026-06-20T21:00:00", "defaultPrice": 10000 }'
 ```
 
 ```powershell
@@ -105,7 +105,7 @@ curl.exe -X GET "http://localhost:8080/api/event-schedules/1/seats" `
 curl.exe -X POST "http://localhost:8080/api/schedule-seats" `
   -H "Content-Type: application/json" `
   -H "Authorization: Bearer <ACCESS_TOKEN>" `
-  -d '{ "scheduleId": 1, "venueSeatId": 1 }'
+  -d '{ "scheduleId": 1, "venueSeatId": 1, "price": 10000 }'
 ```
 
 ## Reservation

@@ -11,6 +11,8 @@ import com.eventticketing.domain.reservation.ReservationDisplayResolver;
 import com.eventticketing.domain.reservation.ReservationRepository;
 import com.eventticketing.domain.reservation.ReservationService;
 import com.eventticketing.domain.reservation.ReservationStatus;
+import com.eventticketing.domain.scheduleseat.ScheduleSeat;
+import com.eventticketing.domain.scheduleseat.ScheduleSeatRepository;
 import com.eventticketing.dto.payment.PaymentConfirmRequest;
 import com.eventticketing.dto.payment.PaymentReadyRequest;
 import com.eventticketing.dto.payment.PaymentReadyResponse;
@@ -59,6 +61,9 @@ class PaymentServiceTest {
     @Mock
     private ReservationDisplayResolver reservationDisplayResolver;
 
+    @Mock
+    private ScheduleSeatRepository scheduleSeatRepository;
+
     private PaymentService paymentService;
 
     @BeforeEach
@@ -69,12 +74,12 @@ class PaymentServiceTest {
                 reservationService,
                 paymentGateway,
                 paymentTransactionService,
-                reservationDisplayResolver
+                reservationDisplayResolver,
+                scheduleSeatRepository
         );
         ReflectionTestUtils.setField(paymentService, "tossClientKey", "test_ck_sample");
         ReflectionTestUtils.setField(paymentService, "tossSuccessUrl", "http://localhost/success");
         ReflectionTestUtils.setField(paymentService, "tossFailUrl", "http://localhost/fail");
-        ReflectionTestUtils.setField(paymentService, "defaultAmount", 10000L);
     }
 
     @DisplayName("Toss 결제 준비에 성공한다")
@@ -82,7 +87,9 @@ class PaymentServiceTest {
     void ready_success() {
         //given
         Reservation reservation = holdReservation(1L, 1L);
+        ScheduleSeat scheduleSeat = ScheduleSeat.create(1L, "A1", 12000L);
         when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L)).thenReturn(Optional.of(reservation));
+        when(scheduleSeatRepository.findById(1L)).thenReturn(Optional.of(scheduleSeat));
         when(paymentRepository.existsByReservationIdAndStatusIn(eq(1L), any()))
                 .thenReturn(false);
         when(paymentRepository.save(any(Payment.class))).thenAnswer(invocation -> {
@@ -97,7 +104,7 @@ class PaymentServiceTest {
         //then
         assertThat(response.paymentId()).isEqualTo(10L);
         assertThat(response.reservationId()).isEqualTo(1L);
-        assertThat(response.amount()).isEqualTo(10000L);
+        assertThat(response.amount()).isEqualTo(12000L);
         assertThat(response.status()).isEqualTo(PaymentStatus.READY);
         assertThat(response.clientKey()).isEqualTo("test_ck_sample");
         assertThat(response.orderId()).startsWith("reservation-1-");

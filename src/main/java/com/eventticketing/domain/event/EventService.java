@@ -46,7 +46,7 @@ public class EventService {
 
         EventSchedule eventSchedule = EventSchedule.create(request.eventId(), request.startsAt(), request.endsAt());
         EventSchedule savedEventSchedule = eventScheduleRepository.save(eventSchedule);
-        createScheduleSeats(savedEventSchedule.getId(), event.getVenueId());
+        createScheduleSeats(savedEventSchedule.getId(), event.getVenueId(), request.defaultPrice());
 
         return EventScheduleResponse.from(savedEventSchedule);
     }
@@ -91,10 +91,10 @@ public class EventService {
         return EventScheduleResponse.from(schedule);
     }
 
-    private void createScheduleSeats(Long scheduleId, Long venueId) {
+    private void createScheduleSeats(Long scheduleId, Long venueId, Long defaultPrice) {
         var seats = venueSeatRepository.findAllByVenueIdOrderBySectionAscRowNameAscSeatNumberAsc(venueId).stream()
                 .filter(venueSeat -> venueSeat.isActive())
-                .map(venueSeat -> ScheduleSeat.createFromVenueSeat(scheduleId, venueSeat))
+                .map(venueSeat -> ScheduleSeat.createFromVenueSeat(scheduleId, venueSeat, defaultPrice))
                 .toList();
 
         scheduleSeatRepository.saveAll(seats);

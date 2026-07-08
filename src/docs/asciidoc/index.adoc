@@ -205,7 +205,8 @@ operation::event-schedule-detail[snippets='curl-request,http-request,http-respon
 
 `GET /api/event-schedules/{scheduleId}/seats` — 인증 불필요
 
-좌석의 `x`, `y`를 배치 좌표로 사용한다. `section`, `rowName`, `seatNumber`는 사용자 표시값이다.
+좌석의 `x`, `y`를 배치 좌표로 사용한다. `section`, `rowName`, `seatNumber`는 사용자 표시값이고,
+`price`는 해당 회차 좌석의 판매 금액이다.
 
 operation::schedule-seat-list[snippets='curl-request,http-request,http-response']
 

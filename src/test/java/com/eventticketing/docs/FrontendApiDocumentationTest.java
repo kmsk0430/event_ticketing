@@ -483,7 +483,7 @@ class FrontendApiDocumentationTest {
     private ScheduleSeatResponse scheduleSeatResponse() {
         return new ScheduleSeatResponse(
                 100L, 10L, 50L, "A", "1", "1", 100, 80,
-                VenueSeatType.VIP, ScheduleSeatStatus.AVAILABLE
+                VenueSeatType.VIP, 12000L, ScheduleSeatStatus.AVAILABLE
         );
     }
 

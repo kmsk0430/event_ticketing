@@ -46,6 +46,9 @@ public class ScheduleSeat extends BaseEntity {
     @Column(nullable = false)
     private VenueSeatType seatType;
 
+    @Column(nullable = false)
+    private Long price;
+
     @Enumerated(EnumType.STRING)
     private ScheduleSeatStatus status;
 
@@ -59,6 +62,7 @@ public class ScheduleSeat extends BaseEntity {
             Integer x,
             Integer y,
             VenueSeatType seatType,
+            Long price,
             ScheduleSeatStatus status
     ) {
         this.scheduleId = scheduleId;
@@ -69,10 +73,11 @@ public class ScheduleSeat extends BaseEntity {
         this.x = x;
         this.y = y;
         this.seatType = seatType;
+        this.price = price;
         this.status = status;
     }
 
-    public static ScheduleSeat createFromVenueSeat(Long scheduleId, VenueSeat venueSeat) {
+    public static ScheduleSeat createFromVenueSeat(Long scheduleId, VenueSeat venueSeat, Long price) {
         return ScheduleSeat.builder()
                 .scheduleId(scheduleId)
                 .venueSeatId(venueSeat.getId())
@@ -82,11 +87,12 @@ public class ScheduleSeat extends BaseEntity {
                 .x(venueSeat.getX())
                 .y(venueSeat.getY())
                 .seatType(venueSeat.getSeatType())
+                .price(price)
                 .status(ScheduleSeatStatus.AVAILABLE)
                 .build();
     }
 
-    public static ScheduleSeat create(Long scheduleId, String seatNumber) {
+    public static ScheduleSeat create(Long scheduleId, String seatNumber, Long price) {
         return ScheduleSeat.builder()
                 .scheduleId(scheduleId)
                 .venueSeatId(Math.abs((long) seatNumber.hashCode()))
@@ -96,6 +102,7 @@ public class ScheduleSeat extends BaseEntity {
                 .x(0)
                 .y(0)
                 .seatType(VenueSeatType.NORMAL)
+                .price(price)
                 .status(ScheduleSeatStatus.AVAILABLE)
                 .build();
     }
