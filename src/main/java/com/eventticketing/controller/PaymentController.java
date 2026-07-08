@@ -6,6 +6,7 @@ import com.eventticketing.dto.payment.PaymentReadyRequest;
 import com.eventticketing.dto.payment.PaymentReadyResponse;
 import com.eventticketing.dto.payment.PaymentRefundRequest;
 import com.eventticketing.dto.payment.PaymentResponse;
+import com.eventticketing.dto.payment.PaymentSummaryResponse;
 import com.eventticketing.global.config.security.jwt.MemberPrincipal;
 import com.eventticketing.global.response.ApiResponse;
 import com.eventticketing.global.response.PageResponse;
@@ -52,7 +53,7 @@ public class PaymentController {
     }
 
     @GetMapping("/payments/me")
-    public ApiResponse<PageResponse<PaymentResponse>> getMyPayments(
+    public ApiResponse<PageResponse<PaymentSummaryResponse>> getMyPayments(
             @AuthenticationPrincipal MemberPrincipal principal,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
     ) {

@@ -4,8 +4,11 @@ import com.eventticketing.domain.reservation.ReservationService;
 import com.eventticketing.domain.reservation.ReservationStatus;
 import com.eventticketing.dto.reservation.ReservationHoldRequest;
 import com.eventticketing.dto.reservation.ReservationResponse;
+import com.eventticketing.dto.reservation.ReservationSummaryResponse;
+import com.eventticketing.domain.venue.VenueSeatType;
 import com.eventticketing.global.config.security.jwt.JwtAuthenticationFilter;
 import com.eventticketing.global.config.security.jwt.MemberPrincipal;
+import com.eventticketing.global.response.PageResponse;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -124,15 +127,18 @@ class ReservationControllerTest {
     void getMyReservations_success() throws Exception {
         MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
         SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
-        when(reservationService.getMyReservations(1L)).thenReturn(List.of(holdResponse()));
+        when(reservationService.getMyReservations(eq(1L), any()))
+                .thenReturn(new PageResponse<>(List.of(summaryResponse()), 0, 20, 1L, 1, false));
 
         mockMvc.perform(get("/reservations/me"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data[0].id").value(1L))
-                .andExpect(jsonPath("$.data[0].memberId").value(1L))
-                .andExpect(jsonPath("$.data[0].status").value("HOLD"));
+                .andExpect(jsonPath("$.data.content[0].id").value(1L))
+                .andExpect(jsonPath("$.data.content[0].status").value("HOLD"))
+                .andExpect(jsonPath("$.data.content[0].eventTitle").value("Spring Concert"))
+                .andExpect(jsonPath("$.data.content[0].seatNumber").value("1"))
+                .andExpect(jsonPath("$.data.totalElements").value(1));
 
-        verify(reservationService).getMyReservations(1L);
+        verify(reservationService).getMyReservations(eq(1L), any());
     }
 
     @DisplayName("예약 상세 조회 API 호출에 성공한다")
@@ -182,6 +188,14 @@ class ReservationControllerTest {
                 10L,
                 ReservationStatus.HOLD,
                 LocalDateTime.of(2026, 5, 10, 10, 5)
+        );
+    }
+
+    private ReservationSummaryResponse summaryResponse() {
+        return new ReservationSummaryResponse(
+                1L, ReservationStatus.HOLD, LocalDateTime.of(2026, 5, 10, 10, 5),
+                100L, LocalDateTime.of(2026, 5, 10, 19, 0), "Spring Concert",
+                10L, "A", "1", "1", VenueSeatType.VIP
         );
     }
 

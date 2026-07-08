@@ -7,6 +7,7 @@ import com.eventticketing.domain.payment.gateway.PaymentGateway;
 import com.eventticketing.domain.payment.gateway.PaymentGatewayStatus;
 import com.eventticketing.domain.payment.gateway.PaymentLookupResult;
 import com.eventticketing.domain.reservation.Reservation;
+import com.eventticketing.domain.reservation.ReservationDisplayResolver;
 import com.eventticketing.domain.reservation.ReservationRepository;
 import com.eventticketing.domain.reservation.ReservationService;
 import com.eventticketing.domain.reservation.ReservationStatus;
@@ -55,6 +56,9 @@ class PaymentServiceTest {
     @Mock
     private PaymentTransactionService paymentTransactionService;
 
+    @Mock
+    private ReservationDisplayResolver reservationDisplayResolver;
+
     private PaymentService paymentService;
 
     @BeforeEach
@@ -64,7 +68,8 @@ class PaymentServiceTest {
                 reservationRepository,
                 reservationService,
                 paymentGateway,
-                paymentTransactionService
+                paymentTransactionService,
+                reservationDisplayResolver
         );
         ReflectionTestUtils.setField(paymentService, "tossClientKey", "test_ck_sample");
         ReflectionTestUtils.setField(paymentService, "tossSuccessUrl", "http://localhost/success");

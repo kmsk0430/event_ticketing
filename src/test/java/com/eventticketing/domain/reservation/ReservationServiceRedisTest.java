@@ -52,6 +52,9 @@ class ReservationServiceRedisTest {
     private PaymentRepository paymentRepository;
 
     @Mock
+    private ReservationDisplayResolver reservationDisplayResolver;
+
+    @Mock
     private ValueOperations<String, String> valueOperations;
 
     private ReservationService reservationService;
@@ -64,7 +67,8 @@ class ReservationServiceRedisTest {
                 eventScheduleRepository,
                 scheduleSeatRepository,
                 redisTemplate,
-                paymentRepository
+                paymentRepository,
+                reservationDisplayResolver
         );
     }
 

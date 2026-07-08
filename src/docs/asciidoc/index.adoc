@@ -224,6 +224,9 @@ operation::reservation-hold[snippets='curl-request,http-request,http-response']
 
 `GET /api/reservations/me` — 인증 필요
 
+페이징 응답이며 기본 정렬은 `createdAt,desc`다. 각 항목에는 예약 상태·홀드 만료 시각과 함께
+화면 표시용 이벤트 제목, 회차 시작 시각, 좌석 정보(`section`, `rowName`, `seatNumber`, `seatType`)가 포함된다.
+
 operation::reservation-list[snippets='curl-request,http-request,http-response']
 
 === 예약 상세
@@ -275,7 +278,9 @@ operation::payment-refund[snippets='curl-request,http-request,http-response']
 
 `GET /api/payments/me` — 인증 필요
 
-페이징 응답이며 기본 정렬은 `createdAt,desc`다.
+페이징 응답이며 기본 정렬은 `createdAt,desc`다. 각 항목에는 결제 정보와 함께 화면 표시용
+이벤트 제목, 회차 시작 시각, 좌석 정보가 포함된다. 내부 식별자인 `paymentKey`는 목록에 노출하지 않으며
+필요하면 결제 상세에서 확인한다.
 
 operation::payment-list[snippets='curl-request,http-request,http-response']
 

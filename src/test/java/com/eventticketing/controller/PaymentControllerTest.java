@@ -5,6 +5,10 @@ import com.eventticketing.domain.payment.PaymentService;
 import com.eventticketing.domain.payment.PaymentStatus;
 import com.eventticketing.dto.payment.PaymentReadyResponse;
 import com.eventticketing.dto.payment.PaymentResponse;
+import com.eventticketing.dto.payment.PaymentSummaryResponse;
+import com.eventticketing.domain.venue.VenueSeatType;
+
+import java.time.LocalDateTime;
 import com.eventticketing.global.config.security.jwt.JwtAuthenticationFilter;
 import com.eventticketing.global.config.security.jwt.MemberPrincipal;
 import com.eventticketing.global.response.PageResponse;
@@ -156,9 +160,10 @@ class PaymentControllerTest {
         //given
         MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
         SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
-        PaymentResponse payment = new PaymentResponse(
-                10L, 1L, "order-1", "payment-key", 10000L,
-                PaymentStatus.APPROVED, PaymentProvider.TOSS
+        PaymentSummaryResponse payment = new PaymentSummaryResponse(
+                10L, 1L, "order-1", 10000L, PaymentStatus.APPROVED, PaymentProvider.TOSS,
+                LocalDateTime.of(2026, 5, 10, 19, 0), "Spring Concert",
+                "A", "1", "1", VenueSeatType.VIP
         );
         when(paymentService.getMyPayments(eq(1L), any()))
                 .thenReturn(new PageResponse<>(List.of(payment), 0, 20, 1, 1, false));
@@ -168,6 +173,7 @@ class PaymentControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content[0].paymentId").value(10L))
                 .andExpect(jsonPath("$.data.content[0].status").value("APPROVED"))
+                .andExpect(jsonPath("$.data.content[0].eventTitle").value("Spring Concert"))
                 .andExpect(jsonPath("$.data.totalElements").value(1));
 
         verify(paymentService).getMyPayments(eq(1L), any());
