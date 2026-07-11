@@ -5,6 +5,7 @@ import com.eventticketing.domain.payment.gateway.PaymentCancelResult;
 import com.eventticketing.domain.payment.gateway.PaymentGateway;
 import com.eventticketing.domain.payment.gateway.PaymentGatewayStatus;
 import com.eventticketing.domain.payment.gateway.PaymentLookupResult;
+import com.eventticketing.domain.payment.gateway.PaymentMethodDetails;
 import com.eventticketing.dto.payment.TossCancelRequest;
 import com.eventticketing.dto.payment.TossConfirmRequest;
 import org.springframework.beans.factory.annotation.Value;
@@ -16,6 +17,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
 import java.util.Base64;
 
 @Component
@@ -42,13 +44,23 @@ public class TossPaymentClient implements PaymentGateway {
 
         TossConfirmRequest request = new TossConfirmRequest(paymentKey, orderId, amount);
 
-        return restClient.post()
+        TossPaymentResponse response = restClient.post()
                 .uri("/v1/payments/confirm")
                 .contentType(MediaType.APPLICATION_JSON)
                 .header(HttpHeaders.AUTHORIZATION, authorizationHeader())
                 .body(request)
                 .retrieve()
-                .body(PaymentConfirmResult.class);
+                .body(TossPaymentResponse.class);
+
+        if (response == null) {
+            throw new IllegalStateException("Toss confirm response is empty.");
+        }
+        return new PaymentConfirmResult(
+                response.paymentKey(),
+                response.orderId(),
+                response.totalAmount(),
+                toMethodDetails(response)
+        );
     }
 
     @Override
@@ -58,11 +70,11 @@ public class TossPaymentClient implements PaymentGateway {
         }
 
         try {
-            TossPaymentLookupResponse response = restClient.get()
+            TossPaymentResponse response = restClient.get()
                     .uri("/v1/payments/{paymentKey}", paymentKey)
                     .header(HttpHeaders.AUTHORIZATION, authorizationHeader())
                     .retrieve()
-                    .body(TossPaymentLookupResponse.class);
+                    .body(TossPaymentResponse.class);
 
             if (response == null) {
                 return new PaymentLookupResult(paymentKey, null, null, PaymentGatewayStatus.UNKNOWN);
@@ -71,7 +83,8 @@ public class TossPaymentClient implements PaymentGateway {
                     response.paymentKey(),
                     response.orderId(),
                     response.totalAmount(),
-                    parseStatus(response.status())
+                    parseStatus(response.status()),
+                    toMethodDetails(response)
             );
         } catch (RestClientResponseException exception) {
             if (exception.getStatusCode() == HttpStatus.NOT_FOUND) {
@@ -115,11 +128,49 @@ public class TossPaymentClient implements PaymentGateway {
         }
     }
 
-    private record TossPaymentLookupResponse(
+    private PaymentMethodDetails toMethodDetails(TossPaymentResponse response) {
+        return new PaymentMethodDetails(
+                response.method(),
+                response.card() == null ? null : response.card().issuerCode(),
+                response.card() == null ? null : response.card().acquirerCode(),
+                response.card() == null ? null : response.card().number(),
+                response.card() == null ? null : response.card().cardType(),
+                response.card() == null ? null : response.card().installmentPlanMonths(),
+                response.receipt() == null ? null : response.receipt().url(),
+                response.approvedAt(),
+                response.easyPay() == null ? null : response.easyPay().provider()
+        );
+    }
+
+    private record TossPaymentResponse(
             String paymentKey,
             String orderId,
             Long totalAmount,
-            String status
+            String status,
+            String method,
+            TossCardResponse card,
+            TossReceiptResponse receipt,
+            OffsetDateTime approvedAt,
+            TossEasyPayResponse easyPay
+    ) {
+    }
+
+    private record TossCardResponse(
+            String issuerCode,
+            String acquirerCode,
+            String number,
+            String cardType,
+            Integer installmentPlanMonths
+    ) {
+    }
+
+    private record TossReceiptResponse(
+            String url
+    ) {
+    }
+
+    private record TossEasyPayResponse(
+            String provider
     ) {
     }
 }

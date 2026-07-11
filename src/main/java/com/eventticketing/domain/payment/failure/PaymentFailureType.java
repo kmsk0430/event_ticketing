@@ -8,5 +8,8 @@ public enum PaymentFailureType {
     FULFILLMENT_FAILED,
 
     // PG 취소 요청 실패.
-    CANCEL_FAILED
+    CANCEL_FAILED,
+
+    // 복구 작업 중 조회, 상태 전이, 로컬 후처리 실패.
+    RECOVERY_FAILED
 }

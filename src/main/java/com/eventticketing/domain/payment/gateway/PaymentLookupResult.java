@@ -4,8 +4,13 @@ public record PaymentLookupResult(
         String paymentKey,
         String orderId,
         Long amount,
-        PaymentGatewayStatus status
+        PaymentGatewayStatus status,
+        PaymentMethodDetails methodDetails
 ) {
+
+    public PaymentLookupResult(String paymentKey, String orderId, Long amount, PaymentGatewayStatus status) {
+        this(paymentKey, orderId, amount, status, null);
+    }
 
     public boolean isApproved() {
         return status == PaymentGatewayStatus.DONE;

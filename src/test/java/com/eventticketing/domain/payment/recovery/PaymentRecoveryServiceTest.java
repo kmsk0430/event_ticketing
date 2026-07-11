@@ -6,6 +6,7 @@ import com.eventticketing.domain.payment.PaymentProvider;
 import com.eventticketing.domain.payment.PaymentRepository;
 import com.eventticketing.domain.payment.PaymentStatus;
 import com.eventticketing.domain.payment.PaymentTransactionService;
+import com.eventticketing.domain.payment.failure.PaymentFailureRepository;
 import com.eventticketing.domain.payment.failure.PaymentFailureType;
 import com.eventticketing.domain.payment.gateway.PaymentCancelResult;
 import com.eventticketing.domain.payment.gateway.PaymentGateway;
@@ -15,6 +16,7 @@ import com.eventticketing.domain.reservation.ReservationService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.dao.CannotAcquireLockException;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -48,6 +50,9 @@ class PaymentRecoveryServiceTest {
     @Mock
     private PaymentTransactionService paymentTransactionService;
 
+    @Mock
+    private PaymentFailureRepository paymentFailureRepository;
+
     @InjectMocks
     private PaymentRecoveryService paymentRecoveryService;
 
@@ -56,8 +61,8 @@ class PaymentRecoveryServiceTest {
     void recoverStuckCancelations_success() {
         //given
         Payment cancelingPayment = cancelingPayment(10L, 1L, 1L, "payment-key", PaymentCancellationType.USER_REFUND);
-        when(paymentRepository.findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAsc(
-                eq(PaymentStatus.CANCELING), any(LocalDateTime.class), any(Pageable.class)))
+        when(paymentRepository.findRecoverable(
+                eq(PaymentStatus.CANCELING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(cancelingPayment));
         when(paymentGateway.cancel("payment-key", "Payment cancellation recovery."))
                 .thenReturn(new PaymentCancelResult("payment-key", "order-1", 10000L));
@@ -77,11 +82,12 @@ class PaymentRecoveryServiceTest {
     @Test
     void recoverStuckCancelations_gatewayFail_skip() {
         //given
+        RuntimeException gatewayException = new IllegalStateException("Toss cancel failed.");
         Payment cancelingPayment = cancelingPayment(10L, 1L, 1L, "payment-key", PaymentCancellationType.USER_REFUND);
-        when(paymentRepository.findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAsc(
-                eq(PaymentStatus.CANCELING), any(LocalDateTime.class), any(Pageable.class)))
+        when(paymentRepository.findRecoverable(
+                eq(PaymentStatus.CANCELING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(cancelingPayment));
-        doThrow(new IllegalStateException("Toss cancel failed."))
+        doThrow(gatewayException)
                 .when(paymentGateway).cancel("payment-key", "Payment cancellation recovery.");
 
         //when
@@ -93,6 +99,7 @@ class PaymentRecoveryServiceTest {
         assertThat(result.failed()).isEqualTo(1);
         verify(reservationService, never()).finalizeRefund(any());
         verify(reservationService, never()).finalizeFulfillmentCompensation(any());
+        verify(paymentTransactionService).recordFailure(10L, PaymentFailureType.CANCEL_FAILED, gatewayException);
     }
 
     @DisplayName("보상 취소 목적의 CANCELING 결제는 보상 취소 마무리로 분기한다")
@@ -106,8 +113,8 @@ class PaymentRecoveryServiceTest {
                 "payment-key",
                 PaymentCancellationType.FULFILLMENT_COMPENSATION
         );
-        when(paymentRepository.findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAsc(
-                eq(PaymentStatus.CANCELING), any(LocalDateTime.class), any(Pageable.class)))
+        when(paymentRepository.findRecoverable(
+                eq(PaymentStatus.CANCELING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(cancelingPayment));
         when(paymentGateway.cancel("payment-key", "Payment cancellation recovery."))
                 .thenReturn(new PaymentCancelResult("payment-key", "order-1", 10000L));
@@ -129,8 +136,8 @@ class PaymentRecoveryServiceTest {
         //given
         Payment first = cancelingPayment(10L, 1L, 1L, "payment-key-1", PaymentCancellationType.USER_REFUND);
         Payment second = cancelingPayment(20L, 2L, 2L, "payment-key-2", PaymentCancellationType.USER_REFUND);
-        when(paymentRepository.findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAsc(
-                eq(PaymentStatus.CANCELING), any(LocalDateTime.class), any(Pageable.class)))
+        when(paymentRepository.findRecoverable(
+                eq(PaymentStatus.CANCELING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(first, second));
         when(paymentGateway.cancel(any(), eq("Payment cancellation recovery.")))
                 .thenReturn(new PaymentCancelResult("payment-key", "order", 10000L));
@@ -145,6 +152,7 @@ class PaymentRecoveryServiceTest {
         assertThat(result.recovered()).isEqualTo(1);
         assertThat(result.failed()).isEqualTo(1);
         verify(reservationService).finalizeRefund(20L);
+        verify(paymentTransactionService).recordFailure(eq(10L), eq(PaymentFailureType.RECOVERY_FAILED), any(RuntimeException.class));
     }
 
     @DisplayName("CONFIRMING에 멈춘 결제가 PG 승인 완료면 APPROVED로 전환하고 예약을 확정한다")
@@ -152,8 +160,8 @@ class PaymentRecoveryServiceTest {
     void recoverStuckConfirmings_done_finalizeReservation() {
         //given
         Payment confirmingPayment = confirmingPayment(10L, 1L, 1L, "payment-key");
-        when(paymentRepository.findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAsc(
-                eq(PaymentStatus.CONFIRMING), any(LocalDateTime.class), any(Pageable.class)))
+        when(paymentRepository.findRecoverable(
+                eq(PaymentStatus.CONFIRMING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(confirmingPayment));
         when(paymentGateway.getPayment("payment-key"))
                 .thenReturn(new PaymentLookupResult("payment-key", "order-1", 10000L, PaymentGatewayStatus.DONE));
@@ -165,7 +173,7 @@ class PaymentRecoveryServiceTest {
         assertThat(result.scanned()).isEqualTo(1);
         assertThat(result.recovered()).isEqualTo(1);
         assertThat(result.failed()).isZero();
-        verify(paymentTransactionService).markApproved(10L, "payment-key");
+        verify(paymentTransactionService).markApproved(10L, "payment-key", null);
         verify(reservationService).finalizeApprovedPayment(10L);
     }
 
@@ -174,8 +182,8 @@ class PaymentRecoveryServiceTest {
     void recoverStuckConfirmings_notFound_releaseReservation() {
         //given
         Payment confirmingPayment = confirmingPayment(10L, 1L, 1L, "payment-key");
-        when(paymentRepository.findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAsc(
-                eq(PaymentStatus.CONFIRMING), any(LocalDateTime.class), any(Pageable.class)))
+        when(paymentRepository.findRecoverable(
+                eq(PaymentStatus.CONFIRMING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(confirmingPayment));
         when(paymentGateway.getPayment("payment-key"))
                 .thenReturn(new PaymentLookupResult("payment-key", null, null, PaymentGatewayStatus.NOT_FOUND));
@@ -196,8 +204,8 @@ class PaymentRecoveryServiceTest {
     void recoverStuckConfirmings_lookupFail_retryLater() {
         //given
         Payment confirmingPayment = confirmingPayment(10L, 1L, 1L, "payment-key");
-        when(paymentRepository.findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAsc(
-                eq(PaymentStatus.CONFIRMING), any(LocalDateTime.class), any(Pageable.class)))
+        when(paymentRepository.findRecoverable(
+                eq(PaymentStatus.CONFIRMING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(confirmingPayment));
         doThrow(new IllegalStateException("Toss lookup failed.")).when(paymentGateway).getPayment("payment-key");
 
@@ -209,6 +217,29 @@ class PaymentRecoveryServiceTest {
         assertThat(result.recovered()).isZero();
         assertThat(result.failed()).isEqualTo(1);
         verify(reservationService, never()).releaseConfirmFailed(any());
+        verify(paymentTransactionService).recordFailure(eq(10L), eq(PaymentFailureType.RECOVERY_FAILED), any(RuntimeException.class));
+    }
+
+    @DisplayName("APPROVED 예약 확정이 일시 장애로 실패하면 상태를 유지하고 실패 이력을 남긴다")
+    @Test
+    void recoverStuckApprovals_transientFail_recordFailure() {
+        //given
+        RuntimeException exception = new CannotAcquireLockException("Could not acquire lock.");
+        Payment approvedPayment = approvedPayment(10L, 1L, 1L, "payment-key");
+        when(paymentRepository.findRecoverable(
+                eq(PaymentStatus.APPROVED), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(approvedPayment));
+        doThrow(exception).when(reservationService).finalizeApprovedPayment(10L);
+
+        //when
+        PaymentRecoveryResult result = paymentRecoveryService.recoverStuckApprovals(Duration.ZERO);
+
+        //then
+        assertThat(result.scanned()).isEqualTo(1);
+        assertThat(result.recovered()).isZero();
+        assertThat(result.failed()).isEqualTo(1);
+        verify(paymentTransactionService).recordFailure(10L, PaymentFailureType.RECOVERY_FAILED, exception);
+        verify(paymentGateway, never()).cancel(any(), any());
     }
 
     @DisplayName("APPROVED에 멈춘 결제는 예약 확정을 재시도한다")
@@ -216,8 +247,8 @@ class PaymentRecoveryServiceTest {
     void recoverStuckApprovals_finalizeReservation() {
         //given
         Payment approvedPayment = approvedPayment(10L, 1L, 1L, "payment-key");
-        when(paymentRepository.findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAsc(
-                eq(PaymentStatus.APPROVED), any(LocalDateTime.class), any(Pageable.class)))
+        when(paymentRepository.findRecoverable(
+                eq(PaymentStatus.APPROVED), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(approvedPayment));
 
         //when
@@ -237,8 +268,8 @@ class PaymentRecoveryServiceTest {
         //given
         RuntimeException finalizeException = new IllegalStateException("Reservation hold has expired.");
         Payment approvedPayment = approvedPayment(10L, 1L, 1L, "payment-key");
-        when(paymentRepository.findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAsc(
-                eq(PaymentStatus.APPROVED), any(LocalDateTime.class), any(Pageable.class)))
+        when(paymentRepository.findRecoverable(
+                eq(PaymentStatus.APPROVED), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(approvedPayment));
         doThrow(finalizeException).when(reservationService).finalizeApprovedPayment(10L);
         when(paymentGateway.cancel("payment-key", "Approved payment recovery compensation."))
@@ -265,8 +296,8 @@ class PaymentRecoveryServiceTest {
         RuntimeException finalizeException = new IllegalStateException("Reservation hold has expired.");
         RuntimeException gatewayException = new IllegalStateException("Toss cancel failed.");
         Payment approvedPayment = approvedPayment(10L, 1L, 1L, "payment-key");
-        when(paymentRepository.findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAsc(
-                eq(PaymentStatus.APPROVED), any(LocalDateTime.class), any(Pageable.class)))
+        when(paymentRepository.findRecoverable(
+                eq(PaymentStatus.APPROVED), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(approvedPayment));
         doThrow(finalizeException).when(reservationService).finalizeApprovedPayment(10L);
         doThrow(gatewayException).when(paymentGateway).cancel("payment-key", "Approved payment recovery compensation.");

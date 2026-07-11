@@ -3,6 +3,7 @@ package com.eventticketing.dto.payment;
 import com.eventticketing.domain.payment.Payment;
 import com.eventticketing.domain.payment.PaymentProvider;
 import com.eventticketing.domain.payment.PaymentStatus;
+import com.eventticketing.domain.payment.TossCardCompany;
 import com.eventticketing.domain.venue.VenueSeatType;
 import com.eventticketing.dto.reservation.ReservationDisplay;
 
@@ -24,8 +25,48 @@ public record PaymentSummaryResponse(
         String section,
         String rowName,
         String seatNumber,
-        VenueSeatType seatType
+        VenueSeatType seatType,
+        String method,
+        String cardIssuerCode,
+        String cardIssuerName,
+        String cardType,
+        String easyPayProvider
 ) {
+
+    public PaymentSummaryResponse(
+            Long paymentId,
+            Long reservationId,
+            String orderId,
+            Long amount,
+            PaymentStatus status,
+            PaymentProvider provider,
+            LocalDateTime scheduleStartsAt,
+            String eventTitle,
+            String section,
+            String rowName,
+            String seatNumber,
+            VenueSeatType seatType
+    ) {
+        this(
+                paymentId,
+                reservationId,
+                orderId,
+                amount,
+                status,
+                provider,
+                scheduleStartsAt,
+                eventTitle,
+                section,
+                rowName,
+                seatNumber,
+                seatType,
+                null,
+                null,
+                null,
+                null,
+                null
+        );
+    }
 
     public static PaymentSummaryResponse of(Payment payment, ReservationDisplay display) {
         return new PaymentSummaryResponse(
@@ -40,7 +81,12 @@ public record PaymentSummaryResponse(
                 display == null ? null : display.section(),
                 display == null ? null : display.rowName(),
                 display == null ? null : display.seatNumber(),
-                display == null ? null : display.seatType()
+                display == null ? null : display.seatType(),
+                payment.getMethod(),
+                payment.getCardIssuerCode(),
+                TossCardCompany.displayNameOf(payment.getCardIssuerCode()),
+                payment.getCardType(),
+                payment.getEasyPayProvider()
         );
     }
 }

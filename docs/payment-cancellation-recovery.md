@@ -109,9 +109,9 @@ recoveryLeaseUntil
 manualReviewRequired
 ```
 
-- `recoveryRetryCount`, `nextRecoveryAt`: 재시도 횟수와 backoff를 관리한다. **(현재 단계에 필요)**
+- `recoveryRetryCount`, `nextRecoveryAt`: 재시도 횟수와 backoff를 관리한다. **(구현됨 — `Payment`에 저장, 복구 3개 루프에 적용)**
 - `recoveryLeaseUntil`: 스케줄러와 수동 복구의 중복 PG 호출을 막는 작업 임대 시간이다. **(후속 단계 — 9장·16장. 현재 단계는 조건부 상태 전이 선점으로 대체)**
-- `manualReviewRequired`: 자동 재시도 한도 초과 또는 자동 판단 불가 상태를 표시한다. **(후속 단계. 그 전까지는 높은 `recoveryRetryCount`의 `CANCEL_FAILED`가 사실상 수동 검토 큐다)**
+- `manualReviewRequired`: 자동 재시도 한도 초과 또는 자동 판단 불가 상태를 표시한다. **(구현됨 — 상한 초과 시 CONFIRMING/APPROVED에 세팅해 자동 대상에서 제외. CANCELING은 CANCEL_FAILED로 이탈. 플래그 해제 운영 API는 후속)**
 
 `PaymentFailure`는 작업 큐로 쓰지 않고 append-only 감사 이력으로 유지한다. 한 번의 실패마다 원인과 당시 상태를 기록하며, 재시도 횟수의 기준 데이터로 사용하지 않는다.
 

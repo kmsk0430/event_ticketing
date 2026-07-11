@@ -1,9 +1,17 @@
 package com.eventticketing.controller;
 
+import com.eventticketing.domain.payment.PaymentStatus;
 import com.eventticketing.domain.payment.recovery.PaymentRecoveryResult;
 import com.eventticketing.domain.payment.recovery.PaymentRecoveryService;
+import com.eventticketing.dto.payment.PaymentFailureResponse;
+import com.eventticketing.dto.payment.PaymentRecoveryTargetResponse;
 import com.eventticketing.global.response.ApiResponse;
+import com.eventticketing.global.response.PageResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -32,5 +40,26 @@ public class PaymentRecoveryController {
             @RequestParam(name = "minAgeSeconds", defaultValue = "30") long minAgeSeconds
     ) {
         return ApiResponse.ok(paymentRecoveryService.recoverStuckCancelations(Duration.ofSeconds(minAgeSeconds)));
+    }
+
+    @GetMapping("/payments/recovery/targets")
+    public ApiResponse<PageResponse<PaymentRecoveryTargetResponse>> getRecoveryTargets(
+            @RequestParam PaymentStatus status,
+            @RequestParam(name = "minAgeSeconds", defaultValue = "60") long minAgeSeconds,
+            @PageableDefault(size = 20, sort = "updatedAt", direction = Sort.Direction.ASC) Pageable pageable
+    ) {
+        return ApiResponse.ok(paymentRecoveryService.getStuckPayments(
+                status,
+                Duration.ofSeconds(minAgeSeconds),
+                pageable
+        ));
+    }
+
+    @GetMapping("/payments/recovery/failures")
+    public ApiResponse<PageResponse<PaymentFailureResponse>> getFailures(
+            @RequestParam(required = false) Boolean resolved,
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
+    ) {
+        return ApiResponse.ok(paymentRecoveryService.getFailures(resolved, pageable));
     }
 }

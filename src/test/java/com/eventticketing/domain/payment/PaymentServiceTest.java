@@ -6,6 +6,7 @@ import com.eventticketing.domain.payment.gateway.PaymentConfirmResult;
 import com.eventticketing.domain.payment.gateway.PaymentGateway;
 import com.eventticketing.domain.payment.gateway.PaymentGatewayStatus;
 import com.eventticketing.domain.payment.gateway.PaymentLookupResult;
+import com.eventticketing.domain.payment.gateway.PaymentMethodDetails;
 import com.eventticketing.domain.reservation.Reservation;
 import com.eventticketing.domain.reservation.ReservationDisplayResolver;
 import com.eventticketing.domain.reservation.ReservationRepository;
@@ -28,6 +29,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -130,12 +132,21 @@ class PaymentServiceTest {
     @Test
     void confirm_success() {
         //given
-        Payment approvedPayment = approvedPayment(10L, 1L, 1L, "order-1", 10000L, "payment-key");
+        PaymentMethodDetails methodDetails = cardMethodDetails();
+        Payment approvedPayment = approvedPayment(
+                10L,
+                1L,
+                1L,
+                "order-1",
+                10000L,
+                "payment-key",
+                methodDetails
+        );
         when(paymentTransactionService.startConfirm(1L, new PaymentConfirmRequest("payment-key", "order-1", 10000L)))
                 .thenReturn(new PaymentConfirmOperation(10L, 1L, 1L, "order-1", "payment-key", 10000L));
         when(paymentGateway.confirm("payment-key", "order-1", 10000L))
-                .thenReturn(new PaymentConfirmResult("payment-key", "order-1", 10000L));
-        when(paymentTransactionService.markApproved(10L, "payment-key")).thenReturn(approvedPayment);
+                .thenReturn(new PaymentConfirmResult("payment-key", "order-1", 10000L, methodDetails));
+        when(paymentTransactionService.markApproved(10L, "payment-key", methodDetails)).thenReturn(approvedPayment);
         when(reservationService.finalizeApprovedPayment(10L)).thenReturn(approvedPayment);
 
         //when
@@ -147,6 +158,13 @@ class PaymentServiceTest {
         //then
         assertThat(response.status()).isEqualTo(PaymentStatus.APPROVED);
         assertThat(response.paymentKey()).isEqualTo("payment-key");
+        assertThat(response.method()).isEqualTo("카드");
+        assertThat(response.cardIssuerCode()).isEqualTo("61");
+        assertThat(response.cardIssuerName()).isEqualTo("현대카드");
+        assertThat(response.cardAcquirerCode()).isEqualTo("31");
+        assertThat(response.cardAcquirerName()).isEqualTo("BC카드");
+        assertThat(response.cardNumber()).isEqualTo("123456******7890");
+        assertThat(response.receiptUrl()).isEqualTo("https://dashboard.tosspayments.com/receipt");
         verify(reservationService).finalizeApprovedPayment(10L);
     }
 
@@ -161,7 +179,7 @@ class PaymentServiceTest {
         doThrow(gatewayException).when(paymentGateway).confirm("payment-key", "order-1", 10000L);
         when(paymentGateway.getPayment("payment-key"))
                 .thenReturn(new PaymentLookupResult("payment-key", "order-1", 10000L, PaymentGatewayStatus.DONE));
-        when(paymentTransactionService.markApproved(10L, "payment-key")).thenReturn(approvedPayment);
+        when(paymentTransactionService.markApproved(10L, "payment-key", null)).thenReturn(approvedPayment);
         when(reservationService.finalizeApprovedPayment(10L)).thenReturn(approvedPayment);
 
         //when
@@ -172,7 +190,7 @@ class PaymentServiceTest {
 
         //then
         assertThat(response.status()).isEqualTo(PaymentStatus.APPROVED);
-        verify(paymentTransactionService).markApproved(10L, "payment-key");
+        verify(paymentTransactionService).markApproved(10L, "payment-key", null);
         verify(reservationService).finalizeApprovedPayment(10L);
         verify(reservationService, never()).releaseConfirmFailed(any());
     }
@@ -210,7 +228,7 @@ class PaymentServiceTest {
                 .thenReturn(new PaymentConfirmOperation(10L, 1L, 1L, "order-1", "payment-key", 10000L));
         when(paymentGateway.confirm("payment-key", "order-1", 10000L))
                 .thenReturn(new PaymentConfirmResult("payment-key", "order-1", 10000L));
-        when(paymentTransactionService.markApproved(10L, "payment-key")).thenReturn(approvedPayment);
+        when(paymentTransactionService.markApproved(10L, "payment-key", null)).thenReturn(approvedPayment);
         doThrow(reservationException).when(reservationService).finalizeApprovedPayment(10L);
         when(paymentGateway.cancel("payment-key", "Reservation confirmation failed."))
                 .thenReturn(new PaymentCancelResult("payment-key", "order-1", 10000L));
@@ -228,7 +246,6 @@ class PaymentServiceTest {
         verify(paymentTransactionService).markCanceling(10L, PaymentCancellationType.FULFILLMENT_COMPENSATION);
         verify(paymentGateway).cancel("payment-key", "Reservation confirmation failed.");
         verify(reservationService).finalizeFulfillmentCompensation(10L);
-        verify(paymentTransactionService, never()).markCanceled(any());
     }
 
     @DisplayName("예약 확정 실패 후 PG 취소가 성공했지만 로컬 마무리에 실패하면 CANCELING 복구로 넘긴다")
@@ -242,7 +259,7 @@ class PaymentServiceTest {
                 .thenReturn(new PaymentConfirmOperation(10L, 1L, 1L, "order-1", "payment-key", 10000L));
         when(paymentGateway.confirm("payment-key", "order-1", 10000L))
                 .thenReturn(new PaymentConfirmResult("payment-key", "order-1", 10000L));
-        when(paymentTransactionService.markApproved(10L, "payment-key")).thenReturn(approvedPayment);
+        when(paymentTransactionService.markApproved(10L, "payment-key", null)).thenReturn(approvedPayment);
         doThrow(reservationException).when(reservationService).finalizeApprovedPayment(10L);
         when(paymentGateway.cancel("payment-key", "Reservation confirmation failed."))
                 .thenReturn(new PaymentCancelResult("payment-key", "order-1", 10000L));
@@ -385,9 +402,35 @@ class PaymentServiceTest {
     }
 
     private Payment approvedPayment(Long id, Long memberId, Long reservationId, String orderId, Long amount, String paymentKey) {
+        return approvedPayment(id, memberId, reservationId, orderId, amount, paymentKey, null);
+    }
+
+    private Payment approvedPayment(
+            Long id,
+            Long memberId,
+            Long reservationId,
+            String orderId,
+            Long amount,
+            String paymentKey,
+            PaymentMethodDetails methodDetails
+    ) {
         Payment payment = readyPayment(id, memberId, reservationId, orderId, amount);
         payment.confirming(paymentKey);
-        payment.approve(paymentKey);
+        payment.approve(paymentKey, methodDetails);
         return payment;
+    }
+
+    private PaymentMethodDetails cardMethodDetails() {
+        return new PaymentMethodDetails(
+                "카드",
+                "61",
+                "31",
+                "123456******7890",
+                "신용",
+                0,
+                "https://dashboard.tosspayments.com/receipt",
+                OffsetDateTime.parse("2026-07-11T10:00:00+09:00"),
+                null
+        );
     }
 }

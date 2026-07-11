@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 @Service
@@ -117,7 +118,11 @@ public class PaymentService {
             throw exception;
         }
 
-        Payment approvedPayment = paymentTransactionService.markApproved(operation.paymentId(), result.paymentKey());
+        Payment approvedPayment = paymentTransactionService.markApproved(
+                operation.paymentId(),
+                result.paymentKey(),
+                result.methodDetails()
+        );
 
         try {
             finalizeApprovedPaymentWithRetry(operation.paymentId());
@@ -178,40 +183,23 @@ public class PaymentService {
     }
 
     private Payment finalizeRefundWithRetry(Long paymentId) {
-        int attempt = 1;
-        while (true) {
-            try {
-                return reservationService.finalizeRefund(paymentId);
-            } catch (TransientDataAccessException exception) {
-                if (attempt >= RESERVATION_CONFIRM_MAX_ATTEMPTS) {
-                    throw exception;
-                }
-                sleepBeforeRetry(attempt);
-                attempt++;
-            }
-        }
+        return retryOnTransient(() -> reservationService.finalizeRefund(paymentId));
     }
 
     private Payment finalizeApprovedPaymentWithRetry(Long paymentId) {
-        int attempt = 1;
-        while (true) {
-            try {
-                return reservationService.finalizeApprovedPayment(paymentId);
-            } catch (TransientDataAccessException exception) {
-                if (attempt >= RESERVATION_CONFIRM_MAX_ATTEMPTS) {
-                    throw exception;
-                }
-                sleepBeforeRetry(attempt);
-                attempt++;
-            }
-        }
+        return retryOnTransient(() -> reservationService.finalizeApprovedPayment(paymentId));
     }
 
     private Payment finalizeFulfillmentCompensationWithRetry(Long paymentId) {
+        return retryOnTransient(() -> reservationService.finalizeFulfillmentCompensation(paymentId));
+    }
+
+    // 일시적 DB 오류(락 타임아웃/데드락 등)에 한해 짧게 재시도한다. 비즈니스 상태 오류는 재시도하지 않는다.
+    private Payment retryOnTransient(Supplier<Payment> action) {
         int attempt = 1;
         while (true) {
             try {
-                return reservationService.finalizeFulfillmentCompensation(paymentId);
+                return action.get();
             } catch (TransientDataAccessException exception) {
                 if (attempt >= RESERVATION_CONFIRM_MAX_ATTEMPTS) {
                     throw exception;
@@ -247,7 +235,8 @@ public class PaymentService {
             validateLookupResult(operation, lookupResult);
             Payment approvedPayment = paymentTransactionService.markApproved(
                     operation.paymentId(),
-                    lookupResult.paymentKey()
+                    lookupResult.paymentKey(),
+                    lookupResult.methodDetails()
             );
             try {
                 finalizeApprovedPaymentWithRetry(operation.paymentId());
