@@ -207,3 +207,35 @@ CANCEL_FAILED는 PG 취소 호출 자체가 반복 실패한 상태라 자동 �
 - successUrl에서 `paymentKey`, `orderId`, `amount` 수신
 - `/payments/toss/confirm` 호출
 - 실패/취소 화면 처리
+
+### 8. 승인된 결제가 hold 만료 재검사로 강제 취소되는 버그 (fix)
+
+상태:
+
+```text
+미수정 (티어 H)
+```
+
+증상:
+
+```text
+사용자가 hold 만료(5분) 직전에 결제하면, Toss confirm 왕복이 경계를 넘길 때
+이미 PG 승인(과금)된 결제가 예약 확정 단계에서 만료로 판정돼 강제 보상 취소/환불되고 좌석도 풀린다.
+transient DB 락으로 finalizeApprovedPayment 재시도가 소진돼도 같은 보상 취소 경로로 빠진다.
+```
+
+원인:
+
+```text
+Reservation.confirmPaid()가 holdExpiredAt 만료를 다시 검사한다.
+결제 진입 시 예약은 PAYMENT_PENDING이고 이 상태는 만료 대상이 아니어야 한다(설계 의도).
+즉 PAYMENT_PENDING 진입 이후의 만료 재검사는 설계와 모순이다.
+```
+
+수정 방향:
+
+```text
+PAYMENT_PENDING(결제/확정 진행 중)에서는 confirmPaid의 hold 만료 재검사를 하지 않는다.
+캡처된 결제는 만료로 되돌리지 않고 RESERVED로 확정한다.
+transient 실패는 보상 취소가 아니라 복구 스케줄러(recoverStuckApprovals)로 마저 확정하도록 둔다.
+```
