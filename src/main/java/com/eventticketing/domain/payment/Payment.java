@@ -15,6 +15,11 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import com.eventticketing.domain.payment.gateway.PaymentMethodDetails;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.Objects;
 
 @Entity
@@ -55,6 +60,35 @@ public class Payment extends BaseEntity {
     @Enumerated(EnumType.STRING)
     private PaymentCancellationType cancellationType;
 
+    private String method;
+
+    private String cardIssuerCode;
+
+    private String cardAcquirerCode;
+
+    private String cardNumber;
+
+    private String cardType;
+
+    private Integer installmentPlanMonths;
+
+    private String receiptUrl;
+
+    private OffsetDateTime approvedAt;
+
+    private String easyPayProvider;
+
+    // 복구 재시도 제어 상태. 감사 이력(PaymentFailure)과 분리해 여기(애그리거트)에 둔다.
+    @Column(nullable = false)
+    private int recoveryRetryCount;
+
+    // 다음 복구 재시도 가능 시각(백오프). null이면 아직 재시도 예약이 없다(최초 나이 가드 대상).
+    private LocalDateTime nextRecoveryAt;
+
+    // 자동 재시도 한도 초과 또는 자동 판단 불가로 사람 개입이 필요한 상태. 복구 스케줄러 대상에서 제외한다.
+    @Column(nullable = false)
+    private boolean manualReviewRequired;
+
     @Builder
     private Payment(
             Long memberId,
@@ -86,12 +120,17 @@ public class Payment extends BaseEntity {
     }
 
     public void approve(String paymentKey) {
+        approve(paymentKey, null);
+    }
+
+    public void approve(String paymentKey, PaymentMethodDetails methodDetails) {
         if (this.status == PaymentStatus.APPROVED && Objects.equals(this.paymentKey, paymentKey)) {
             return;
         }
         validateConfirming();
         this.paymentKey = paymentKey;
         this.status = PaymentStatus.APPROVED;
+        applyMethodDetails(methodDetails);
     }
 
     public void validateReady() {
@@ -155,5 +194,57 @@ public class Payment extends BaseEntity {
         if (this.status != PaymentStatus.CONFIRMING) {
             throw new IllegalStateException("Only confirming payment can be approved.");
         }
+    }
+
+    /**
+     * 복구 1회 실패를 기록한다. 재시도 카운트를 올리고, 한도 미만이면 백오프 후 재시도하도록
+     * {@code nextRecoveryAt}을 세팅하며, 한도에 도달하면 자동 복구 대상에서 이탈시킨다
+     * (CANCELING은 CANCEL_FAILED로, 그 외는 사람 개입 대기로).
+     */
+    public void recordRecoveryFailure(int maxAttempts, Duration baseBackoff, Duration maxBackoff, LocalDateTime now) {
+        this.recoveryRetryCount++;
+        if (this.recoveryRetryCount >= maxAttempts) {
+            exitAutoRecovery();
+            return;
+        }
+        this.nextRecoveryAt = now.plus(backoffDuration(this.recoveryRetryCount, baseBackoff, maxBackoff));
+    }
+
+    public void resetRecovery() {
+        this.recoveryRetryCount = 0;
+        this.nextRecoveryAt = null;
+        this.manualReviewRequired = false;
+    }
+
+    private void exitAutoRecovery() {
+        this.nextRecoveryAt = null;
+        if (this.status == PaymentStatus.CANCELING) {
+            // 반복적인 PG 취소 실패 → 수동 운영 처리 상태. 기존 전이 규칙 재사용.
+            cancelFail();
+            return;
+        }
+        // CONFIRMING/APPROVED 등 자동 판단 불가 → 사람 개입 대기.
+        this.manualReviewRequired = true;
+    }
+
+    private Duration backoffDuration(int attempt, Duration base, Duration max) {
+        int shift = Math.min(attempt - 1, 30);
+        Duration scaled = base.multipliedBy(1L << shift);
+        return scaled.compareTo(max) > 0 ? max : scaled;
+    }
+
+    private void applyMethodDetails(PaymentMethodDetails methodDetails) {
+        if (methodDetails == null) {
+            return;
+        }
+        this.method = methodDetails.method();
+        this.cardIssuerCode = methodDetails.cardIssuerCode();
+        this.cardAcquirerCode = methodDetails.cardAcquirerCode();
+        this.cardNumber = methodDetails.cardNumber();
+        this.cardType = methodDetails.cardType();
+        this.installmentPlanMonths = methodDetails.installmentPlanMonths();
+        this.receiptUrl = methodDetails.receiptUrl();
+        this.approvedAt = methodDetails.approvedAt();
+        this.easyPayProvider = methodDetails.easyPayProvider();
     }
 }
