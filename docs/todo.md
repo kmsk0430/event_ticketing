@@ -55,6 +55,9 @@
 - 내 결제 목록 조회
 - 결제 상세 조회
 - 결제 실패 이력 저장
+- 결제 수단/카드 정보 스냅샷 저장 및 조회 응답 제공
+- 복구 재시도 백오프·상한과 사람 개입(`manualReviewRequired`) 처리
+- 복구 성공 시 미해결 실패 이력 `resolved` 일괄 종결
 
 ### 문서/관측
 
@@ -69,24 +72,31 @@
 상태:
 
 ```text
-의도적으로 보류, 미구현
+부분 구현 (재시도 제어 substrate 구현, CANCEL_FAILED 자체 자동 재구동은 보류)
 ```
 
 현재 결정:
 
 ```text
-CANCEL_FAILED는 PG 취소 호출 자체가 실패한 상태라 자동 재시도하지 않는다.
-수동 운영 처리 영역으로 두고, Toss 실연동 이후 정책을 정한다.
+재시도 카운트/백오프/상한은 Payment(recoveryRetryCount, nextRecoveryAt, manualReviewRequired)에 둔다.
+payment_failure는 append-only 감사 이력으로 유지하고 재시도 기준 데이터로 쓰지 않는다.
+CANCEL_FAILED는 PG 취소 호출 자체가 반복 실패한 상태라 자동 재구동하지 않는다.
+수동 운영 처리 영역으로 두고, Toss 실연동(멱등성 검증) 이후 재처리 정책을 정한다.
 ```
 
-구현 후보:
+구현됨:
 
-- 재시도 횟수 상한
-- backoff
-- Toss 취소 멱등성 검증
-- 이미 취소된 결제 응답 처리
-- 일정 횟수 초과 시 사람 개입 큐로 분리
-- `payment_failure.retryCount` 갱신
+- 재시도 횟수 상한 (기본 5회)
+- 지수 백오프 (1분 시작, 상한 15분)
+- 상한 초과 시 자동 대상 이탈 (CANCELING→CANCEL_FAILED, CONFIRMING/APPROVED→manualReviewRequired)
+- 재시도 카운트는 `Payment.recoveryRetryCount` (감사 이력과 분리)
+
+구현 필요:
+
+- Toss 취소 멱등성 검증 (Toss 실연동 영역)
+- 이미 취소된 결제 응답 처리 (Toss 실연동 영역)
+- `CANCEL_FAILED` 자체를 다시 자동 취소하는 재구동 스케줄러
+- `manualReviewRequired` 해제(재개) 운영 API
 
 ### 2. 복구 실패 관측성 보강
 
@@ -100,13 +110,17 @@ CANCEL_FAILED는 PG 취소 호출 자체가 실패한 상태라 자동 재시도
 
 - `CANCELING` 복구 실패는 로그와 배치 결과 카운트로 확인 가능
 - 일반 결제 실패는 `payment_failure`에 저장
+- 복구 실패도 `payment_failure`에 저장
+- 장기 체류 `CANCELING`/`APPROVED` 결제 조회 API
+- 운영자가 볼 수 있는 실패 이력 조회 API
+- 재시도 카운트/백오프/사람 개입(`manualReviewRequired`)으로 수동 처리 대상 구분
+- 복구 대상 조회 응답에 `recoveryRetryCount`/`manualReviewRequired`/`nextRecoveryAt` 노출
+- 복구 성공 시 미해결 실패 이력 `resolved` 처리
 
 구현 필요:
 
-- 복구 실패도 `payment_failure`에 기록
-- 장기 체류 `CANCELING`/`APPROVED` 결제 조회 API
-- 운영자가 볼 수 있는 실패 이력 조회 API
-- 반복 실패 알림 또는 수동 처리 대상 표시
+- 반복 실패 알림 (메트릭/Slack 등 관측 인프라)
+- `manualReviewRequired` 장기 체류 대상 전용 조회/알림
 
 ### 3. 관리자/사용자 권한 분리
 
@@ -193,26 +207,3 @@ CANCEL_FAILED는 PG 취소 호출 자체가 실패한 상태라 자동 재시도
 - successUrl에서 `paymentKey`, `orderId`, `amount` 수신
 - `/payments/toss/confirm` 호출
 - 실패/취소 화면 처리
-
-### 8. 결제 수단/카드 정보 저장 설계
-
-상태:
-
-```text
-설계 보류, 미구현
-```
-
-현재 구현:
-
-- 결제 승인 결과에서 결제 식별자와 금액 검증 중심으로 처리
-- 사용자가 어떤 수단으로 결제했는지 응답/저장 모델에는 아직 반영하지 않음
-
-검토 필요:
-
-- Toss `method` 저장 (`카드`, `간편결제`, `계좌이체` 등)
-- 카드 결제 시 발급사 기준 카드사 표시 (`issuerCode`, 예: 현대카드, KB국민카드)
-- 매입사(`acquirerCode`)까지 저장할지 여부
-- 카드 종류 (`신용`, `체크`, `기프트` 등)
-- 마스킹 카드번호, 할부 개월, 영수증 URL, 승인 시각 저장 여부
-- PG 원본 코드와 화면 표시용 이름을 함께 저장할지, 응답 시 매핑할지 결정
-- 간편결제의 경우 `easyPay.provider`를 별도 표시할지 결정

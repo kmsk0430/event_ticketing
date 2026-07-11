@@ -36,6 +36,8 @@
 - 예약 `RESERVED` 전환 확인
 - 좌석 `RESERVED` 전환 확인
 - Toss confirm 응답 금액 필드 매핑 확인
+- Toss confirm 응답의 `method`, `card`, `easyPay`, `receipt`, `approvedAt` 필드 매핑 확인
+- 결제 상세/목록 응답의 카드사·매입사 표시명 매핑 확인
 - Toss 결제 조회 응답의 `status`, `orderId`, `totalAmount` 필드 매핑 확인
 - Toss cancel 응답 금액 필드 매핑 확인
 - 결제 후 환불 E2E 확인
@@ -52,6 +54,19 @@
 - Toss 조회 자체가 네트워크 오류/5xx로 실패하면 결제 `CONFIRMING`, 예약 `PAYMENT_PENDING`이 유지되고 다음 복구 실행으로 이월되는지 확인
 - `DONE` 응답의 `paymentKey`, `orderId`, `totalAmount`가 로컬 결제 정보와 다를 때 자동 확정하지 않고 실패로 격리되는지 확인
 - 위 복구 케이스에서 `payment_failure` 이력이 기대한 타입으로 남는지 확인
+
+### 복구 재시도 제어(백오프·상한) 확인
+
+`Payment` 단위 테스트가 상한/이탈 로직을, `PaymentRepositoryTest`(@DataJpaTest)가 `findRecoverable`의
+나이 가드·백오프·manualReview 제외·상태 필터를 검증한다. 아래는 테스트가 못 잡는 실제 시간 기반 동작과
+스케줄러 연동을 로컬에서 눈으로 확인하는 항목이다.
+
+- 복구가 반복 실패하면 `recoveryRetryCount`가 증가하고 `nextRecoveryAt`이 지수적으로 뒤로 밀리는지 확인
+- `nextRecoveryAt`이 지나기 전에는 스케줄러가 같은 건을 다시 집지 않는지 확인
+- 재시도 상한 도달 시 `CANCELING`은 `CANCEL_FAILED`로, `CONFIRMING`/`APPROVED`는 `manualReviewRequired=true`로 이탈하는지 확인
+- `manualReviewRequired=true` 건이 이후 복구 스케줄러 대상에서 제외되는지 확인
+- 복구가 성공하면 해당 결제의 미해결 `payment_failure`가 `resolved=true`로 종결되는지 확인
+- 복구 대상 조회 API 응답에 `recoveryRetryCount`/`manualReviewRequired`/`nextRecoveryAt`이 노출되는지 확인
 
 ## 동시성/부하 테스트
 

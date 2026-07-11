@@ -2,37 +2,85 @@
 
 결제 도메인은 Toss Payments 테스트 API를 기준으로 결제 준비, 승인, 예약 확정, 실패 보상 처리를 담당합니다.
 
+## Architecture (먼저 읽기)
+
+결제가 복잡해 보이는 이유는 세 가지다. 이 셋만 이해하면 나머지는 흐름을 따라가면 된다.
+
+### 1. 서비스가 둘로 나뉜 이유 — 사가(saga) 패턴
+
+외부 PG 호출(Toss)은 되돌릴 수 없고 느리다. 그래서 PG 호출을 하나의 DB 트랜잭션 안에 넣지 않는다. 대신 역할을 둘로 나눈다.
+
+```text
+PaymentService              (@Transactional 아님 — 오케스트레이터)
+  - 단계 순서 조율: 상태 전이 → PG 호출 → 상태 전이 → 예약 확정
+  - 실패 시 보상(취소) 트리거
+  - 일시적 DB 오류 재시도 루프
+
+PaymentTransactionService   (모든 메서드 REQUIRES_NEW — "한 단계 = 한 커밋")
+  - startConfirm / markApproved / markCanceling / recordFailure ...
+  - 각 상태 전이를 독립 트랜잭션으로 즉시 커밋
+```
+
+핵심: 오케스트레이터가 PG 호출 도중 죽어도 직전까지의 상태 전이는 이미 커밋돼 있다. 그래서 **중간에 멈춘 결제를 복구 스케줄러가 이어받을 수 있다.** 이게 결제 도메인 설계의 뼈대다.
+
+### 2. `APPROVED`는 두 의미를 겸한다
+
+`APPROVED`는 "방금 PG 승인됨(예약 확정 대기)"과 "다 끝남(예약 RESERVED 확정됨)"을 같은 상태로 표현한다. 결제 자체에는 별도의 "완료" 상태가 없고, 완료 여부는 예약 상태(`RESERVED`)로 판단한다. `finalizeApprovedPayment`가 멱등한 이유이기도 하다(APPROVED 건을 다시 확정 시도해도 안전).
+
+### 3. 복구 경로가 두 군데 있다
+
+- `PaymentService` 안의 **인라인 복구**: `confirm()` 중 PG 예외가 나면 그 자리에서 PG 조회로 실제 승인 여부를 확인.
+- `PaymentRecoveryService`의 **스케줄러 복구**: 나중에(60초 주기) 장기 체류 상태를 훑어 마무리.
+
+둘은 목적이 같고 로직이 유사하다. (중복 정리는 후속 리팩토링 후보 — `docs/payment-cancellation-recovery.md` 참조)
+
 ## Package Structure
 
 ```text
+controller
+  PaymentController.java          사용자 API (ready/confirm/refund/조회)
+  PaymentRecoveryController.java  운영 API (복구 트리거/대상·실패 이력 조회)
+
 domain/payment
-  Payment.java
+  Payment.java                    엔티티 + 상태 기계
   PaymentStatus.java
   PaymentProvider.java
+  PaymentCancellationType.java    취소 목적 (USER_REFUND / FULFILLMENT_COMPENSATION)
   PaymentRepository.java
-  PaymentService.java
-  PaymentTransactionService.java
-  PaymentFailure.java
+  PaymentService.java             사가 오케스트레이터 (@Transactional 아님)
+  PaymentTransactionService.java  REQUIRES_NEW 상태 전이 조각
+  PaymentConfirmOperation.java    트랜잭션 경계를 넘어 나르는 스냅샷
+  PaymentRefundOperation.java     환불용 스냅샷
+  TossCardCompany.java            카드사 코드 → 표시명 매핑
+
+domain/payment/failure
+  PaymentFailure.java             실패 이력 엔티티
   PaymentFailureType.java
   PaymentFailureRepository.java
-  PaymentConfirmOperation.java
 
 domain/payment/gateway
-  PaymentGateway.java
+  PaymentGateway.java             외부 PG 계약(인터페이스)
   PaymentConfirmResult.java
   PaymentCancelResult.java
   PaymentLookupResult.java
   PaymentGatewayStatus.java
+  PaymentMethodDetails.java       결제 수단/카드 스냅샷
 
 domain/payment/client
-  TossPaymentClient.java
+  TossPaymentClient.java          PaymentGateway 구현체
+
+domain/payment/recovery
+  PaymentRecoveryService.java     스케줄러 + 운영 API 복구 로직
+  PaymentRecoveryScheduler.java   @Scheduled(60초) 진입점
+  PaymentRecoveryResult.java      복구 배치 결과(scanned/recovered/failed)
 ```
 
-- `PaymentService`: 결제 유스케이스를 조율합니다.
-- `PaymentTransactionService`: 결제 상태 변경과 실패 기록을 짧은 별도 트랜잭션으로 저장합니다.
+- `PaymentService`: 결제 유스케이스를 조율합니다. (사가 오케스트레이터, 자체 트랜잭션 없음)
+- `PaymentTransactionService`: 결제 상태 변경과 실패 기록을 짧은 별도 트랜잭션(REQUIRES_NEW)으로 저장합니다.
 - `PaymentGateway`: 결제 도메인이 외부 PG에 기대하는 계약입니다.
 - `TossPaymentClient`: Toss Payments HTTP API 호출 구현체입니다.
 - `PaymentFailure`: 결제 처리 중 발생한 실패 이력을 저장합니다.
+- `PaymentRecoveryService`: 중간에 멈춘 결제를 스케줄러(자동)와 운영 API(수동)로 복구합니다.
 
 ## Ready
 
@@ -186,8 +234,40 @@ CANCELING
   -> payment.cancellationType 기준으로 USER_REFUND 또는 FULFILLMENT_COMPENSATION 후처리
 ```
 
-`CANCEL_FAILED`는 PG 취소 호출 자체가 실패한 상태라 현재 자동 복구하지 않습니다. 재시도 상한,
-백오프, Toss 멱등성 검증이 정해지면 후속 작업에서 재처리 정책을 추가합니다.
+### 복구 재시도 제어 (백오프·상한)
+
+복구 재시도 상태는 감사 이력(`payment_failure`)과 분리해 `Payment`에 둔다.
+
+```text
+Payment.recoveryRetryCount    복구 시도 실패 누적
+Payment.nextRecoveryAt        다음 재시도 가능 시각(백오프). null이면 최초 나이 가드 대상
+Payment.manualReviewRequired  자동 재시도 한도 초과/판단 불가 → 자동 대상에서 제외, 사람 개입 대기
+```
+
+스케줄러 선택 규칙 (`findRecoverable`):
+
+```text
+- manualReviewRequired = true 는 제외
+- 최초로 멈춘 건(nextRecoveryAt IS NULL): 나이 가드(updatedAt < ageCutoff)로만 집는다
+  (진행 중인 정상 흐름을 오인해 건드리지 않기 위함)
+- 한 번 시도한 건: 백오프 시각(nextRecoveryAt <= now)이 지나야 다시 집는다
+```
+
+실패/성공 처리:
+
+```text
+실패 1회 -> recoveryRetryCount++ , nextRecoveryAt = now + backoff(count)   (지수, 상한 있음)
+한도 도달 -> CANCELING            : CANCEL_FAILED 로 이탈 (수동 운영 처리)
+             CONFIRMING/APPROVED  : manualReviewRequired=true 로 이탈
+성공     -> recoveryRetryCount/nextRecoveryAt 초기화 + 해당 결제 미해결 payment_failure 를 resolved 처리
+```
+
+기본값(튜닝 대상): 최대 재시도 5회, 백오프 1분 시작·지수 증가·상한 15분.
+
+`CANCEL_FAILED`는 PG 취소 호출 자체가 실패한 상태라 **자동 재구동은 하지 않는다**(수동 운영 처리 영역).
+위 재시도 제어는 "반복 실패 시 CANCELING을 CANCEL_FAILED로 내리는" 상한 지점으로만 쓰이며, `CANCEL_FAILED`
+자체를 다시 자동 취소하는 것은 Toss 멱등성 검증 이후로 보류한다. 자세한 설계는
+`docs/payment-cancellation-recovery.md` §3.4·§8.5 참조.
 
 ## Status
 
@@ -213,6 +293,40 @@ CANCEL_FAILED
 - `CONFIRM_FAILED`: PG 승인 실패
 - `CANCEL_FAILED`: PG 취소 실패
 
+### State Machine
+
+`Payment.java`의 전이 메서드가 상태를 바꾸는 유일한 통로다. (엔티티 밖에서 status를 직접 세팅하지 않는다)
+
+```text
+        ready()              confirming()          approve()
+ (신규) ───────▶ READY ───────────────▶ CONFIRMING ─────────▶ APPROVED ──(정상 끝: 예약 RESERVED)
+                  │                         │                     │
+         cancel() │                confirmFail()          fulfillmentFail()
+                  ▼                         ▼                     ▼
+               CANCELED              CONFIRM_FAILED        FULFILLMENT_FAILED
+              (환불/취소 완료)       (승인 실패,             │
+                  ▲                   예약 HOLD 복원)         │ canceling(FULFILLMENT_COMPENSATION)
+                  │                                          ▼
+         cancel() │        canceling(USER_REFUND)         CANCELING ◀── APPROVED (사용자 환불)
+                  └─────────────────────────────────────────  │
+                                              cancelFail()     │
+                                                               ▼
+                                                         CANCEL_FAILED
+                                                       (수동 운영 처리)
+```
+
+전이 규칙:
+
+| 메서드 | 허용 이전 상태 | 결과 | 비고 |
+|---|---|---|---|
+| `confirming()` | READY | CONFIRMING | PG 승인 시작, 중복 승인 잠금 |
+| `approve()` | CONFIRMING | APPROVED | 같은 paymentKey면 멱등 |
+| `confirmFail()` | CONFIRMING | CONFIRM_FAILED | 같은 paymentKey면 멱등 |
+| `fulfillmentFail()` | APPROVED | FULFILLMENT_FAILED | 예약/좌석 확정 실패 |
+| `canceling()` | APPROVED / FULFILLMENT_FAILED / CANCEL_FAILED | CANCELING | `cancellationType` 지정 필수 |
+| `cancel()` | READY / CANCELING | CANCELED | 최종 상태 |
+| `cancelFail()` | CANCELING | CANCEL_FAILED | 수동 운영 처리 영역 |
+
 ## Failure History
 
 `payment.status`는 결제의 현재 상태를 나타냅니다.
@@ -234,13 +348,33 @@ payment_failure
 실패 타입:
 
 ```text
-CONFIRM_FAILED
-FULFILLMENT_FAILED
-CANCEL_FAILED
+CONFIRM_FAILED      PG 승인 요청/검증 실패
+FULFILLMENT_FAILED  승인 후 예약/좌석 확정 실패
+CANCEL_FAILED       PG 취소 호출 자체가 실패
+RECOVERY_FAILED     복구 작업 중 조회/상태 전이/로컬 후처리 실패
 ```
 
 현재는 실패 이력을 저장하고, 취소 실패 건은 `CANCEL_FAILED` 상태로 남깁니다. 자동 재처리는 보류했고,
 운영 정책이 정해지면 `CANCEL_FAILED` 재처리 스케줄러를 후속으로 검토합니다.
+
+이력과 재시도 제어의 분리:
+
+- `payment_failure`는 **append-only 감사 이력**이다. 실패마다 원인·시각을 한 행으로 남기며, 재시도 횟수의
+  기준 데이터로 쓰지 않는다. (`retry_count` 컬럼은 authoritative 카운터가 아니다)
+- 재시도 카운트·백오프·사람 개입 여부는 `Payment`(`recoveryRetryCount`/`nextRecoveryAt`/`manualReviewRequired`)에
+  둔다. "복구 재시도 제어" 절 참조.
+- 복구가 성공하면 해당 결제의 미해결 `payment_failure` 행은 `resolved=true`로 일괄 종결한다. 재시도 상한이
+  있으므로 한 인시던트당 이력 행은 무한히 쌓이지 않는다.
+
+## Operator API
+
+운영자가 스케줄러를 기다리지 않고 상태를 확인·개입하는 API. (권한 분리는 보류 — 현재 인증만 요구)
+
+```text
+POST /payments/recovery/cancelations?minAgeSeconds=  CANCELING 복구 수동 트리거
+GET  /payments/recovery/targets?status=&minAgeSeconds=  장기 체류 결제(CANCELING/APPROVED) 목록
+GET  /payments/recovery/failures?resolved=  실패 이력 목록
+```
 
 ## Reservation Status During Payment
 
