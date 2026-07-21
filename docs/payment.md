@@ -120,7 +120,9 @@ Reservation HOLD
 
 `CONFIRMING`/`APPROVED` 저장은 `PaymentTransactionService`에서 별도 트랜잭션으로 처리합니다.
 승인 시작 시 예약을 `PAYMENT_PENDING`으로 바꿔 예약 만료 스케줄러가 결제 진행 중인 선점을
-`EXPIRED`로 풀지 못하게 합니다. Toss confirm 요청 중 프로세스가 종료되거나 결과가 불명확하면,
+`EXPIRED`로 풀지 못하게 합니다. `PAYMENT_PENDING` 진입 시 이미 선점 만료 검증을 통과했으므로,
+Toss 승인 왕복 중 `holdExpiredAt`이 지나더라도 예약 확정 단계에서는 만료를 다시 검사하지 않습니다.
+Toss confirm 요청 중 프로세스가 종료되거나 결과가 불명확하면,
 `CONFIRMING` 복구 스케줄러가 Toss 결제 조회로 실제 승인 여부를 확인합니다.
 
 ## Fulfillment Failure

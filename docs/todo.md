@@ -213,7 +213,7 @@ CANCEL_FAILED는 PG 취소 호출 자체가 반복 실패한 상태라 자동 �
 상태:
 
 ```text
-미수정 (티어 H)
+수정 완료 (티어 H)
 ```
 
 증상:
@@ -232,10 +232,17 @@ Reservation.confirmPaid()가 holdExpiredAt 만료를 다시 검사한다.
 즉 PAYMENT_PENDING 진입 이후의 만료 재검사는 설계와 모순이다.
 ```
 
-수정 방향:
+수정 내용:
 
 ```text
 PAYMENT_PENDING(결제/확정 진행 중)에서는 confirmPaid의 hold 만료 재검사를 하지 않는다.
 캡처된 결제는 만료로 되돌리지 않고 RESERVED로 확정한다.
-transient 실패는 보상 취소가 아니라 복구 스케줄러(recoverStuckApprovals)로 마저 확정하도록 둔다.
+```
+
+별도 후속 과제:
+
+```text
+PG 승인 후 예약 확정이 transient DB 장애로 실패했을 때 즉시 보상 취소할지,
+Payment APPROVED를 유지하고 recoverStuckApprovals로 확정을 재시도할지 정책을 별도로 결정한다.
+이번 수정에서는 기존 보상 취소 정책을 변경하지 않는다.
 ```
