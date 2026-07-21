@@ -60,9 +60,6 @@ public class Reservation extends BaseEntity {
         if (this.status != ReservationStatus.PAYMENT_PENDING) {
             throw new IllegalStateException("Only payment pending reservation can be confirmed.");
         }
-        if (this.holdExpiredAt.isBefore(LocalDateTime.now())) {
-            throw new IllegalStateException("Reservation hold has expired.");
-        }
         this.status = ReservationStatus.RESERVED;
     }
 

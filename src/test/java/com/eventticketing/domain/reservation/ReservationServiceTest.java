@@ -94,9 +94,9 @@ class ReservationServiceTest {
         assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.RESERVED);
     }
 
-    @DisplayName("만료된 선점은 결제 완료 예약 확정에 실패한다")
+    @DisplayName("결제 시작 후 선점 시간이 지나도 PAYMENT_PENDING 예약은 확정한다")
     @Test
-    void confirmPaid_expiredHold_fail() {
+    void confirmPaid_paymentPendingAfterHoldExpiration_success() {
         Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));
@@ -108,9 +108,13 @@ class ReservationServiceTest {
         reservation.paymentPending();
         ReflectionTestUtils.setField(reservation, "holdExpiredAt", LocalDateTime.now().minusSeconds(1));
 
-        assertThatThrownBy(() -> reservationService.confirmPaid(member.getId(), holdResponse.id()))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Reservation hold has expired.");
+        ReservationResponse response = reservationService.confirmPaid(member.getId(), holdResponse.id());
+
+        Reservation confirmedReservation = reservationRepository.findById(response.id()).orElseThrow();
+        ScheduleSeat reservedSeat = scheduleSeatRepository.findById(scheduleSeat.getId()).orElseThrow();
+
+        assertThat(confirmedReservation.getStatus()).isEqualTo(ReservationStatus.RESERVED);
+        assertThat(reservedSeat.getStatus()).isEqualTo(ScheduleSeatStatus.RESERVED);
     }
 
     @DisplayName("결제 완료(RESERVED) 예약은 취소 API로 취소할 수 없다")
