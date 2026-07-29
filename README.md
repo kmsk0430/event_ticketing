@@ -97,8 +97,34 @@ src/main/resources/application.yaml
 docker-compose.db.yml
 ```
 
+local 프로필은 `ddl-auto: update`라 앱을 재시작해도 데이터가 유지됩니다.
+
 테스트 프로필은 H2 in-memory DB를 사용하며, 테스트 종료 시 스키마를 정리합니다.
 자동화 테스트는 MariaDB 컨테이너 없이도 실행됩니다.
+
+## Seed Data
+
+수동 테스트용 시드 데이터를 넣습니다. 앱이 실행 중이어야 합니다.
+
+```bash
+python3 scripts/seed-local.py
+```
+
+생성되는 데이터:
+
+```text
+회원 5명 (test1~test5, 비밀번호 1111)
+공연장 1개 (서울월드컵경기장 축소판)
+  4스탠드(W/E/N/S) x 2층 x 4구역 = 32구역, 구역당 8열 x 20석 = 5,120석
+이벤트 2개, 회차 5개 (회차마다 좌석 5,120석 자동 생성)
+```
+
+이미 이벤트가 있으면 중복 생성을 막기 위해 중단합니다.
+처음부터 다시 넣으려면 `docker compose -f docker-compose.db.yml down -v`로 DB를 비운 뒤
+컨테이너와 앱을 다시 띄우고 실행합니다.
+
+등급별 가격 차등은 회차 생성 API의 `defaultPrice`로 표현할 수 없어 스크립트가 마지막에
+안내하는 SQL로 조정합니다.
 
 ## Run Tests
 
