@@ -235,7 +235,7 @@ PAYMENT_PENDING(결제/확정 진행 중)에서는 confirmPaid의 hold 만료 �
 상태:
 
 ```text
-설계 검토 중 (티어 H, 8번 만료 경계 수정과 분리)
+설계 확정, 구현 대기 (티어 H, 8번 만료 경계 수정과 분리)
 ```
 
 목표:
@@ -268,21 +268,56 @@ transient/결과 불명확 오류
   → 자동 처리 중단 후 관리자 최종 확인
 ```
 
-구현 전 결정 필요:
+결정 완료:
 
-- transient, 영구 비즈니스 오류, 결과 불명확 오류의 분류 기준
-- 즉시 confirm 응답을 `200 APPROVED`로 반환할지 `202 PROCESSING`으로 표현할지
-- 프론트에서 `결제 승인 완료 / 예약 확정 처리 중 / 예약 확정 완료`를 구분하는 방법
-- 자동 복구 상한 초과 시 자동 환불하지 않고 사람 개입으로 넘기는 기준
-- Redis 삭제 실패와 DB commit 결과 불명확 상황의 처리 기준
+```text
+오류 분류
+  → PaymentFailureClassifier 로 한 곳에 모은다.
+    분류가 즉시 경로와 복구 경로에 흩어져 있는 것이 이 문제의 원인이다.
 
-구현 필요:
+confirm 응답
+  → 확정까지 끝난 경우 200, transient 로 확정이 미뤄진 경우 202.
+    ApiResponse 를 그대로 반환하면 HTTP 코드가 200 으로 고정되므로
+    confirm 만 ResponseEntity 로 감싼다. 응답 본문 형식은 유지한다.
 
-- `PaymentService.confirm`의 transient 실패를 즉시 보상 취소 경로에서 분리
-- 즉시 confirm과 `recoverStuckApprovals`의 예외 분류 정책 통일
-- 자동 복구 진행 상태와 다음 재시도 시각 조회
-- 자동 복구 성공, 상한 초과, 영구 실패, 보상 취소 전환 테스트
-- 승인 건수, 확정 재시도, 복구 성공/실패, 보상 취소 건수 메트릭
+프론트 추적
+  → 기존 GET /reservations/{reservationId} 를 폴링해 RESERVED 전환을 확인한다.
+    서버 신규 API 는 만들지 않는다.
+
+복구 상한 초과
+  → 자동 환불하지 않고 manualReviewRequired 로 사람 개입에 넘긴다.
+    Payment.recordRecoveryFailure 에 이미 구현되어 있어 추가 작업이 없다.
+```
+
+전제 (확인됨):
+
+```text
+finalizeApprovedPayment 는 예약이 이미 RESERVED 면 그대로 반환하므로 멱등이다.
+즉시 경로의 성공 여부가 불확실해도 복구 스케줄러가 다시 돌려 안전하다.
+```
+
+구현 단계:
+
+```text
+1단계  완료  PaymentService.confirm 의 transient 실패를 보상 취소 경로에서 분리
+             recoverConfirmingAfterGatewayException 에도 같은 결함이 있어 함께 수정했다
+2단계  완료  confirm 200/202 분리 (PaymentConfirmOutcome, ResponseEntity)
+             프론트는 202 수신 시 GET /reservations/{id} 폴링으로 RESERVED 를 확인한다
+3단계  대기  PaymentFailureClassifier 로 즉시/복구 경로의 예외 분류 통일
+4단계  대기  승인 건수, 확정 재시도, 복구 성공/실패, 보상 취소 메트릭 (2번 항목과 함께)
+```
+
+테스트로 확인할 것:
+
+- transient 재시도 소진 시 `FULFILLMENT_FAILED` 로 가지 않고 `APPROVED` 유지
+- 이후 `recoverStuckApprovals` 가 `RESERVED` 로 마무리
+- 영구 비즈니스 오류는 기존대로 보상 취소
+- 복구 상한 초과 시 `manualReviewRequired` 전환
+
+관련 항목:
+
+- 12번 (예약 확정 시 Redis 선점 키 삭제 시점). 원인은 다르지만 1단계를 넣으면
+  해당 경로를 더 자주 타므로 함께 처리한다.
 
 ### 10. 관리자 결제 운영과 최종 수동 환불
 
@@ -374,6 +409,47 @@ REFUND    -150,000
 - 로컬 결제와 Toss 결제의 단건 상태·orderId·금액 비교
 - 대사 결과 `MATCHED`/`STATUS_MISMATCH`/`AMOUNT_MISMATCH` 등 표현
 - 원장과 Payment 상태 불일치 테스트
+
+### 12. 예약 확정 시 Redis 선점 키 삭제 시점
+
+상태:
+
+```text
+미구현 (티어 H, 9번에서 분리)
+```
+
+문제:
+
+```text
+completePaidReservation 이 DB 트랜잭션 안에서 Redis 선점 키를 삭제한다.
+Redis 는 DB 트랜잭션에 참여하지 않으므로 삭제가 먼저 반영되고 커밋이 실패하면
+선점 흔적만 사라지고 예약은 PAYMENT_PENDING 으로 남는다.
+Redis 선점이 1차 관문이므로 다른 사용자가 같은 좌석을 다시 선점할 수 있다.
+```
+
+방향:
+
+```text
+삭제를 TransactionSynchronization.afterCommit 으로 옮긴다.
+실패 모드가 뒤집힌다.
+
+현재  Redis 삭제 성공 + DB 롤백 → 선점 흔적 없이 예약 미확정 (이중 선점 가능)
+변경  DB 커밋 성공 + Redis 삭제 실패 → 키만 남음 (TTL 로 자연 정리, 이중 선점 없음)
+```
+
+구현 필요:
+
+- `completePaidReservation` 의 Redis 삭제를 커밋 이후로 이동
+- 커밋 이후 삭제가 실패해도 확정이 롤백되지 않는지 확인
+- 선점 키에 TTL 이 항상 설정되는지 확인 (잔여 키의 자연 정리 근거)
+- 커밋 실패 시 선점 키가 유지되어 이중 선점이 생기지 않는 테스트
+
+참고:
+
+```text
+9번 1단계를 넣으면 transient 재시도로 이 경로를 더 자주 타므로 함께 처리한다.
+원인이 다르므로 커밋은 분리한다.
+```
 
 ### 권장 구현 순서
 

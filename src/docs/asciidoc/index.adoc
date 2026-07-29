@@ -264,6 +264,23 @@ operation::payment-ready[snippets='curl-request,http-request,http-response']
 Toss 성공 URL로 전달된 `paymentKey`, `orderId`, `amount`를 그대로 전달한다.
 서버는 저장된 주문과 금액 및 Toss 승인 결과를 검증한 뒤 예약과 좌석을 확정한다.
 
+응답 상태 코드가 두 가지다.
+
+[cols="1,4"]
+|===
+| 상태 | 의미
+
+| `200 OK`
+| 결제 승인과 예약 확정이 모두 끝났다.
+
+| `202 ACCEPTED`
+| 결제 승인은 끝났지만 예약 확정이 일시적 DB 오류로 미뤄져 자동 복구가 진행 중이다.
+|===
+
+`202`는 실패가 아니다. 결제는 이미 승인(과금)된 상태이므로 재결제를 유도하면 안 된다.
+응답 본문 형식은 `200`일 때와 같고 `status`도 `APPROVED`로 동일하므로, 확정 여부는 HTTP 상태 코드로만
+구분한다. `202`를 받으면 `GET /api/reservations/{reservationId}`를 폴링해 `RESERVED` 전환을 확인한다.
+
 operation::payment-confirm[snippets='curl-request,http-request,http-response']
 
 === 결제 환불

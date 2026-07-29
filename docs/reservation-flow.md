@@ -527,7 +527,24 @@ Toss는 승인했지만 우리 서버가 응답을 받지 못함
 
 결제 승인 후 내부 예약 확정 과정에서 DB 락 타임아웃, 데드락, Redis 삭제 실패 등이 발생할 수 있다.
 
-일시적인 DB 오류는 최대 3회 짧게 재시도한다. 그래도 실패하면 결제만 성공한 상태를 방치하지 않고 보상 취소한다.
+일시적인 DB 오류는 최대 3회 짧게 재시도한다. **그래도 실패하면 원인에 따라 처리가 갈린다.**
+이미 과금된 결제를 되돌리는 일이라 되돌릴 필요가 없는 경우까지 취소하지 않는다.
+
+일시적 오류(`TransientDataAccessException`)는 몇 초 뒤면 해소되는 경우가 많으므로 보상 취소하지 않고
+자동 복구에 맡긴다.
+
+```text
+Payment APPROVED (유지) + Reservation PAYMENT_PENDING (유지)
+  → 실패 이력만 기록
+  → recoverStuckApprovals 백오프 재시도 (1~15분)
+  → Reservation RESERVED + ScheduleSeat RESERVED
+```
+
+이때 confirm 은 `202 ACCEPTED`를 반환한다. 결제는 승인됐고 예약 확정만 진행 중이라는 뜻이다.
+클라이언트는 `GET /reservations/{reservationId}`를 폴링해 `RESERVED` 전환을 확인한다.
+재시도 상한(5회)을 넘기면 `manualReviewRequired`로 사람 개입 대상이 되며, 자동 환불하지 않는다.
+
+재시도해도 달라지지 않는 영구 비즈니스 오류는 결제만 성공한 상태를 방치하지 않고 보상 취소한다.
 
 ```text
 Payment APPROVED
@@ -614,7 +631,8 @@ Toss 결제창에서 success URL로 돌아온 뒤에도 confirm은 인증 API다
 [ ] confirm 시작 시 PAYMENT_PENDING으로 바꿔 만료 스케줄러를 막는다는 점
 [ ] PG 승인과 내부 예약 확정이 별도 단계라는 점
 [ ] 최종 성공은 Payment APPROVED + Reservation/Seat RESERVED라는 점
-[ ] PG 승인 후 내부 확정 실패 시 반드시 보상 취소한다는 점
+[ ] PG 승인 후 내부 확정 실패는 일시적 오류면 자동 복구, 영구 오류면 보상 취소로 갈린다는 점
+[ ] confirm 200은 확정 완료, 202는 확정 진행 중이라는 점
 [ ] 결제 전 취소와 결제 후 환불 API가 다르다는 점
 [ ] 환불 성공 전에는 좌석을 풀지 않는다는 점
 ```

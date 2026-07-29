@@ -18,6 +18,8 @@ import com.eventticketing.dto.payment.PaymentSummaryResponse;
 import com.eventticketing.dto.reservation.ReservationDisplay;
 import com.eventticketing.global.response.PageResponse;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.TransientDataAccessException;
 import org.springframework.data.domain.Page;
@@ -35,6 +37,8 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class PaymentService {
+
+    private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
 
     private static final int RESERVATION_CONFIRM_MAX_ATTEMPTS = 3;
     private static final long RESERVATION_CONFIRM_RETRY_DELAY_MILLIS = 100L;
@@ -99,7 +103,7 @@ public class PaymentService {
         );
     }
 
-    public PaymentResponse confirm(Long memberId, PaymentConfirmRequest request) {
+    public PaymentConfirmOutcome confirm(Long memberId, PaymentConfirmRequest request) {
         PaymentConfirmOperation operation = paymentTransactionService.startConfirm(memberId, request);
 
         PaymentConfirmResult result;
@@ -111,9 +115,9 @@ public class PaymentService {
             );
             validateGatewayResult(request, result);
         } catch (RuntimeException exception) {
-            PaymentResponse recoveredResponse = recoverConfirmingAfterGatewayException(operation, exception);
-            if (recoveredResponse != null) {
-                return recoveredResponse;
+            PaymentConfirmOutcome recoveredOutcome = recoverConfirmingAfterGatewayException(operation, exception);
+            if (recoveredOutcome != null) {
+                return recoveredOutcome;
             }
             throw exception;
         }
@@ -126,6 +130,17 @@ public class PaymentService {
 
         try {
             finalizeApprovedPaymentWithRetry(operation.paymentId());
+        } catch (TransientDataAccessException exception) {
+            // 락 경합 같은 일시적 DB 오류다. 짧은 즉시 재시도(약 300ms)가 소진됐다고 해서 이미 승인된
+            // 결제를 취소하면, 몇 초만 기다리면 확정됐을 건을 강제 환불하게 된다. 결제는 APPROVED,
+            // 예약은 PAYMENT_PENDING 으로 남겨 recoverStuckApprovals 가 백오프 재시도로 이어받는다.
+            // finalizeApprovedPayment 는 예약이 이미 RESERVED 면 그대로 반환하므로 재시도해도 안전하다.
+            log.warn("Transient failure while finalizing approved payment {} (reservation {}). "
+                            + "Left as APPROVED for recovery.",
+                    operation.paymentId(), approvedPayment.getReservationId(), exception);
+            paymentTransactionService.recordFailure(
+                    operation.paymentId(), PaymentFailureType.FULFILLMENT_FAILED, exception);
+            return PaymentConfirmOutcome.pendingRecovery(approvedPayment);
         } catch (RuntimeException exception) {
             paymentTransactionService.markFulfillmentFailed(operation.paymentId());
             paymentTransactionService.recordFailure(operation.paymentId(), PaymentFailureType.FULFILLMENT_FAILED, exception);
@@ -133,7 +148,7 @@ public class PaymentService {
             throw exception;
         }
 
-        return PaymentResponse.from(approvedPayment);
+        return PaymentConfirmOutcome.finalized(approvedPayment);
     }
 
     public PaymentResponse refund(Long memberId, Long reservationId) {
@@ -219,7 +234,7 @@ public class PaymentService {
         }
     }
 
-    private PaymentResponse recoverConfirmingAfterGatewayException(
+    private PaymentConfirmOutcome recoverConfirmingAfterGatewayException(
             PaymentConfirmOperation operation,
             RuntimeException originalException
     ) {
@@ -240,6 +255,18 @@ public class PaymentService {
             );
             try {
                 finalizeApprovedPaymentWithRetry(operation.paymentId());
+            } catch (TransientDataAccessException fulfillmentException) {
+                // 즉시 confirm 경로와 같은 정책이다. 일시적 DB 오류로는 승인된 결제를 취소하지 않고
+                // APPROVED 로 남겨 recoverStuckApprovals 에 넘긴다.
+                log.warn("Transient failure while finalizing approved payment {} (reservation {}) "
+                                + "after gateway exception. Left as APPROVED for recovery.",
+                        operation.paymentId(), approvedPayment.getReservationId(), fulfillmentException);
+                paymentTransactionService.recordFailure(
+                        operation.paymentId(),
+                        PaymentFailureType.FULFILLMENT_FAILED,
+                        fulfillmentException
+                );
+                return PaymentConfirmOutcome.pendingRecovery(approvedPayment);
             } catch (RuntimeException fulfillmentException) {
                 paymentTransactionService.markFulfillmentFailed(operation.paymentId());
                 paymentTransactionService.recordFailure(
@@ -254,7 +281,7 @@ public class PaymentService {
                 );
                 throw fulfillmentException;
             }
-            return PaymentResponse.from(approvedPayment);
+            return PaymentConfirmOutcome.finalized(approvedPayment);
         }
 
         if (lookupResult.isFailed()) {

@@ -35,6 +35,11 @@
 - 승인 처리 중 예약 `PAYMENT_PENDING` 전환 확인
 - 예약 `RESERVED` 전환 확인
 - 좌석 `RESERVED` 전환 확인
+- 확정까지 끝난 경우 confirm 응답이 `200`인지 확인
+- 확정이 미뤄진 경우(일시적 DB 오류) confirm 응답이 `202`이고, 결제는 `APPROVED`·예약은
+  `PAYMENT_PENDING`으로 남는지 확인
+- `202` 이후 예약 상세 폴링으로 `RESERVED` 전환이 되는지 확인 (자동 복구 동작)
+- `202`를 받은 화면이 실패로 처리하거나 재결제를 유도하지 않는지 확인
 - Toss confirm 응답 금액 필드 매핑 확인
 - Toss confirm 응답의 `method`, `card`, `easyPay`, `receipt`, `approvedAt` 필드 매핑 확인
 - 결제 상세/목록 응답의 카드사·매입사 표시명 매핑 확인

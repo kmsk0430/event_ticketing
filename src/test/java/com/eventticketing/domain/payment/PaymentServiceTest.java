@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -39,6 +40,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -150,12 +152,14 @@ class PaymentServiceTest {
         when(reservationService.finalizeApprovedPayment(10L)).thenReturn(approvedPayment);
 
         //when
-        var response = paymentService.confirm(
+        PaymentConfirmOutcome outcome = paymentService.confirm(
                 1L,
                 new PaymentConfirmRequest("payment-key", "order-1", 10000L)
         );
 
         //then
+        assertThat(outcome.reservationFinalized()).isTrue();
+        PaymentResponse response = outcome.payment();
         assertThat(response.status()).isEqualTo(PaymentStatus.APPROVED);
         assertThat(response.paymentKey()).isEqualTo("payment-key");
         assertThat(response.method()).isEqualTo("카드");
@@ -183,13 +187,14 @@ class PaymentServiceTest {
         when(reservationService.finalizeApprovedPayment(10L)).thenReturn(approvedPayment);
 
         //when
-        PaymentResponse response = paymentService.confirm(
+        PaymentConfirmOutcome outcome = paymentService.confirm(
                 1L,
                 new PaymentConfirmRequest("payment-key", "order-1", 10000L)
         );
 
         //then
-        assertThat(response.status()).isEqualTo(PaymentStatus.APPROVED);
+        assertThat(outcome.reservationFinalized()).isTrue();
+        assertThat(outcome.payment().status()).isEqualTo(PaymentStatus.APPROVED);
         verify(paymentTransactionService).markApproved(10L, "payment-key", null);
         verify(reservationService).finalizeApprovedPayment(10L);
         verify(reservationService, never()).releaseConfirmFailed(any());
@@ -246,6 +251,40 @@ class PaymentServiceTest {
         verify(paymentTransactionService).markCanceling(10L, PaymentCancellationType.FULFILLMENT_COMPENSATION);
         verify(paymentGateway).cancel("payment-key", "Reservation confirmation failed.");
         verify(reservationService).finalizeFulfillmentCompensation(10L);
+    }
+
+    @DisplayName("예약 확정이 일시적 DB 오류로 실패하면 보상 취소하지 않고 APPROVED로 남겨 복구 잡에 넘긴다")
+    @Test
+    void confirm_fulfillmentTransientFail_keepApprovedForRecovery() {
+        //given
+        Payment approvedPayment = approvedPayment(10L, 1L, 1L, "order-1", 10000L, "payment-key");
+        // 락 경합 등 일시적 DB 오류. 짧은 즉시 재시도가 소진돼도 이미 승인된 결제를 취소하면 안 된다.
+        RuntimeException transientException = new CannotAcquireLockException("Lock wait timeout.");
+        when(paymentTransactionService.startConfirm(1L, new PaymentConfirmRequest("payment-key", "order-1", 10000L)))
+                .thenReturn(new PaymentConfirmOperation(10L, 1L, 1L, "order-1", "payment-key", 10000L));
+        when(paymentGateway.confirm("payment-key", "order-1", 10000L))
+                .thenReturn(new PaymentConfirmResult("payment-key", "order-1", 10000L));
+        when(paymentTransactionService.markApproved(10L, "payment-key", null)).thenReturn(approvedPayment);
+        doThrow(transientException).when(reservationService).finalizeApprovedPayment(10L);
+
+        //when
+        PaymentConfirmOutcome outcome = paymentService.confirm(
+                1L,
+                new PaymentConfirmRequest("payment-key", "order-1", 10000L)
+        );
+
+        //then
+        // 결제는 승인됐지만 예약 확정은 아직이다. 컨트롤러가 이 값으로 200/202를 가른다.
+        assertThat(outcome.reservationFinalized()).isFalse();
+        assertThat(outcome.payment().status()).isEqualTo(PaymentStatus.APPROVED);
+        // 즉시 재시도 한도만큼 시도한 뒤 복구 잡에 넘긴다.
+        verify(reservationService, times(3)).finalizeApprovedPayment(10L);
+        verify(paymentTransactionService).recordFailure(10L, PaymentFailureType.FULFILLMENT_FAILED, transientException);
+        // 보상 취소 경로로 새지 않는다.
+        verify(paymentTransactionService, never()).markFulfillmentFailed(10L);
+        verify(paymentTransactionService, never()).markCanceling(eq(10L), any());
+        verify(paymentGateway, never()).cancel(any(), any());
+        verify(reservationService, never()).finalizeFulfillmentCompensation(10L);
     }
 
     @DisplayName("예약 확정 실패 후 PG 취소가 성공했지만 로컬 마무리에 실패하면 CANCELING 복구로 넘긴다")
