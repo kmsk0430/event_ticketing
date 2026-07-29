@@ -138,6 +138,9 @@ CANCEL_FAILED는 PG 취소 호출 자체가 반복 실패한 상태라 자동 �
 - 복구 API는 ADMIN 전용으로 제한
 - 테스트용 예약 API는 dev/test profile 또는 관리자 API로 분리
 
+관리자 결제 운영 기능을 시작하기 전에 우선 구현한다. 관리자 페이지의 수동 환불과 복구 작업은
+모두 `/admin/**` 아래의 ADMIN 전용 유스케이스로 제공하고, 상태를 직접 덮어쓰는 API는 만들지 않는다.
+
 ### 4. 관리자 좌석 가격 관리
 
 상태:
@@ -225,7 +228,6 @@ CANCEL_FAILED는 PG 취소 호출 자체가 반복 실패한 상태라 자동 �
 ```text
 사용자가 hold 만료(5분) 직전에 결제하면, Toss confirm 왕복이 경계를 넘길 때
 이미 PG 승인(과금)된 결제가 예약 확정 단계에서 만료로 판정돼 강제 보상 취소/환불되고 좌석도 풀린다.
-transient DB 락으로 finalizeApprovedPayment 재시도가 소진돼도 같은 보상 취소 경로로 빠진다.
 ```
 
 원인:
@@ -243,10 +245,160 @@ PAYMENT_PENDING(결제/확정 진행 중)에서는 confirmPaid의 hold 만료 �
 캡처된 결제는 만료로 되돌리지 않고 RESERVED로 확정한다.
 ```
 
-별도 후속 과제:
+### 9. PG 승인 후 예약 확정 transient 실패 자동 복구 (B안)
+
+상태:
 
 ```text
-PG 승인 후 예약 확정이 transient DB 장애로 실패했을 때 즉시 보상 취소할지,
-Payment APPROVED를 유지하고 recoverStuckApprovals로 확정을 재시도할지 정책을 별도로 결정한다.
-이번 수정에서는 기존 보상 취소 정책을 변경하지 않는다.
+설계 검토 중 (티어 H, 8번 만료 경계 수정과 분리)
+```
+
+목표:
+
+```text
+정상 처리 → 즉시 재시도 → 자동 복구 → 자동으로 판단할 수 없을 때만 관리자 개입
+```
+
+현재 동작:
+
+```text
+PG 승인 후 finalizeApprovedPayment가 transient DB 오류로 재시도 한도를 소진하면
+Payment를 FULFILLMENT_FAILED로 바꾸고 즉시 보상 취소한다.
+반면 APPROVED 복구 스케줄러에서 같은 transient 오류가 발생하면 APPROVED를 유지하고 백오프 재시도한다.
+```
+
+결정 방향:
+
+```text
+transient/결과 불명확 오류
+  → Payment APPROVED + Reservation PAYMENT_PENDING 유지
+  → recoverStuckApprovals 자동 재시도
+
+예약 확정 불가능이 명확한 비즈니스 오류
+  → FULFILLMENT_FAILED
+  → 자동 보상 취소
+
+복구 상한 초과 또는 안전한 자동 판단 불가
+  → manualReviewRequired
+  → 자동 처리 중단 후 관리자 최종 확인
+```
+
+구현 전 결정 필요:
+
+- transient, 영구 비즈니스 오류, 결과 불명확 오류의 분류 기준
+- 즉시 confirm 응답을 `200 APPROVED`로 반환할지 `202 PROCESSING`으로 표현할지
+- 프론트에서 `결제 승인 완료 / 예약 확정 처리 중 / 예약 확정 완료`를 구분하는 방법
+- 자동 복구 상한 초과 시 자동 환불하지 않고 사람 개입으로 넘기는 기준
+- Redis 삭제 실패와 DB commit 결과 불명확 상황의 처리 기준
+
+구현 필요:
+
+- `PaymentService.confirm`의 transient 실패를 즉시 보상 취소 경로에서 분리
+- 즉시 confirm과 `recoverStuckApprovals`의 예외 분류 정책 통일
+- 자동 복구 진행 상태와 다음 재시도 시각 조회
+- 자동 복구 성공, 상한 초과, 영구 실패, 보상 취소 전환 테스트
+- 승인 건수, 확정 재시도, 복구 성공/실패, 보상 취소 건수 메트릭
+
+### 10. 관리자 결제 운영과 최종 수동 환불
+
+상태:
+
+```text
+미구현 (권한 분리 후 진행)
+```
+
+운영 원칙:
+
+```text
+시스템이 안전하게 처리할 수 있으면 자동 처리한다.
+관리자 수동 환불은 자동 복구와 자동 보상 취소로도 종결할 수 없는 예외의 최종 안전장치다.
+관리자가 Payment/Reservation 상태를 임의 값으로 직접 변경하게 하지 않는다.
+```
+
+구현 필요:
+
+- ADMIN 전용 결제 목록·상세·실패 이력 조회
+- `manualReviewRequired` 대상 전용 필터와 장기 체류 알림
+- 로컬 Payment/Reservation/ScheduleSeat 상태와 Toss 실제 상태 비교 조회
+- 허용된 유스케이스만 제공: PG 상태 동기화, 예약 확정 재시도, 최종 수동 환불
+- 자동 복구 진행 중에는 원칙적으로 수동 환불 비활성화
+- 수동 환불 요청 사유 필수화
+- 관리자 작업 감사 로그 (처리자, 처리 전 상태, 작업 종류, 사유, 성공/실패, 시각)
+- 관리자 작업의 중복 실행과 멱등성 테스트
+
+수동 환불 대상 예시:
+
+```text
+복구 재시도 상한을 초과한 APPROVED + PAYMENT_PENDING
+PG 상태와 로컬 상태가 불일치해 자동 판단할 수 없는 결제
+자동 취소가 반복 실패한 CANCEL_FAILED
+고객 문의·공연 취소 등 운영상 강제 환불이 필요한 정상 RESERVED 예약
+```
+
+### 11. 결제 원장 기반 매출 집계와 PG 대사
+
+상태:
+
+```text
+미구현 (정산 범위 확정)
+```
+
+이번 프로젝트의 정산 범위:
+
+```text
+포함: 승인·환불 원장, 기간/이벤트/회차별 매출 집계, 단건 PG 대사
+보류: 판매자 지급, 실제 송금, 세금, 수수료 배분, 정산 확정 후 차감, 기간 전체 PG 배치 대사
+```
+
+설계 원칙:
+
+```text
+Payment는 현재 처리 상태를 표현한다.
+정산은 과거의 금액 이동을 재현해야 하므로 Payment.status만 집계하지 않는다.
+승인과 환불을 append-only 결제 원장 항목으로 각각 기록한다.
+```
+
+원장 후보:
+
+```text
+PaymentLedgerEntry
+  id
+  paymentId
+  type (APPROVAL / REFUND)
+  amount
+  provider
+  providerTransactionKey
+  occurredAt
+  createdAt
+```
+
+금액 기록 예시:
+
+```text
+APPROVAL  +150,000
+REFUND    -150,000
+순매출           0
+```
+
+구현 필요:
+
+- 결제 승인과 환불 완료 시 원장 중복 기록 방지 및 멱등성 보장
+- 기간별 승인 총액, 환불 총액, 순매출, 승인/환불 건수 집계
+- 이벤트별·회차별·결제 수단별 매출 집계
+- 관리자 매출 요약·상세 조회 API
+- 로컬 결제와 Toss 결제의 단건 상태·orderId·금액 비교
+- 대사 결과 `MATCHED`/`STATUS_MISMATCH`/`AMOUNT_MISMATCH` 등 표현
+- 원장과 Payment 상태 불일치 테스트
+
+### 권장 구현 순서
+
+```text
+1. transient 예약 확정 자동 복구 정책(B안) 확정
+2. USER/ADMIN role 및 관리자 API 권한 분리
+3. 관리자 복구 대상·실패 이력 조회
+4. 자동 복구 상한 초과 대상의 관리자 최종 수동 환불
+5. 관리자 작업 감사 로그
+6. PaymentLedgerEntry 승인·환불 원장
+7. 기간·이벤트·회차별 매출 집계
+8. 단건 PG 대사
 ```
