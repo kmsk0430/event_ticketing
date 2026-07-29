@@ -182,15 +182,19 @@ CANCEL_FAILED는 PG 취소 호출 자체가 반복 실패한 상태라 자동 �
 상태:
 
 ```text
-미구현
+부분 구현
 ```
 
-구현 후보:
+구현됨:
 
-- local H2 유지 또는 MariaDB/PostgreSQL profile 추가
+- local profile은 도커 MariaDB 사용 (`docker-compose.db.yml`)
+- test profile은 H2 in-memory 유지 (도커 없이 테스트 실행)
+
+남은 과제:
+
 - prod profile은 운영 DB + `ddl-auto: validate`
 - Flyway 또는 Liquibase 도입
-- 기존 H2 테스트는 `test` profile에서 유지
+- local profile의 `ddl-auto: create` 재검토 (앱 재시작마다 스키마가 재생성된다)
 
 ### 7. 프론트엔드 Toss SDK 연동 예시
 

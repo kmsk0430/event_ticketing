@@ -10,8 +10,8 @@ Spring Boot 기반 이벤트 티켓 예매 API 프로젝트입니다.
 - Spring Boot 3.5
 - Spring Security
 - Spring Data JPA
-- H2
-- MariaDB JDBC Driver
+- MariaDB (로컬 실행, Docker)
+- H2 (테스트)
 - Redis
 - JWT
 - Toss Payments 테스트 API
@@ -70,20 +70,35 @@ src/main/java/com/eventticketing
 
 ## Local Requirements
 
-로컬 기본 프로필은 H2 in-memory DB와 Redis를 사용합니다.
+로컬 기본 프로필은 MariaDB와 Redis를 사용합니다. MariaDB는 Docker Compose로 실행합니다.
 
 ```text
-H2: jdbc:h2:mem:testdb
-Redis: localhost:6379
+MariaDB: jdbc:mariadb://localhost:3306/event_ticketing
+Redis:   localhost:6379
+```
+
+MariaDB 실행:
+
+```bash
+docker compose -f docker-compose.db.yml up -d
+```
+
+중지(데이터 유지) / 데이터까지 초기화:
+
+```bash
+docker compose -f docker-compose.db.yml down
+docker compose -f docker-compose.db.yml down -v
 ```
 
 주요 설정 파일:
 
 ```text
 src/main/resources/application.yaml
+docker-compose.db.yml
 ```
 
-테스트 프로필도 H2 in-memory DB를 사용하며, 테스트 종료 시 스키마를 정리합니다.
+테스트 프로필은 H2 in-memory DB를 사용하며, 테스트 종료 시 스키마를 정리합니다.
+자동화 테스트는 MariaDB 컨테이너 없이도 실행됩니다.
 
 ## Run Tests
 
