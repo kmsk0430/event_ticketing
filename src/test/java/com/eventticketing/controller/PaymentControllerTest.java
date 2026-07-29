@@ -1,5 +1,6 @@
 package com.eventticketing.controller;
 
+import com.eventticketing.domain.payment.PaymentConfirmOutcome;
 import com.eventticketing.domain.payment.PaymentProvider;
 import com.eventticketing.domain.payment.PaymentService;
 import com.eventticketing.domain.payment.PaymentStatus;
@@ -95,14 +96,17 @@ class PaymentControllerTest {
         MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
         SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
         when(paymentService.confirm(eq(1L), any()))
-                .thenReturn(new PaymentResponse(
-                        10L,
-                        1L,
-                        "order-1",
-                        "payment-key",
-                        10000L,
-                        PaymentStatus.APPROVED,
-                        PaymentProvider.TOSS
+                .thenReturn(new PaymentConfirmOutcome(
+                        new PaymentResponse(
+                                10L,
+                                1L,
+                                "order-1",
+                                "payment-key",
+                                10000L,
+                                PaymentStatus.APPROVED,
+                                PaymentProvider.TOSS
+                        ),
+                        true
                 ));
 
         //when then
@@ -116,6 +120,44 @@ class PaymentControllerTest {
                                 }
                                 """))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paymentId").value(10L))
+                .andExpect(jsonPath("$.data.status").value("APPROVED"));
+
+        verify(paymentService).confirm(eq(1L), any());
+    }
+
+    @DisplayName("예약 확정이 복구 잡으로 넘어가면 결제 승인 API가 202를 반환한다")
+    @Test
+    void confirm_pendingRecovery_returnsAccepted() throws Exception {
+        //given
+        MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
+        SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
+        when(paymentService.confirm(eq(1L), any()))
+                .thenReturn(new PaymentConfirmOutcome(
+                        new PaymentResponse(
+                                10L,
+                                1L,
+                                "order-1",
+                                "payment-key",
+                                10000L,
+                                PaymentStatus.APPROVED,
+                                PaymentProvider.TOSS
+                        ),
+                        false
+                ));
+
+        //when then
+        // 결제는 승인됐지만 예약 확정은 진행 중이다. 본문 형식은 200일 때와 같고 HTTP 상태로만 구분한다.
+        mockMvc.perform(post("/payments/toss/confirm")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "paymentKey": "payment-key",
+                                  "orderId": "order-1",
+                                  "amount": 10000
+                                }
+                                """))
+                .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.data.paymentId").value(10L))
                 .andExpect(jsonPath("$.data.status").value("APPROVED"));
 

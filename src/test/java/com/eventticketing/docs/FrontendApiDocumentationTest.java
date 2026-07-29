@@ -10,6 +10,7 @@ import com.eventticketing.domain.auth.AuthService;
 import com.eventticketing.domain.event.EventService;
 import com.eventticketing.domain.member.MemberService;
 import com.eventticketing.domain.member.MemberStatus;
+import com.eventticketing.domain.payment.PaymentConfirmOutcome;
 import com.eventticketing.domain.payment.PaymentProvider;
 import com.eventticketing.domain.payment.PaymentService;
 import com.eventticketing.domain.payment.PaymentStatus;
@@ -333,7 +334,7 @@ class FrontendApiDocumentationTest {
     void paymentConfirm() throws Exception {
         authenticate();
         when(paymentService.confirm(eq(1L), any(PaymentConfirmRequest.class)))
-                .thenReturn(paymentResponse(PaymentStatus.APPROVED));
+                .thenReturn(new PaymentConfirmOutcome(paymentResponse(PaymentStatus.APPROVED), true));
 
         mockMvc.perform(apiPost("/payments/toss/confirm")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN)

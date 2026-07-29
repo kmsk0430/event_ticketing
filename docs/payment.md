@@ -127,17 +127,32 @@ Toss confirm 요청 중 프로세스가 종료되거나 결과가 불명확하�
 
 ## Fulfillment Failure
 
-Toss 승인은 성공했지만 내부 예약 확정이 실패할 수 있습니다.
+Toss 승인은 성공했지만 내부 예약 확정이 실패할 수 있습니다. 이때 **원인이 일시적인지 영구적인지에 따라
+처리가 갈립니다.** 이미 과금된 결제를 되돌리는 일이므로 되돌릴 필요가 없는 경우까지 취소하지 않습니다.
 
-예시:
+### 일시적 오류 — 자동 복구에 맡깁니다
 
-- DB lock timeout
-- deadlock
-- 예약 상태 변경 실패
-- 좌석 상태 변경 실패
-- Redis 삭제 실패
+`TransientDataAccessException`(DB lock timeout, deadlock 등)은 몇 초 뒤면 해소되는 경우가 많습니다.
+짧은 즉시 재시도(최대 3회, 100ms 간격)가 소진돼도 **보상 취소하지 않고** 결제를 `APPROVED`,
+예약을 `PAYMENT_PENDING`으로 남깁니다.
 
-이 경우 결제만 성공한 상태를 유지하지 않고 즉시 결제 취소를 시도합니다.
+```text
+APPROVED (유지)
+  -> 실패 이력만 기록
+  -> recoverStuckApprovals 가 백오프 재시도 (1~15분)
+  -> 예약 RESERVED + 좌석 RESERVED
+```
+
+`finalizeApprovedPayment`는 예약이 이미 `RESERVED`면 그대로 반환하므로 멱등입니다.
+즉시 경로의 성공 여부가 불확실해도 복구 스케줄러가 다시 돌려 중복 확정이 생기지 않습니다.
+
+재시도 상한(5회)을 넘기면 자동 처리에서 빠지고 `manualReviewRequired`로 사람 개입을 기다립니다.
+자동 환불하지 않습니다.
+
+### 영구 오류 — 즉시 보상 취소합니다
+
+예약 상태 변경 불가처럼 재시도해도 달라지지 않는 비즈니스 오류는 결제만 성공한 상태를 남기지 않고
+즉시 취소합니다.
 
 ```text
 APPROVED
@@ -146,9 +161,24 @@ APPROVED
   -> 결제 CANCELED + 예약 CANCELED + 좌석 AVAILABLE
 ```
 
-예약 확정은 일시적인 DB 오류에 대해 짧게 즉시 재시도합니다. 비즈니스 상태 오류는 재시도하지 않고 실패 처리합니다.
 PG 취소가 성공했지만 로컬 보상 마무리가 실패하면 결제는 `CANCELING`에 남고, 복구 스케줄러가
 `FULFILLMENT_COMPENSATION` 목적에 맞춰 다시 마무리합니다.
+
+이 분기는 즉시 `confirm` 경로와 PG 예외 후 조회 복구 경로(`recoverConfirmingAfterGatewayException`)에
+동일하게 적용됩니다.
+
+### confirm 응답 규약
+
+예약 확정까지 끝났는지에 따라 HTTP 상태가 갈립니다. Payment 상태는 두 경우 모두 `APPROVED`라
+본문만으로는 구분되지 않기 때문입니다.
+
+```text
+200 OK        결제 승인 + 예약 확정까지 완료
+202 ACCEPTED  결제 승인 완료, 예약 확정은 자동 복구 진행 중
+```
+
+응답 본문 형식은 두 경우가 같습니다. 클라이언트는 202를 받으면 `GET /reservations/{reservationId}`를
+폴링해 `RESERVED` 전환을 확인합니다. 202를 실패로 처리하면 안 됩니다.
 
 ## Cancel Failure
 
