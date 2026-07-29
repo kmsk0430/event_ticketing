@@ -200,22 +200,6 @@ CANCEL_FAILED는 PG 취소 호출 자체가 반복 실패한 상태라 자동 �
 - prod profile은 운영 DB + `ddl-auto: validate`
 - Flyway 또는 Liquibase 도입
 
-### 7. 프론트엔드 Toss SDK 연동 예시
-
-상태:
-
-```text
-미구현
-```
-
-구현 후보:
-
-- `/payments/toss/ready` 호출
-- Toss 결제창 열기
-- successUrl에서 `paymentKey`, `orderId`, `amount` 수신
-- `/payments/toss/confirm` 호출
-- 실패/취소 화면 처리
-
 ### 8. 승인된 결제가 hold 만료 재검사로 강제 취소되는 버그 (fix)
 
 상태:
