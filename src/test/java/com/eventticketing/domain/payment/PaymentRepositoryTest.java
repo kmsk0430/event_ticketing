@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -26,6 +27,9 @@ class PaymentRepositoryTest {
 
     @Autowired
     private PaymentRepository paymentRepository;
+
+    @Autowired
+    private TestEntityManager entityManager;
 
     @DisplayName("findRecoverable은 나이 가드·백오프·manualReview 제외·상태 필터를 함께 적용한다")
     @Test
@@ -90,12 +94,29 @@ class PaymentRepositoryTest {
         return Payment.ready(1L, 1L, PREFIX + key, 10000L, PaymentProvider.TOSS);
     }
 
-    // 감사(auditing)가 비활성인 @DataJpaTest에서 updatedAt/복구 제어 필드를 결정적으로 세팅한다.
+    // updatedAt/복구 제어 필드를 결정적으로 세팅한다.
+    //
+    // 감사(auditing)는 @DataJpaTest 슬라이스에 JpaConfig가 올라오지 않아 꺼져 있을 것 같지만,
+    // AuditingEntityListener는 JVM 전역 AspectJ aspect로 주입되기 때문에 같은 JVM에서 앞서
+    // @SpringBootTest 컨텍스트가 한 번이라도 뜨면 이 슬라이스에서도 활성화된다.
+    // 그 경우 @LastModifiedDate가 심어둔 과거 시각을 현재 시각으로 덮어써 조회 조건이 틀어지므로,
+    // 엔티티 리스너를 타지 않는 벌크 update로 updatedAt을 확정한다. (실행 순서와 무관하게 동일한 결과)
     private Long persist(Payment payment, LocalDateTime updatedAt, LocalDateTime nextRecoveryAt, boolean manualReview) {
         ReflectionTestUtils.setField(payment, "manualReviewRequired", manualReview);
         ReflectionTestUtils.setField(payment, "nextRecoveryAt", nextRecoveryAt);
         ReflectionTestUtils.setField(payment, "createdAt", updatedAt);
         ReflectionTestUtils.setField(payment, "updatedAt", updatedAt);
-        return paymentRepository.saveAndFlush(payment).getId();
+
+        Long id = paymentRepository.saveAndFlush(payment).getId();
+
+        entityManager.getEntityManager()
+                .createQuery("update Payment p set p.updatedAt = :updatedAt where p.id = :id")
+                .setParameter("updatedAt", updatedAt)
+                .setParameter("id", id)
+                .executeUpdate();
+        // 벌크 update는 영속성 컨텍스트를 우회하므로, 캐시에 남은 옛 값을 비운다.
+        entityManager.clear();
+
+        return id;
     }
 }
