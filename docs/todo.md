@@ -303,7 +303,8 @@ finalizeApprovedPayment 는 예약이 이미 RESERVED 면 그대로 반환하므
              recoverConfirmingAfterGatewayException 에도 같은 결함이 있어 함께 수정했다
 2단계  완료  confirm 200/202 분리 (PaymentConfirmOutcome, ResponseEntity)
              프론트는 202 수신 시 GET /reservations/{id} 폴링으로 RESERVED 를 확인한다
-3단계  대기  PaymentFailureClassifier 로 즉시/복구 경로의 예외 분류 통일
+3단계  완료  PaymentFailureClassifier 로 즉시/복구 경로의 예외 분류 통일
+             흩어져 있던 catch 절 5곳이 같은 판단을 호출한다
 4단계  대기  승인 건수, 확정 재시도, 복구 성공/실패, 보상 취소 메트릭 (2번 항목과 함께)
 ```
 
