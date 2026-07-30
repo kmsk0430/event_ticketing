@@ -1,6 +1,7 @@
 package com.eventticketing.domain.payment.recovery;
 
 import com.eventticketing.domain.payment.Payment;
+import com.eventticketing.domain.payment.PaymentMetrics;
 import com.eventticketing.domain.payment.PaymentCancellationType;
 import com.eventticketing.domain.payment.PaymentProvider;
 import com.eventticketing.domain.payment.PaymentRepository;
@@ -52,6 +53,9 @@ class PaymentRecoveryServiceTest {
 
     @Mock
     private PaymentFailureRepository paymentFailureRepository;
+
+    @Mock
+    private PaymentMetrics paymentMetrics;
 
     @InjectMocks
     private PaymentRecoveryService paymentRecoveryService;

@@ -51,6 +51,7 @@ public class PaymentService {
     private final PaymentTransactionService paymentTransactionService;
     private final ReservationDisplayResolver reservationDisplayResolver;
     private final ScheduleSeatRepository scheduleSeatRepository;
+    private final PaymentMetrics paymentMetrics;
 
     @Value("${payment.toss.client-key:}")
     private String tossClientKey;
@@ -140,6 +141,7 @@ public class PaymentService {
                         operation.paymentId(), approvedPayment.getReservationId(), exception);
                 paymentTransactionService.recordFailure(
                         operation.paymentId(), PaymentFailureType.FULFILLMENT_FAILED, exception);
+                paymentMetrics.confirmPendingRecovery();
                 return PaymentConfirmOutcome.pendingRecovery(approvedPayment);
             }
 
@@ -149,6 +151,7 @@ public class PaymentService {
             throw exception;
         }
 
+        paymentMetrics.confirmFinalized();
         return PaymentConfirmOutcome.finalized(approvedPayment);
     }
 
@@ -221,6 +224,7 @@ public class PaymentService {
                         || attempt >= RESERVATION_CONFIRM_MAX_ATTEMPTS) {
                     throw exception;
                 }
+                paymentMetrics.finalizeRetried();
                 sleepBeforeRetry(attempt);
                 attempt++;
             }
@@ -269,6 +273,7 @@ public class PaymentService {
                             PaymentFailureType.FULFILLMENT_FAILED,
                             fulfillmentException
                     );
+                    paymentMetrics.confirmPendingRecovery();
                     return PaymentConfirmOutcome.pendingRecovery(approvedPayment);
                 }
 
@@ -285,6 +290,7 @@ public class PaymentService {
                 );
                 throw fulfillmentException;
             }
+            paymentMetrics.confirmFinalized();
             return PaymentConfirmOutcome.finalized(approvedPayment);
         }
 
@@ -331,6 +337,7 @@ public class PaymentService {
             String paymentKey,
             RuntimeException originalException
     ) {
+        paymentMetrics.compensated("confirm");
         paymentTransactionService.markCanceling(paymentId, PaymentCancellationType.FULFILLMENT_COMPENSATION);
         try {
             paymentGateway.cancel(paymentKey, FULFILLMENT_CANCEL_REASON);
