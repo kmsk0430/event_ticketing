@@ -101,9 +101,12 @@ public class PaymentTransactionService {
      * 결제 레코드에 반영한다. 감사 이력(PaymentFailure) 기록은 별도 {@link #recordFailure}가 담당한다.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void scheduleRecoveryBackoff(Long paymentId, int maxAttempts, Duration baseBackoff, Duration maxBackoff) {
+    /**
+     * @return 재시도 상한을 넘겨 자동 복구에서 이탈했으면 true
+     */
+    public boolean scheduleRecoveryBackoff(Long paymentId, int maxAttempts, Duration baseBackoff, Duration maxBackoff) {
         Payment payment = findPaymentForUpdate(paymentId);
-        payment.recordRecoveryFailure(maxAttempts, baseBackoff, maxBackoff, LocalDateTime.now());
+        return payment.recordRecoveryFailure(maxAttempts, baseBackoff, maxBackoff, LocalDateTime.now());
     }
 
     /**

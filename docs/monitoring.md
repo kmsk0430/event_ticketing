@@ -29,6 +29,28 @@ k6 또는 브라우저
 http://localhost:8080/api/actuator/prometheus
 ```
 
+## 결제 지표
+
+PG 승인 이후 결제가 어떻게 마무리됐는지 보는 지표다. 이름과 태그는 `PaymentMetrics`에만 둔다.
+
+| 지표 | 태그 | 의미 |
+|---|---|---|
+| `payment_confirm_total` | `outcome=finalized` | 승인과 예약 확정까지 완료 |
+| | `outcome=pending_recovery` | 승인은 됐지만 확정이 미뤄져 복구로 넘어감 |
+| `payment_finalize_retry_total` | — | 예약 확정 즉시 재시도 횟수 |
+| `payment_compensation_total` | `trigger=confirm` \| `recovery` | 승인된 결제를 되돌린 보상 취소 |
+| `payment_recovery_total` | `status`, `outcome=recovered` \| `failed` | 복구 스케줄러 처리 결과 |
+| `payment_manual_review_total` | `status` | 재시도 상한 초과로 자동 처리에서 이탈 |
+
+보는 법:
+
+- `payment_compensation_total`은 **사용자 돈이 오간 건**이다. 평소 0에 가까워야 하고 늘면 원인을 봐야 한다.
+- `pending_recovery` 비율이 오르면 좌석 경합이나 DB 부하를 의심한다. 확정이 미뤄질 뿐 실패는 아니다.
+- `payment_manual_review_total`은 사람이 봐야 하는 건이므로 알림을 걸 지점이다.
+
+카운터는 기동 시 0으로 미리 등록한다. 한 번도 일어나지 않은 사건이라도 시계열이 있어야
+대시보드가 "데이터 없음"으로 뜨지 않고 `rate()` 기반 알림이 동작한다.
+
 ## Prometheus와 Grafana 실행
 
 Docker Desktop 설치와 실행이 필요하다.

@@ -3,6 +3,7 @@ package com.eventticketing.domain.payment.recovery;
 import com.eventticketing.domain.payment.Payment;
 import com.eventticketing.domain.payment.PaymentCancellationType;
 import com.eventticketing.domain.payment.PaymentFailureClassifier;
+import com.eventticketing.domain.payment.PaymentMetrics;
 import com.eventticketing.domain.payment.PaymentRepository;
 import com.eventticketing.domain.payment.PaymentTransactionService;
 import com.eventticketing.domain.payment.PaymentStatus;
@@ -62,6 +63,7 @@ public class PaymentRecoveryService {
     private final ReservationService reservationService;
     private final PaymentTransactionService paymentTransactionService;
     private final PaymentFailureRepository paymentFailureRepository;
+    private final PaymentMetrics paymentMetrics;
 
     /**
      * PG 승인 결과가 불명확한 채 CONFIRMING에 멈춘 결제를 PG 조회로 복구한다.
@@ -252,6 +254,7 @@ public class PaymentRecoveryService {
     }
 
     private void compensateApprovedPayment(Payment payment, RuntimeException cause) {
+        paymentMetrics.compensated("recovery");
         paymentTransactionService.markFulfillmentFailed(payment.getId());
         paymentTransactionService.recordFailure(payment.getId(), PaymentFailureType.FULFILLMENT_FAILED, cause);
         paymentTransactionService.markCanceling(
@@ -306,17 +309,26 @@ public class PaymentRecoveryService {
 
     // 복구 1회 실패: 재시도 카운트 증가 + 백오프 예약(상한 초과 시 자동 대상 이탈). 감사 이력은 recordFailure가 따로 남긴다.
     private void scheduleBackoff(Payment payment) {
-        paymentTransactionService.scheduleRecoveryBackoff(
+        boolean exitedAutoRecovery = paymentTransactionService.scheduleRecoveryBackoff(
                 payment.getId(),
                 MAX_RECOVERY_ATTEMPTS,
                 RECOVERY_BACKOFF_BASE,
                 RECOVERY_BACKOFF_MAX
         );
+
+        paymentMetrics.recoveryFailed(payment.getStatus());
+        if (exitedAutoRecovery) {
+            // 자동 처리에서 빠졌다. 사람이 봐야 하는 건이므로 알림을 걸 지점이다.
+            log.warn("Payment {} (reservation {}) exited auto recovery after {} attempts.",
+                    payment.getId(), payment.getReservationId(), MAX_RECOVERY_ATTEMPTS);
+            paymentMetrics.exitedAutoRecovery(payment.getStatus());
+        }
     }
 
     // 복구 성공: 재시도 제어 상태 초기화 + 해당 결제 미해결 실패 이력 종결.
     private void markRecovered(Payment payment) {
         paymentTransactionService.registerRecoverySuccess(payment.getId());
+        paymentMetrics.recovered(payment.getStatus());
     }
 
     private void validateRecoveryTargetStatus(PaymentStatus status) {

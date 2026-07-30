@@ -22,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.CannotAcquireLockException;
@@ -70,8 +71,11 @@ class PaymentServiceTest {
 
     private PaymentService paymentService;
 
+    private SimpleMeterRegistry meterRegistry;
+
     @BeforeEach
     void setUp() {
+        meterRegistry = new SimpleMeterRegistry();
         paymentService = new PaymentService(
                 paymentRepository,
                 reservationRepository,
@@ -79,7 +83,8 @@ class PaymentServiceTest {
                 paymentGateway,
                 paymentTransactionService,
                 reservationDisplayResolver,
-                scheduleSeatRepository
+                scheduleSeatRepository,
+                new PaymentMetrics(meterRegistry)
         );
         ReflectionTestUtils.setField(paymentService, "tossClientKey", "test_ck_sample");
         ReflectionTestUtils.setField(paymentService, "tossSuccessUrl", "http://localhost/success");
@@ -159,6 +164,7 @@ class PaymentServiceTest {
 
         //then
         assertThat(outcome.reservationFinalized()).isTrue();
+        assertThat(meterRegistry.counter("payment.confirm", "outcome", "finalized").count()).isEqualTo(1);
         PaymentResponse response = outcome.payment();
         assertThat(response.status()).isEqualTo(PaymentStatus.APPROVED);
         assertThat(response.paymentKey()).isEqualTo("payment-key");
@@ -249,6 +255,7 @@ class PaymentServiceTest {
         verify(paymentTransactionService).markFulfillmentFailed(10L);
         verify(paymentTransactionService).recordFailure(10L, PaymentFailureType.FULFILLMENT_FAILED, reservationException);
         verify(paymentTransactionService).markCanceling(10L, PaymentCancellationType.FULFILLMENT_COMPENSATION);
+        assertThat(meterRegistry.counter("payment.compensation", "trigger", "confirm").count()).isEqualTo(1);
         verify(paymentGateway).cancel("payment-key", "Reservation confirmation failed.");
         verify(reservationService).finalizeFulfillmentCompensation(10L);
     }
@@ -277,6 +284,9 @@ class PaymentServiceTest {
         // 결제는 승인됐지만 예약 확정은 아직이다. 컨트롤러가 이 값으로 200/202를 가른다.
         assertThat(outcome.reservationFinalized()).isFalse();
         assertThat(outcome.payment().status()).isEqualTo(PaymentStatus.APPROVED);
+        assertThat(meterRegistry.counter("payment.confirm", "outcome", "pending_recovery").count()).isEqualTo(1);
+        // 즉시 재시도 한도(3회)에서 마지막 시도 뒤에는 재시도하지 않으므로 2회 계측된다.
+        assertThat(meterRegistry.counter("payment.finalize.retry").count()).isEqualTo(2);
         // 즉시 재시도 한도만큼 시도한 뒤 복구 잡에 넘긴다.
         verify(reservationService, times(3)).finalizeApprovedPayment(10L);
         verify(paymentTransactionService).recordFailure(10L, PaymentFailureType.FULFILLMENT_FAILED, transientException);

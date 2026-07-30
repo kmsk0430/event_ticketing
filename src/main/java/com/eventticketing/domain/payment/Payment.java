@@ -201,13 +201,18 @@ public class Payment extends BaseEntity {
      * {@code nextRecoveryAt}을 세팅하며, 한도에 도달하면 자동 복구 대상에서 이탈시킨다
      * (CANCELING은 CANCEL_FAILED로, 그 외는 사람 개입 대기로).
      */
-    public void recordRecoveryFailure(int maxAttempts, Duration baseBackoff, Duration maxBackoff, LocalDateTime now) {
+    /**
+     * @return 재시도 상한을 넘겨 자동 복구에서 이탈했으면 true. 사람 개입이 필요한 시점이므로
+     *         호출자가 지표·알림에 쓴다.
+     */
+    public boolean recordRecoveryFailure(int maxAttempts, Duration baseBackoff, Duration maxBackoff, LocalDateTime now) {
         this.recoveryRetryCount++;
         if (this.recoveryRetryCount >= maxAttempts) {
             exitAutoRecovery();
-            return;
+            return true;
         }
         this.nextRecoveryAt = now.plus(backoffDuration(this.recoveryRetryCount, baseBackoff, maxBackoff));
+        return false;
     }
 
     public void resetRecovery() {

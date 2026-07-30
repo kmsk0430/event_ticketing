@@ -119,7 +119,9 @@ CANCEL_FAILED는 PG 취소 호출 자체가 반복 실패한 상태라 자동 �
 
 구현 필요:
 
-- 반복 실패 알림 (메트릭/Slack 등 관측 인프라)
+- 반복 실패 알림 규칙 정의 (Prometheus alert 또는 Slack 연동)
+  - 지표는 준비됐다. `payment_manual_review_total`(자동 처리 이탈)과
+    `payment_compensation_total`(승인된 결제 되돌림)이 알림을 걸 지점이다.
 - `manualReviewRequired` 장기 체류 대상 전용 조회/알림
 
 ### 3. 관리자/사용자 권한 분리
@@ -305,7 +307,8 @@ finalizeApprovedPayment 는 예약이 이미 RESERVED 면 그대로 반환하므
              프론트는 202 수신 시 GET /reservations/{id} 폴링으로 RESERVED 를 확인한다
 3단계  완료  PaymentFailureClassifier 로 즉시/복구 경로의 예외 분류 통일
              흩어져 있던 catch 절 5곳이 같은 판단을 호출한다
-4단계  대기  승인 건수, 확정 재시도, 복구 성공/실패, 보상 취소 메트릭 (2번 항목과 함께)
+4단계  완료  승인 건수, 확정 재시도, 복구 성공/실패, 보상 취소 메트릭 (2번 항목과 함께)
+             PaymentMetrics 에 이름을 모으고 기동 시 0으로 미리 등록한다
 ```
 
 테스트로 확인할 것:
