@@ -1,6 +1,7 @@
 package com.eventticketing.global.config.security.jwt;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -81,9 +82,20 @@ public class JwtTokenProvider {
         return REFRESH_TOKEN_TYPE.equals(parseClaims(token).get(TOKEN_TYPE_CLAIM, String.class));
     }
 
+    /**
+     * 토큰이 우리가 서명한 유효한 JWT인지 확인한다.
+     *
+     * <p>만료·서명 불일치·형식 오류는 모두 "유효하지 않음"이므로 예외를 흘려보내지 않고 false로 답한다.
+     * 예외가 그대로 올라가면 호출자가 인증 실패를 서버 오류로 처리하게 된다.
+     * (`/auth/reissue`가 만료된 refresh token에 500을 반환하던 원인)
+     */
     public boolean validateToken(String token) {
-        parseClaims(token);
-        return true;
+        try {
+            parseClaims(token);
+            return true;
+        } catch (JwtException | IllegalArgumentException exception) {
+            return false;
+        }
     }
 
     private String createToken(Long memberId, String loginId, String tokenType, Instant issuedAt, Instant expiresAt) {

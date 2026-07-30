@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestCookieException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -51,6 +52,18 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(HttpStatus.UNAUTHORIZED)
                 .body(ApiResponse.of(HttpStatus.UNAUTHORIZED, "Invalid access token."));
+    }
+
+    /**
+     * refresh token 쿠키가 없는 요청이다. 아직 로그인한 적 없는 브라우저가 토큰 재발급을 시도하면
+     * 정상적으로 발생하므로, 서버 오류(500)가 아니라 인증 실패(401)로 다룬다.
+     * 토큰이 있지만 유효하지 않은 경우({@link AuthException})와 같은 상태 코드·메시지를 쓴다.
+     */
+    @ExceptionHandler(MissingRequestCookieException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMissingRequestCookieException(MissingRequestCookieException exception) {
+        return ResponseEntity
+                .status(HttpStatus.UNAUTHORIZED)
+                .body(ApiResponse.of(HttpStatus.UNAUTHORIZED, "Invalid refresh token."));
     }
 
     @ExceptionHandler(Exception.class)

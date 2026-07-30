@@ -124,6 +124,9 @@ operation::auth-login[snippets='curl-request,http-request,http-response']
 
 브라우저가 `refreshToken` 쿠키를 전송해야 하므로 프런트 요청에서 credentials를 포함해야 한다.
 
+쿠키가 없거나, 만료·위조된 토큰이면 모두 `401`과 `Invalid refresh token.`으로 응답한다.
+아직 로그인한 적 없는 브라우저가 부팅 시 재발급을 시도하는 것도 정상 상황이므로 서버 오류가 아니다.
+
 operation::auth-reissue[snippets='curl-request,http-request,http-response']
 
 === 로그아웃
