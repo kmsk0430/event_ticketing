@@ -126,6 +126,28 @@ class AuthServiceTest {
         );
     }
 
+    @DisplayName("형식이 깨진 리프레시 토큰이면 인증 실패로 처리한다")
+    @Test
+    void reissue_malformedRefreshToken_fail() {
+        // JWT 파싱 예외가 그대로 올라가면 인증 실패가 서버 오류(500)로 처리된다.
+        //when & then
+        assertThatThrownBy(() -> authService.reissue(new TokenReissueRequest("not-a-jwt")))
+                .isInstanceOf(AuthException.class)
+                .hasMessage("Invalid refresh token.");
+    }
+
+    @DisplayName("액세스 토큰으로는 재발급할 수 없다")
+    @Test
+    void reissue_accessTokenAsRefreshToken_fail() {
+        //given
+        JwtToken issued = jwtTokenProvider.createToken(1L, "test1");
+
+        //when & then
+        assertThatThrownBy(() -> authService.reissue(new TokenReissueRequest(issued.accessToken())))
+                .isInstanceOf(AuthException.class)
+                .hasMessage("Invalid refresh token.");
+    }
+
     @DisplayName("저장된 리프레시 토큰과 다르면 토큰 재발급에 실패한다")
     @Test
     void reissue_mismatchedRefreshToken_fail() {

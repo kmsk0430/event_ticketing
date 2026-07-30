@@ -133,6 +133,20 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.message").value("Invalid refresh token."));
     }
 
+    @DisplayName("리프레시 토큰 쿠키가 없으면 401로 응답한다")
+    @Test
+    void reissue_missingRefreshTokenCookie_unauthorized() throws Exception {
+        // 아직 로그인한 적 없는 브라우저가 부팅 시 재발급을 시도하는 정상 상황이다.
+        // 서버 오류(500)로 다루면 안 된다.
+        //when & then
+        mockMvc.perform(post("/auth/reissue"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("401"))
+                .andExpect(jsonPath("$.message").value("Invalid refresh token."));
+
+        verify(authService, never()).reissue(any(TokenReissueRequest.class));
+    }
+
     @DisplayName("로그아웃에 성공한다")
     @Test
     void logout_success() throws Exception {
