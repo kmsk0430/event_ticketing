@@ -164,8 +164,13 @@ APPROVED
 PG 취소가 성공했지만 로컬 보상 마무리가 실패하면 결제는 `CANCELING`에 남고, 복구 스케줄러가
 `FULFILLMENT_COMPENSATION` 목적에 맞춰 다시 마무리합니다.
 
-이 분기는 즉시 `confirm` 경로와 PG 예외 후 조회 복구 경로(`recoverConfirmingAfterGatewayException`)에
-동일하게 적용됩니다.
+이 분기는 즉시 `confirm` 경로와 PG 예외 후 조회 복구 경로(`recoverConfirmingAfterGatewayException`),
+그리고 복구 스케줄러(`recoverStuckApprovals`)에 동일하게 적용됩니다.
+
+판단 기준은 `PaymentFailureClassifier` 한 곳에만 둡니다. 예전에는 각 경로가 따로 `catch` 절을 갖고
+있었고, 그 탓에 같은 예외를 즉시 경로는 보상 취소로, 복구 경로는 재시도로 처리했습니다. 이미
+승인(과금)된 결제를 되돌리는 판단이라 경로별로 어긋나면 사용자 돈이 걸립니다. 분류를 넓히거나
+바꿀 때도 이 클래스만 고치면 모든 경로에 함께 반영됩니다.
 
 ### confirm 응답 규약
 

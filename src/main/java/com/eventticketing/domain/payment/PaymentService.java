@@ -21,7 +21,6 @@ import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.TransientDataAccessException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -130,18 +129,20 @@ public class PaymentService {
 
         try {
             finalizeApprovedPaymentWithRetry(operation.paymentId());
-        } catch (TransientDataAccessException exception) {
-            // 락 경합 같은 일시적 DB 오류다. 짧은 즉시 재시도(약 300ms)가 소진됐다고 해서 이미 승인된
-            // 결제를 취소하면, 몇 초만 기다리면 확정됐을 건을 강제 환불하게 된다. 결제는 APPROVED,
-            // 예약은 PAYMENT_PENDING 으로 남겨 recoverStuckApprovals 가 백오프 재시도로 이어받는다.
-            // finalizeApprovedPayment 는 예약이 이미 RESERVED 면 그대로 반환하므로 재시도해도 안전하다.
-            log.warn("Transient failure while finalizing approved payment {} (reservation {}). "
-                            + "Left as APPROVED for recovery.",
-                    operation.paymentId(), approvedPayment.getReservationId(), exception);
-            paymentTransactionService.recordFailure(
-                    operation.paymentId(), PaymentFailureType.FULFILLMENT_FAILED, exception);
-            return PaymentConfirmOutcome.pendingRecovery(approvedPayment);
         } catch (RuntimeException exception) {
+            if (PaymentFailureClassifier.isTransient(exception)) {
+                // 짧은 즉시 재시도(약 300ms)가 소진됐다고 해서 이미 승인된 결제를 취소하면, 몇 초만
+                // 기다리면 확정됐을 건을 강제 환불하게 된다. 결제는 APPROVED, 예약은 PAYMENT_PENDING
+                // 으로 남겨 recoverStuckApprovals 가 백오프 재시도로 이어받는다.
+                // finalizeApprovedPayment 는 예약이 이미 RESERVED 면 그대로 반환하므로 재시도해도 안전하다.
+                log.warn("Transient failure while finalizing approved payment {} (reservation {}). "
+                                + "Left as APPROVED for recovery.",
+                        operation.paymentId(), approvedPayment.getReservationId(), exception);
+                paymentTransactionService.recordFailure(
+                        operation.paymentId(), PaymentFailureType.FULFILLMENT_FAILED, exception);
+                return PaymentConfirmOutcome.pendingRecovery(approvedPayment);
+            }
+
             paymentTransactionService.markFulfillmentFailed(operation.paymentId());
             paymentTransactionService.recordFailure(operation.paymentId(), PaymentFailureType.FULFILLMENT_FAILED, exception);
             cancelAfterFulfillmentFailed(operation.paymentId(), result.paymentKey(), exception);
@@ -209,14 +210,15 @@ public class PaymentService {
         return retryOnTransient(() -> reservationService.finalizeFulfillmentCompensation(paymentId));
     }
 
-    // 일시적 DB 오류(락 타임아웃/데드락 등)에 한해 짧게 재시도한다. 비즈니스 상태 오류는 재시도하지 않는다.
+    // 일시적 실패에 한해 짧게 재시도한다. 비즈니스 상태 오류는 재시도하지 않는다.
     private Payment retryOnTransient(Supplier<Payment> action) {
         int attempt = 1;
         while (true) {
             try {
                 return action.get();
-            } catch (TransientDataAccessException exception) {
-                if (attempt >= RESERVATION_CONFIRM_MAX_ATTEMPTS) {
+            } catch (RuntimeException exception) {
+                if (!PaymentFailureClassifier.isTransient(exception)
+                        || attempt >= RESERVATION_CONFIRM_MAX_ATTEMPTS) {
                     throw exception;
                 }
                 sleepBeforeRetry(attempt);
@@ -255,19 +257,21 @@ public class PaymentService {
             );
             try {
                 finalizeApprovedPaymentWithRetry(operation.paymentId());
-            } catch (TransientDataAccessException fulfillmentException) {
-                // 즉시 confirm 경로와 같은 정책이다. 일시적 DB 오류로는 승인된 결제를 취소하지 않고
-                // APPROVED 로 남겨 recoverStuckApprovals 에 넘긴다.
-                log.warn("Transient failure while finalizing approved payment {} (reservation {}) "
-                                + "after gateway exception. Left as APPROVED for recovery.",
-                        operation.paymentId(), approvedPayment.getReservationId(), fulfillmentException);
-                paymentTransactionService.recordFailure(
-                        operation.paymentId(),
-                        PaymentFailureType.FULFILLMENT_FAILED,
-                        fulfillmentException
-                );
-                return PaymentConfirmOutcome.pendingRecovery(approvedPayment);
             } catch (RuntimeException fulfillmentException) {
+                if (PaymentFailureClassifier.isTransient(fulfillmentException)) {
+                    // 즉시 confirm 경로와 같은 분류기를 쓴다. 일시적 실패로는 승인된 결제를 취소하지 않고
+                    // APPROVED 로 남겨 recoverStuckApprovals 에 넘긴다.
+                    log.warn("Transient failure while finalizing approved payment {} (reservation {}) "
+                                    + "after gateway exception. Left as APPROVED for recovery.",
+                            operation.paymentId(), approvedPayment.getReservationId(), fulfillmentException);
+                    paymentTransactionService.recordFailure(
+                            operation.paymentId(),
+                            PaymentFailureType.FULFILLMENT_FAILED,
+                            fulfillmentException
+                    );
+                    return PaymentConfirmOutcome.pendingRecovery(approvedPayment);
+                }
+
                 paymentTransactionService.markFulfillmentFailed(operation.paymentId());
                 paymentTransactionService.recordFailure(
                         operation.paymentId(),

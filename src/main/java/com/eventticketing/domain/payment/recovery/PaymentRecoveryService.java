@@ -2,6 +2,7 @@ package com.eventticketing.domain.payment.recovery;
 
 import com.eventticketing.domain.payment.Payment;
 import com.eventticketing.domain.payment.PaymentCancellationType;
+import com.eventticketing.domain.payment.PaymentFailureClassifier;
 import com.eventticketing.domain.payment.PaymentRepository;
 import com.eventticketing.domain.payment.PaymentTransactionService;
 import com.eventticketing.domain.payment.PaymentStatus;
@@ -16,7 +17,6 @@ import com.eventticketing.global.response.PageResponse;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.TransientDataAccessException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.PageRequest;
@@ -146,13 +146,18 @@ public class PaymentRecoveryService {
                 reservationService.finalizeApprovedPayment(payment.getId());
                 markRecovered(payment);
                 recovered++;
-            } catch (TransientDataAccessException exception) {
-                log.warn("Transient failure while recovering approved payment {} (reservation {}).",
-                        payment.getId(), payment.getReservationId(), exception);
-                recordRecoveryFailure(payment, exception);
-                scheduleBackoff(payment);
-                failed++;
             } catch (RuntimeException exception) {
+                // 즉시 confirm 경로와 같은 분류기를 쓴다. 두 경로가 어긋나면 같은 예외를 한쪽은
+                // 보상 취소로, 다른 쪽은 재시도로 처리하게 된다.
+                if (PaymentFailureClassifier.isTransient(exception)) {
+                    log.warn("Transient failure while recovering approved payment {} (reservation {}).",
+                            payment.getId(), payment.getReservationId(), exception);
+                    recordRecoveryFailure(payment, exception);
+                    scheduleBackoff(payment);
+                    failed++;
+                    continue;
+                }
+
                 try {
                     compensateApprovedPayment(payment, exception);
                     markRecovered(payment);
@@ -229,9 +234,11 @@ public class PaymentRecoveryService {
         paymentTransactionService.markApproved(payment.getId(), lookupResult.paymentKey(), lookupResult.methodDetails());
         try {
             reservationService.finalizeApprovedPayment(payment.getId());
-        } catch (TransientDataAccessException exception) {
-            throw exception;
         } catch (RuntimeException exception) {
+            // 일시적 실패는 그대로 올려 호출자가 백오프 재시도로 처리하게 한다.
+            if (PaymentFailureClassifier.isTransient(exception)) {
+                throw exception;
+            }
             compensateApprovedPayment(payment, exception);
         }
     }
