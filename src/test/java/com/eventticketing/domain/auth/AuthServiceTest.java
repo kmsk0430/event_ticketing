@@ -2,6 +2,7 @@ package com.eventticketing.domain.auth;
 
 import com.eventticketing.domain.member.Member;
 import com.eventticketing.domain.member.MemberRepository;
+import com.eventticketing.domain.member.MemberRole;
 import com.eventticketing.domain.member.MemberStatus;
 import com.eventticketing.dto.auth.AuthToken;
 import com.eventticketing.dto.auth.LoginRequest;
@@ -25,6 +26,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -81,6 +83,9 @@ class AuthServiceTest {
         assertThat(token.accessToken()).isNotBlank();
         assertThat(token.refreshToken()).isNotBlank();
         assertThat(jwtTokenProvider.getMemberId(token.accessToken())).isEqualTo(1L);
+        assertThat(jwtTokenProvider.getAuthentication(token.accessToken()).getAuthorities())
+                .extracting("authority")
+                .containsExactly("ROLE_USER");
         assertThat(jwtTokenProvider.isAccessToken(token.accessToken())).isTrue();
         assertThat(jwtTokenProvider.isRefreshToken(token.refreshToken())).isTrue();
         verify(tokenRedisRepository).saveRefreshToken(
@@ -88,6 +93,23 @@ class AuthServiceTest {
                 eq(token.refreshToken()),
                 eq(JWT_PROPERTIES.refreshTokenExpiration().toMillis())
         );
+    }
+
+    @DisplayName("역할 컬럼 추가 전에 생성된 회원은 사용자 역할로 토큰을 발급한다")
+    @Test
+    void login_legacyMemberWithoutRole_issuesUserToken() {
+        //given
+        Member member = activeMember(1L, "test1", "1111");
+        ReflectionTestUtils.setField(member, "role", null);
+        when(memberRepository.findByLoginId("test1")).thenReturn(Optional.of(member));
+
+        //when
+        AuthToken token = authService.login(new LoginRequest("test1", "1111"));
+
+        //then
+        assertThat(jwtTokenProvider.getAuthentication(token.accessToken()).getAuthorities())
+                .extracting("authority")
+                .containsExactly("ROLE_USER");
     }
 
     @DisplayName("비밀번호가 일치하지 않으면 로그인에 실패한다")
@@ -108,7 +130,8 @@ class AuthServiceTest {
     void reissue_success() {
         //given
         Member member = activeMember(1L, "test1", "1111");
-        JwtToken issued = jwtTokenProvider.createToken(member.getId(), member.getLoginId());
+        JwtToken issued = jwtTokenProvider.createToken(
+                member.getId(), member.getLoginId(), member.getRole(), member.getPermissions(), member.getTokenVersion());
         when(tokenRedisRepository.matchesRefreshToken(1L, issued.refreshToken())).thenReturn(true);
         when(memberRepository.findById(1L)).thenReturn(Optional.of(member));
 
@@ -140,7 +163,7 @@ class AuthServiceTest {
     @Test
     void reissue_accessTokenAsRefreshToken_fail() {
         //given
-        JwtToken issued = jwtTokenProvider.createToken(1L, "test1");
+        JwtToken issued = jwtTokenProvider.createToken(1L, "test1", MemberRole.USER, Set.of(), 0);
 
         //when & then
         assertThatThrownBy(() -> authService.reissue(new TokenReissueRequest(issued.accessToken())))
@@ -152,7 +175,7 @@ class AuthServiceTest {
     @Test
     void reissue_mismatchedRefreshToken_fail() {
         //given
-        JwtToken issued = jwtTokenProvider.createToken(1L, "test1");
+        JwtToken issued = jwtTokenProvider.createToken(1L, "test1", MemberRole.USER, Set.of(), 0);
         when(tokenRedisRepository.matchesRefreshToken(1L, issued.refreshToken())).thenReturn(false);
 
         //when & then
@@ -165,7 +188,7 @@ class AuthServiceTest {
     @Test
     void logout_success() {
         //given
-        String accessToken = jwtTokenProvider.createToken(1L, "test1").accessToken();
+        String accessToken = jwtTokenProvider.createToken(1L, "test1", MemberRole.USER, Set.of(), 0).accessToken();
         MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
 
         //when
@@ -183,6 +206,7 @@ class AuthServiceTest {
                 .name("tester")
                 .phoneNumber("01011111111")
                 .status(MemberStatus.ACTIVE)
+                .role(MemberRole.USER)
                 .build();
         ReflectionTestUtils.setField(member, "id", id);
         return member;

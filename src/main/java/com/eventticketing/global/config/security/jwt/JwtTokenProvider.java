@@ -1,5 +1,7 @@
 package com.eventticketing.global.config.security.jwt;
 
+import com.eventticketing.domain.member.AdminPermission;
+import com.eventticketing.domain.member.MemberRole;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
@@ -13,12 +15,17 @@ import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 @Component
 public class JwtTokenProvider {
 
     private static final String MEMBER_ID_CLAIM = "memberId";
+    private static final String ROLE_CLAIM = "role";
+    private static final String PERMISSIONS_CLAIM = "permissions";
+    private static final String TOKEN_VERSION_CLAIM = "tokenVersion";
     private static final String TOKEN_TYPE_CLAIM = "tokenType";
     private static final String ACCESS_TOKEN_TYPE = "access";
     private static final String REFRESH_TOKEN_TYPE = "refresh";
@@ -31,14 +38,24 @@ public class JwtTokenProvider {
         this.secretKey = Keys.hmacShaKeyFor(jwtProperties.secret().getBytes(StandardCharsets.UTF_8));
     }
 
-    public JwtToken createToken(Long memberId, String loginId) {
+    public JwtToken createToken(
+            Long memberId,
+            String loginId,
+            MemberRole role,
+            Set<AdminPermission> permissions,
+            long tokenVersion
+    ) {
         Instant now = Instant.now();
         Instant accessTokenExpiresAt = now.plus(jwtProperties.accessTokenExpiration());
 
-        String accessToken = createToken(memberId, loginId, ACCESS_TOKEN_TYPE, now, accessTokenExpiresAt);
+        String accessToken = createToken(
+                memberId, loginId, role, permissions, tokenVersion, ACCESS_TOKEN_TYPE, now, accessTokenExpiresAt);
         String refreshToken = createToken(
                 memberId,
                 loginId,
+                role,
+                permissions,
+                tokenVersion,
                 REFRESH_TOKEN_TYPE,
                 now,
                 now.plus(jwtProperties.refreshTokenExpiration())
@@ -50,12 +67,18 @@ public class JwtTokenProvider {
     public Authentication getAuthentication(String token) {
         Claims claims = parseClaims(token);
         validateTokenType(claims, ACCESS_TOKEN_TYPE);
+        MemberRole role = MemberRole.valueOf(claims.get(ROLE_CLAIM, String.class));
+        List<SimpleGrantedAuthority> authorities = new ArrayList<>();
+        authorities.add(new SimpleGrantedAuthority("ROLE_" + role.name()));
+        getPermissions(claims).stream()
+                .map(permission -> new SimpleGrantedAuthority(permission.name()))
+                .forEach(authorities::add);
 
         MemberPrincipal principal = new MemberPrincipal(
                 claims.get(MEMBER_ID_CLAIM, Long.class),
                 claims.getSubject(),
                 "",
-                List.of(new SimpleGrantedAuthority("ROLE_USER"))
+                authorities
         );
 
         return new UsernamePasswordAuthenticationToken(principal, token, principal.getAuthorities());
@@ -67,6 +90,10 @@ public class JwtTokenProvider {
 
     public Long getMemberId(String token) {
         return parseClaims(token).get(MEMBER_ID_CLAIM, Long.class);
+    }
+
+    public long getTokenVersion(String token) {
+        return parseClaims(token).get(TOKEN_VERSION_CLAIM, Long.class);
     }
 
     public long getRemainingMilliseconds(String token) {
@@ -98,15 +125,38 @@ public class JwtTokenProvider {
         }
     }
 
-    private String createToken(Long memberId, String loginId, String tokenType, Instant issuedAt, Instant expiresAt) {
+    private String createToken(
+            Long memberId,
+            String loginId,
+            MemberRole role,
+            Set<AdminPermission> permissions,
+            long tokenVersion,
+            String tokenType,
+            Instant issuedAt,
+            Instant expiresAt
+    ) {
         return Jwts.builder()
                 .subject(loginId)
                 .claim(MEMBER_ID_CLAIM, memberId)
+                .claim(ROLE_CLAIM, role.name())
+                .claim(PERMISSIONS_CLAIM, permissions.stream().map(Enum::name).sorted().toList())
+                .claim(TOKEN_VERSION_CLAIM, tokenVersion)
                 .claim(TOKEN_TYPE_CLAIM, tokenType)
                 .issuedAt(Date.from(issuedAt))
                 .expiration(Date.from(expiresAt))
                 .signWith(secretKey)
                 .compact();
+    }
+
+    private Set<AdminPermission> getPermissions(Claims claims) {
+        List<?> values = claims.get(PERMISSIONS_CLAIM, List.class);
+        if (values == null) {
+            throw new IllegalArgumentException("Permissions claim is required.");
+        }
+        return values.stream()
+                .map(String::valueOf)
+                .map(AdminPermission::valueOf)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
     }
 
     private Claims parseClaims(String token) {

@@ -2,6 +2,7 @@ package com.eventticketing.global.config.security;
 
 import com.eventticketing.global.config.security.jwt.JwtAuthenticationFilter;
 import com.eventticketing.global.config.security.jwt.JwtProperties;
+import com.eventticketing.domain.member.AdminPermission;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -32,7 +33,8 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             JwtAuthenticationFilter jwtAuthenticationFilter,
-            AuthenticationEntryPoint authenticationEntryPoint
+            AuthenticationEntryPoint authenticationEntryPoint,
+            RestAccessDeniedHandler accessDeniedHandler
     ) throws Exception {
         http
                 .cors(Customizer.withDefaults())
@@ -41,6 +43,7 @@ public class SecurityConfig {
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .exceptionHandling(exception -> exception
                         .authenticationEntryPoint(authenticationEntryPoint)
+                        .accessDeniedHandler(accessDeniedHandler)
                 )
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
@@ -53,6 +56,21 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/events/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/event-schedules/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/info", "/actuator/prometheus").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/admin/members").hasAuthority(AdminPermission.ADMIN_ACCOUNT_CREATE.name())
+                        .requestMatchers(HttpMethod.PATCH, "/admin/members/*/permissions").hasAuthority(AdminPermission.ADMIN_ACCOUNT_UPDATE.name())
+                        .requestMatchers(HttpMethod.GET, "/admin/members", "/admin/members/**")
+                        .hasAuthority(AdminPermission.ADMIN_ACCOUNT_VIEW.name())
+                        .requestMatchers(HttpMethod.POST, "/admin/payments/recovery/cancelations")
+                        .hasAuthority(AdminPermission.PAYMENT_RECOVERY_EXECUTE.name())
+                        .requestMatchers(HttpMethod.GET, "/admin/payments/recovery/**")
+                        .hasAuthority(AdminPermission.PAYMENT_RECOVERY_VIEW.name())
+                        .requestMatchers(HttpMethod.POST, "/venues").hasAuthority(AdminPermission.VENUE_MANAGE.name())
+                        .requestMatchers(HttpMethod.POST, "/venues/*/seats", "/venues/*/seats/bulk")
+                        .hasAuthority(AdminPermission.SEAT_MANAGE.name())
+                        .requestMatchers(HttpMethod.POST, "/schedule-seats").hasAuthority(AdminPermission.SEAT_MANAGE.name())
+                        .requestMatchers(HttpMethod.POST, "/events").hasAuthority(AdminPermission.EVENT_MANAGE.name())
+                        .requestMatchers(HttpMethod.POST, "/event-schedules").hasAuthority(AdminPermission.SCHEDULE_MANAGE.name())
+                        .requestMatchers("/admin/**").hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);

@@ -1,5 +1,6 @@
 package com.eventticketing.controller;
 
+import com.eventticketing.domain.admin.AdminAuditService;
 import com.eventticketing.domain.payment.PaymentCancellationType;
 import com.eventticketing.domain.payment.PaymentProvider;
 import com.eventticketing.domain.payment.PaymentStatus;
@@ -9,14 +10,18 @@ import com.eventticketing.domain.payment.recovery.PaymentRecoveryService;
 import com.eventticketing.dto.payment.PaymentFailureResponse;
 import com.eventticketing.dto.payment.PaymentRecoveryTargetResponse;
 import com.eventticketing.global.config.security.jwt.JwtAuthenticationFilter;
+import com.eventticketing.global.config.security.jwt.MemberPrincipal;
 import com.eventticketing.global.response.PageResponse;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -25,6 +30,7 @@ import java.util.List;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -39,10 +45,21 @@ class PaymentRecoveryControllerTest {
     private PaymentRecoveryService paymentRecoveryService;
 
     @MockitoBean
+    private AdminAuditService adminAuditService;
+
+    @MockitoBean
     private JwtAuthenticationFilter jwtAuthenticationFilter;
 
     @Autowired
     private MockMvc mockMvc;
+
+    @BeforeEach
+    void setUpAuthentication() {
+        MemberPrincipal principal = new MemberPrincipal(1L, "admin", "", List.of());
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, "access-token", principal.getAuthorities())
+        );
+    }
 
     @DisplayName("CANCELING 수동 복구 API 호출에 성공한다")
     @Test
@@ -52,13 +69,28 @@ class PaymentRecoveryControllerTest {
                 .thenReturn(new PaymentRecoveryResult(2, 1, 1));
 
         //when then
-        mockMvc.perform(post("/payments/recovery/cancelations"))
+        mockMvc.perform(post("/admin/payments/recovery/cancelations"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.scanned").value(2))
                 .andExpect(jsonPath("$.data.recovered").value(1))
                 .andExpect(jsonPath("$.data.failed").value(1));
 
         verify(paymentRecoveryService).recoverStuckCancelations(Duration.ofSeconds(30));
+        verify(adminAuditService).recordPaymentRecovery(
+                1L,
+                "minAgeSeconds=30,scanned=2,recovered=1,failed=1"
+        );
+    }
+
+    @DisplayName("음수 기준 시간으로 수동 복구를 실행할 수 없다")
+    @Test
+    void recoverCancelations_negativeMinAge_fail() throws Exception {
+        mockMvc.perform(post("/admin/payments/recovery/cancelations")
+                        .param("minAgeSeconds", "-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("minAgeSeconds must be zero or positive"));
+
+        verifyNoInteractions(paymentRecoveryService);
     }
 
     @DisplayName("장기 체류 복구 대상 결제 목록을 조회한다")
@@ -84,7 +116,7 @@ class PaymentRecoveryControllerTest {
                 .thenReturn(new PageResponse<>(List.of(target), 0, 20, 1, 1, false));
 
         //when then
-        mockMvc.perform(get("/payments/recovery/targets")
+        mockMvc.perform(get("/admin/payments/recovery/targets")
                         .param("status", "CANCELING"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content[0].paymentId").value(10L))
@@ -93,6 +125,18 @@ class PaymentRecoveryControllerTest {
                 .andExpect(jsonPath("$.data.totalElements").value(1));
 
         verify(paymentRecoveryService).getStuckPayments(eq(PaymentStatus.CANCELING), eq(Duration.ofSeconds(60)), any());
+    }
+
+    @DisplayName("음수 기준 시간으로 복구 대상을 조회할 수 없다")
+    @Test
+    void getRecoveryTargets_negativeMinAge_fail() throws Exception {
+        mockMvc.perform(get("/admin/payments/recovery/targets")
+                        .param("status", "CANCELING")
+                        .param("minAgeSeconds", "-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("minAgeSeconds must be zero or positive"));
+
+        verifyNoInteractions(paymentRecoveryService);
     }
 
     @DisplayName("결제 실패 이력 목록을 조회한다")
@@ -112,7 +156,7 @@ class PaymentRecoveryControllerTest {
                 .thenReturn(new PageResponse<>(List.of(failure), 0, 20, 1, 1, false));
 
         //when then
-        mockMvc.perform(get("/payments/recovery/failures")
+        mockMvc.perform(get("/admin/payments/recovery/failures")
                         .param("resolved", "false"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content[0].failureId").value(100L))
@@ -121,5 +165,14 @@ class PaymentRecoveryControllerTest {
                 .andExpect(jsonPath("$.data.totalElements").value(1));
 
         verify(paymentRecoveryService).getFailures(eq(false), any());
+    }
+
+    @DisplayName("기존 일반 사용자 복구 경로는 찾을 수 없음으로 응답한다")
+    @Test
+    void legacyRecoveryPath_notFound() throws Exception {
+        mockMvc.perform(post("/payments/recovery/cancelations"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.message").value("Resource not found."));
     }
 }

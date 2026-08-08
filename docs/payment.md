@@ -405,12 +405,13 @@ RECOVERY_FAILED     복구 작업 중 조회/상태 전이/로컬 후처리 실�
 
 ## Operator API
 
-운영자가 스케줄러를 기다리지 않고 상태를 확인·개입하는 API. (권한 분리는 보류 — 현재 인증만 요구)
+운영자가 스케줄러를 기다리지 않고 상태를 확인·개입하는 관리자 API. 조회는
+`PAYMENT_RECOVERY_VIEW`, 수동 실행은 `PAYMENT_RECOVERY_EXECUTE` 권한을 요구한다.
 
 ```text
-POST /payments/recovery/cancelations?minAgeSeconds=  CANCELING 복구 수동 트리거
-GET  /payments/recovery/targets?status=&minAgeSeconds=  장기 체류 결제(CANCELING/APPROVED) 목록
-GET  /payments/recovery/failures?resolved=  실패 이력 목록
+POST /admin/payments/recovery/cancelations?minAgeSeconds=  CANCELING 복구 수동 트리거 (ADMIN)
+GET  /admin/payments/recovery/targets?status=&minAgeSeconds=  장기 체류 결제(CANCELING/APPROVED) 목록 (ADMIN)
+GET  /admin/payments/recovery/failures?resolved=  실패 이력 목록 (ADMIN)
 ```
 
 ## Reservation Status During Payment
