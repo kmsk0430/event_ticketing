@@ -129,16 +129,24 @@ CANCEL_FAILED는 PG 취소 호출 자체가 반복 실패한 상태라 자동 �
 상태:
 
 ```text
-미구현
+구현 완료
 ```
 
-구현 필요:
+현재 구현:
 
-- 회원 role 모델 추가
-- JWT claim에 role 포함
-- 관리자 API 권한 제한
-- 복구 API는 ADMIN 전용으로 제한
-- 테스트용 예약 API는 dev/test profile 또는 관리자 API로 분리
+- 회원 역할 모델 및 `USER`/`ADMIN`/`SUPER_ADMIN` 역할 정의
+- DB에서 직접 초기화하는 `SUPER_ADMIN` 역할 정의
+- 신규 회원의 기본 역할을 `USER`로 저장
+- 관리자 세부 권한과 `member_permission` 저장 모델
+- JWT에 역할·세부 권한·`tokenVersion` claim을 포함하고 인증 권한으로 복원
+- 권한 변경 시 `tokenVersion` 증가 및 기존 access token 인증 차단
+- `/admin/**` API를 `ADMIN` 역할로 제한
+- 결제 복구 실행·대상·실패 이력 API를 `/admin/**`으로 이동
+- 결제 복구 조회·실행 권한 분리
+- 관리자 계정 생성·목록·권한 변경 API
+- 관리자 생성·권한 변경·결제 복구 실행 감사 로그
+- 공연장·이벤트·회차·좌석 생성 API의 세부 권한 제한
+- 복구 API의 `minAgeSeconds`를 0 이상으로 검증
 
 관리자 결제 운영 기능을 시작하기 전에 우선 구현한다. 관리자 페이지의 수동 환불과 복구 작업은
 모두 `/admin/**` 아래의 ADMIN 전용 유스케이스로 제공하고, 상태를 직접 덮어쓰는 API는 만들지 않는다.
