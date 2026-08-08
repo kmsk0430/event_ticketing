@@ -37,7 +37,8 @@ public class AuthService {
             throw new AuthException("Invalid login id or password.");
         }
 
-        JwtToken token = jwtTokenProvider.createToken(member.getId(), member.getLoginId());
+        JwtToken token = jwtTokenProvider.createToken(
+                member.getId(), member.getLoginId(), member.getRole(), member.getPermissions(), member.getTokenVersion());
         tokenRedisRepository.saveRefreshToken(
                 member.getId(),
                 token.refreshToken(),
@@ -64,7 +65,8 @@ public class AuthService {
                 .filter(found -> found.getStatus() == MemberStatus.ACTIVE)
                 .orElseThrow(() -> new AuthException("Invalid refresh token."));
 
-        JwtToken token = jwtTokenProvider.createToken(member.getId(), member.getLoginId());
+        JwtToken token = jwtTokenProvider.createToken(
+                member.getId(), member.getLoginId(), member.getRole(), member.getPermissions(), member.getTokenVersion());
         tokenRedisRepository.saveRefreshToken(
                 member.getId(),
                 token.refreshToken(),

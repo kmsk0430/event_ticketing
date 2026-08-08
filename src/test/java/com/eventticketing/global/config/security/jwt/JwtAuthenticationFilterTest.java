@@ -1,5 +1,9 @@
 package com.eventticketing.global.config.security.jwt;
 
+import com.eventticketing.domain.member.AdminPermission;
+import com.eventticketing.domain.member.Member;
+import com.eventticketing.domain.member.MemberRepository;
+import com.eventticketing.domain.member.MemberRole;
 import jakarta.servlet.ServletException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -12,6 +16,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -28,7 +34,9 @@ class JwtAuthenticationFilterTest {
 
     private final JwtTokenProvider jwtTokenProvider = new JwtTokenProvider(JWT_PROPERTIES);
     private final TokenRedisRepository tokenRedisRepository = mock(TokenRedisRepository.class);
-    private final JwtAuthenticationFilter filter = new JwtAuthenticationFilter(jwtTokenProvider, tokenRedisRepository);
+    private final MemberRepository memberRepository = mock(MemberRepository.class);
+    private final JwtAuthenticationFilter filter =
+            new JwtAuthenticationFilter(jwtTokenProvider, tokenRedisRepository, memberRepository);
 
     @AfterEach
     void tearDown() {
@@ -39,8 +47,11 @@ class JwtAuthenticationFilterTest {
     @Test
     void doFilter_validAccessToken_setsAuthentication() throws ServletException, IOException {
         //given
-        String accessToken = jwtTokenProvider.createToken(1L, "test1").accessToken();
+        Member member = member(MemberRole.USER, Set.of(), 0);
+        String accessToken = jwtTokenProvider
+                .createToken(1L, "test1", MemberRole.USER, Set.of(), 0).accessToken();
         when(tokenRedisRepository.isBlacklisted(accessToken)).thenReturn(false);
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(member));
 
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken);
@@ -51,13 +62,40 @@ class JwtAuthenticationFilterTest {
         //then
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
         assertThat(SecurityContextHolder.getContext().getAuthentication().getName()).isEqualTo("test1");
+        assertThat(SecurityContextHolder.getContext().getAuthentication().getAuthorities())
+                .extracting("authority")
+                .containsExactly("ROLE_USER");
+    }
+
+    @DisplayName("관리자 액세스 토큰이면 관리자 권한을 설정한다")
+    @Test
+    void doFilter_adminAccessToken_setsAdminAuthority() throws ServletException, IOException {
+        //given
+        Set<AdminPermission> permissions = Set.of(AdminPermission.PAYMENT_RECOVERY_VIEW);
+        Member member = member(MemberRole.ADMIN, permissions, 0);
+        String accessToken = jwtTokenProvider
+                .createToken(1L, "admin", MemberRole.ADMIN, permissions, 0).accessToken();
+        when(tokenRedisRepository.isBlacklisted(accessToken)).thenReturn(false);
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(member));
+
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken);
+
+        //when
+        filter.doFilter(request, new MockHttpServletResponse(), new MockFilterChain());
+
+        //then
+        assertThat(SecurityContextHolder.getContext().getAuthentication().getAuthorities())
+                .extracting("authority")
+                .containsExactlyInAnyOrder("ROLE_ADMIN", "PAYMENT_RECOVERY_VIEW");
     }
 
     @DisplayName("차단된 액세스 토큰이면 인증 정보를 설정하지 않는다")
     @Test
     void doFilter_blacklistedAccessToken_doesNotSetAuthentication() throws ServletException, IOException {
         //given
-        String accessToken = jwtTokenProvider.createToken(1L, "test1").accessToken();
+        String accessToken = jwtTokenProvider
+                .createToken(1L, "test1", MemberRole.USER, Set.of(), 0).accessToken();
         when(tokenRedisRepository.isBlacklisted(accessToken)).thenReturn(true);
 
         MockHttpServletRequest request = new MockHttpServletRequest();
@@ -68,5 +106,34 @@ class JwtAuthenticationFilterTest {
 
         //then
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+    }
+
+    @DisplayName("권한 변경 전 토큰 버전이면 인증 정보를 설정하지 않는다")
+    @Test
+    void doFilter_staleTokenVersion_doesNotSetAuthentication() throws ServletException, IOException {
+        String accessToken = jwtTokenProvider
+                .createToken(1L, "admin", MemberRole.ADMIN, Set.of(), 0).accessToken();
+        when(tokenRedisRepository.isBlacklisted(accessToken)).thenReturn(false);
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, Set.of(), 1)));
+
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken);
+
+        filter.doFilter(request, new MockHttpServletResponse(), new MockFilterChain());
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+    }
+
+    private Member member(MemberRole role, Set<AdminPermission> permissions, long tokenVersion) {
+        return Member.builder()
+                .loginId("test1")
+                .password("encoded")
+                .name("tester")
+                .phoneNumber("01011111111")
+                .status(com.eventticketing.domain.member.MemberStatus.ACTIVE)
+                .role(role)
+                .permissions(permissions)
+                .tokenVersion(tokenVersion)
+                .build();
     }
 }

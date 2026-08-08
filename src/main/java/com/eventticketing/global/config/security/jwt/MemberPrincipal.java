@@ -7,6 +7,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.stream.Stream;
 
 public record MemberPrincipal(
         Long memberId,
@@ -16,11 +17,17 @@ public record MemberPrincipal(
 ) implements UserDetails {
 
     public static MemberPrincipal from(Member member) {
+        List<SimpleGrantedAuthority> authorities = Stream.concat(
+                        Stream.of("ROLE_" + member.getRole().name()),
+                        member.getPermissions().stream().map(Enum::name)
+                )
+                .map(SimpleGrantedAuthority::new)
+                .toList();
         return new MemberPrincipal(
                 member.getId(),
                 member.getLoginId(),
                 member.getPassword(),
-                List.of(new SimpleGrantedAuthority("ROLE_USER"))
+                authorities
         );
     }
 

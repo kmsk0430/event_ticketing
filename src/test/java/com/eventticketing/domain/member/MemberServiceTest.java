@@ -49,6 +49,7 @@ public class MemberServiceTest {
 
         assertThat(member).isNotNull();
         assertThat(member.getName()).isEqualTo("test");
+        assertThat(member.getRole()).isEqualTo(MemberRole.USER);
         assertThat(response.id()).isEqualTo(member.getId());
         assertThat(response.loginId()).isEqualTo("test");
         assertThat(response.name()).isEqualTo("test");
