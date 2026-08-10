@@ -58,22 +58,4 @@ public class ReservationController {
         return ApiResponse.ok(reservationService.cancel(principal.memberId(), reservationId));
     }
 
-    //test
-    @PostMapping("/reservations/conditional/hold")
-    public ApiResponse<ReservationResponse> holdWithConditionalUpdate(
-            @AuthenticationPrincipal MemberPrincipal principal,
-            @RequestBody @Valid ReservationHoldRequest request
-    ) {
-        return ApiResponse.ok(reservationService.holdWithConditionalUpdate(principal.memberId(), request));
-    }
-
-    //test
-    @PostMapping("/reservations/pessimistic/hold")
-    public ApiResponse<ReservationResponse> holdWithPessimisticLock(
-            @AuthenticationPrincipal MemberPrincipal principal,
-            @RequestBody @Valid ReservationHoldRequest request
-    ) {
-        return ApiResponse.ok(reservationService.holdWithPessimisticLock(principal.memberId(), request));
-    }
-
 }

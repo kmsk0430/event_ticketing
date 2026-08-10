@@ -1,0 +1,114 @@
+package com.eventticketing.domain.payment;
+
+import com.eventticketing.domain.reservation.Reservation;
+import com.eventticketing.domain.reservation.ReservationRepository;
+import com.eventticketing.domain.reservation.ReservationStatus;
+import com.eventticketing.domain.scheduleseat.ScheduleSeat;
+import com.eventticketing.domain.scheduleseat.ScheduleSeatRepository;
+import jakarta.transaction.Transactional;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.stereotype.Service;
+
+@Service
+@RequiredArgsConstructor
+@Transactional
+public class PaymentReservationFinalizer {
+
+    private final PaymentRepository paymentRepository;
+    private final ReservationRepository reservationRepository;
+    private final ScheduleSeatRepository scheduleSeatRepository;
+    private final StringRedisTemplate redisTemplate;
+
+    public Payment finalizeApprovedPayment(Long paymentId) {
+        Payment payment = paymentRepository.findById(paymentId)
+                .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
+        if (payment.getStatus() != PaymentStatus.APPROVED) {
+            throw new IllegalStateException("Only approved payment can finalize reservation.");
+        }
+        Reservation reservation = reservationRepository.findByIdForUpdate(payment.getReservationId())
+                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+        if (reservation.getStatus() == ReservationStatus.RESERVED) {
+            return payment;
+        }
+
+        completePaidReservation(reservation);
+        return payment;
+    }
+
+    public Payment releaseConfirmFailed(Long paymentId) {
+        Payment payment = paymentRepository.findById(paymentId)
+                .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
+        payment.confirmFail(payment.getPaymentKey());
+
+        Reservation reservation = reservationRepository.findByIdForUpdate(payment.getReservationId())
+                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+        if (reservation.getStatus() == ReservationStatus.PAYMENT_PENDING) {
+            reservation.paymentFail();
+        }
+
+        return payment;
+    }
+
+    public Payment finalizeRefund(Long paymentId) {
+        Payment payment = paymentRepository.findById(paymentId)
+                .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
+        if (payment.getStatus() != PaymentStatus.CANCELED) {
+            payment.cancel();
+        }
+
+        Reservation reservation = reservationRepository.findByIdForUpdate(payment.getReservationId())
+                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+        if (reservation.getStatus() != ReservationStatus.REFUNDED) {
+            reservation.refund();
+            ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
+                    .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+            scheduleSeat.available();
+            redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
+        }
+
+        return payment;
+    }
+
+    public Payment finalizeFulfillmentCompensation(Long paymentId) {
+        Payment payment = paymentRepository.findById(paymentId)
+                .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
+        if (payment.getStatus() != PaymentStatus.CANCELED) {
+            payment.cancel();
+        }
+
+        Reservation reservation = reservationRepository.findByIdForUpdate(payment.getReservationId())
+                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+        if (reservation.getStatus() == ReservationStatus.HOLD
+                || reservation.getStatus() == ReservationStatus.PAYMENT_PENDING) {
+            reservation.cancel();
+            releaseSeatAndHoldKey(reservation);
+            return payment;
+        }
+        if (reservation.getStatus() == ReservationStatus.EXPIRED
+                || reservation.getStatus() == ReservationStatus.CANCELED) {
+            return payment;
+        }
+
+        throw new IllegalStateException("Fulfillment compensation reservation is already finalized.");
+    }
+
+    private void releaseSeatAndHoldKey(Reservation reservation) {
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
+                .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+        scheduleSeat.available();
+        redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
+    }
+
+    private void completePaidReservation(Reservation reservation) {
+        reservation.confirmPaid();
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
+                .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+        scheduleSeat.reserve();
+        redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
+    }
+
+    private String holdKey(Long scheduleId, Long scheduleSeatId) {
+        return "event-ticketing:schedule:%d:schedule-seat:%d:hold".formatted(scheduleId, scheduleSeatId);
+    }
+}

@@ -52,32 +52,6 @@ class ReservationControllerTest {
         SecurityContextHolder.clearContext();
     }
 
-    @DisplayName("조건부 업데이트 방식으로 좌석 선점 API 호출에 성공한다")
-    @Test
-    void holdWithConditionalUpdate_success() throws Exception {
-        MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
-        SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
-        ReservationResponse response = holdResponse();
-        when(reservationService.holdWithConditionalUpdate(eq(1L), any(ReservationHoldRequest.class)))
-                .thenReturn(response);
-
-        mockMvc.perform(post("/reservations/conditional/hold")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "scheduleId": 100,
-                                  "scheduleSeatId": 10
-                                }
-                                """))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.id").value(1L))
-                .andExpect(jsonPath("$.data.memberId").value(1L))
-                .andExpect(jsonPath("$.data.scheduleSeatId").value(10L))
-                .andExpect(jsonPath("$.data.status").value("HOLD"));
-
-        verify(reservationService).holdWithConditionalUpdate(eq(1L), any(ReservationHoldRequest.class));
-    }
-
     @DisplayName("Redis 방식으로 좌석 선점 API 호출에 성공한다")
     @Test
     void holdWithRedis_success() throws Exception {
@@ -98,28 +72,6 @@ class ReservationControllerTest {
                 .andExpect(jsonPath("$.data.status").value("HOLD"));
 
         verify(reservationService).holdWithRedis(eq(1L), any(ReservationHoldRequest.class));
-    }
-
-    @DisplayName("비관적 락 방식으로 좌석 선점 API 호출에 성공한다")
-    @Test
-    void holdWithPessimisticLock_success() throws Exception {
-        MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
-        SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
-        when(reservationService.holdWithPessimisticLock(eq(1L), any(ReservationHoldRequest.class)))
-                .thenReturn(holdResponse());
-
-        mockMvc.perform(post("/reservations/pessimistic/hold")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "scheduleId": 100,
-                                  "scheduleSeatId": 10
-                                }
-                                """))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("HOLD"));
-
-        verify(reservationService).holdWithPessimisticLock(eq(1L), any(ReservationHoldRequest.class));
     }
 
     @DisplayName("내 예약 목록 조회 API 호출에 성공한다")

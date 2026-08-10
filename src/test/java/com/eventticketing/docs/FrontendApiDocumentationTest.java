@@ -12,9 +12,11 @@ import com.eventticketing.domain.member.MemberService;
 import com.eventticketing.domain.member.MemberStatus;
 import com.eventticketing.domain.payment.PaymentConfirmOutcome;
 import com.eventticketing.domain.payment.PaymentProvider;
+import com.eventticketing.domain.payment.PaymentQueryService;
 import com.eventticketing.domain.payment.PaymentService;
 import com.eventticketing.domain.payment.PaymentStatus;
 import com.eventticketing.domain.reservation.ReservationService;
+import com.eventticketing.domain.reservation.ReservationConcurrencyExperimentService;
 import com.eventticketing.domain.reservation.ReservationStatus;
 import com.eventticketing.domain.scheduleseat.ScheduleSeatService;
 import com.eventticketing.domain.scheduleseat.ScheduleSeatStatus;
@@ -112,7 +114,13 @@ class FrontendApiDocumentationTest {
     private ReservationService reservationService;
 
     @MockitoBean
+    private ReservationConcurrencyExperimentService reservationConcurrencyExperimentService;
+
+    @MockitoBean
     private PaymentService paymentService;
+
+    @MockitoBean
+    private PaymentQueryService paymentQueryService;
 
     @MockitoBean
     private JwtAuthenticationFilter jwtAuthenticationFilter;
@@ -371,7 +379,7 @@ class FrontendApiDocumentationTest {
     @Test
     void paymentList() throws Exception {
         authenticate();
-        when(paymentService.getMyPayments(eq(1L), any(Pageable.class)))
+        when(paymentQueryService.getMyPayments(eq(1L), any(Pageable.class)))
                 .thenReturn(new PageResponse<>(
                         List.of(paymentSummaryResponse(PaymentStatus.APPROVED)), 0, 20, 1L, 1, false));
 
@@ -384,7 +392,7 @@ class FrontendApiDocumentationTest {
     @Test
     void paymentDetail() throws Exception {
         authenticate();
-        when(paymentService.getPayment(1L, 2000L))
+        when(paymentQueryService.getPayment(1L, 2000L))
                 .thenReturn(paymentResponse(PaymentStatus.APPROVED));
 
         mockMvc.perform(apiGet("/payments/2000")

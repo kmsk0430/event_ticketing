@@ -41,7 +41,7 @@ class ReservationConcurrencyTest {
     private static final int THREAD_POOL_SIZE = 200;
 
     @Autowired
-    private ReservationService reservationService;
+    private ReservationConcurrencyExperimentService reservationConcurrencyExperimentService;
 
     @Autowired
     private ReservationRepository reservationRepository;
@@ -80,7 +80,7 @@ class ReservationConcurrencyTest {
                 readyLatch.countDown();
                 try {
                     startLatch.await();
-                    reservationService.holdWithConditionalUpdate(
+                    reservationConcurrencyExperimentService.holdWithConditionalUpdate(
                             member.getId(),
                             ReservationHoldRequest.builder()
                                     .scheduleId(schedule.getId())

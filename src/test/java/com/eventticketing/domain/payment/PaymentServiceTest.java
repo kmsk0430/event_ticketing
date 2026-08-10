@@ -10,7 +10,7 @@ import com.eventticketing.domain.payment.gateway.PaymentMethodDetails;
 import com.eventticketing.domain.reservation.Reservation;
 import com.eventticketing.domain.reservation.ReservationDisplayResolver;
 import com.eventticketing.domain.reservation.ReservationRepository;
-import com.eventticketing.domain.reservation.ReservationService;
+import com.eventticketing.domain.payment.PaymentReservationFinalizer;
 import com.eventticketing.domain.reservation.ReservationStatus;
 import com.eventticketing.domain.scheduleseat.ScheduleSeat;
 import com.eventticketing.domain.scheduleseat.ScheduleSeatRepository;
@@ -55,7 +55,7 @@ class PaymentServiceTest {
     private ReservationRepository reservationRepository;
 
     @Mock
-    private ReservationService reservationService;
+    private PaymentReservationFinalizer paymentReservationFinalizer;
 
     @Mock
     private PaymentGateway paymentGateway;
@@ -70,6 +70,7 @@ class PaymentServiceTest {
     private ScheduleSeatRepository scheduleSeatRepository;
 
     private PaymentService paymentService;
+    private PaymentQueryService paymentQueryService;
 
     private SimpleMeterRegistry meterRegistry;
 
@@ -79,12 +80,16 @@ class PaymentServiceTest {
         paymentService = new PaymentService(
                 paymentRepository,
                 reservationRepository,
-                reservationService,
+                paymentReservationFinalizer,
                 paymentGateway,
                 paymentTransactionService,
-                reservationDisplayResolver,
                 scheduleSeatRepository,
                 new PaymentMetrics(meterRegistry)
+        );
+        paymentQueryService = new PaymentQueryService(
+                paymentRepository,
+                reservationRepository,
+                reservationDisplayResolver
         );
         ReflectionTestUtils.setField(paymentService, "tossClientKey", "test_ck_sample");
         ReflectionTestUtils.setField(paymentService, "tossSuccessUrl", "http://localhost/success");
@@ -154,7 +159,7 @@ class PaymentServiceTest {
         when(paymentGateway.confirm("payment-key", "order-1", 10000L))
                 .thenReturn(new PaymentConfirmResult("payment-key", "order-1", 10000L, methodDetails));
         when(paymentTransactionService.markApproved(10L, "payment-key", methodDetails)).thenReturn(approvedPayment);
-        when(reservationService.finalizeApprovedPayment(10L)).thenReturn(approvedPayment);
+        when(paymentReservationFinalizer.finalizeApprovedPayment(10L)).thenReturn(approvedPayment);
 
         //when
         PaymentConfirmOutcome outcome = paymentService.confirm(
@@ -175,7 +180,7 @@ class PaymentServiceTest {
         assertThat(response.cardAcquirerName()).isEqualTo("BC카드");
         assertThat(response.cardNumber()).isEqualTo("123456******7890");
         assertThat(response.receiptUrl()).isEqualTo("https://dashboard.tosspayments.com/receipt");
-        verify(reservationService).finalizeApprovedPayment(10L);
+        verify(paymentReservationFinalizer).finalizeApprovedPayment(10L);
     }
 
     @DisplayName("Toss 승인 요청이 실패했지만 조회 결과 승인 완료면 예약 확정으로 복구한다")
@@ -190,7 +195,7 @@ class PaymentServiceTest {
         when(paymentGateway.getPayment("payment-key"))
                 .thenReturn(new PaymentLookupResult("payment-key", "order-1", 10000L, PaymentGatewayStatus.DONE));
         when(paymentTransactionService.markApproved(10L, "payment-key", null)).thenReturn(approvedPayment);
-        when(reservationService.finalizeApprovedPayment(10L)).thenReturn(approvedPayment);
+        when(paymentReservationFinalizer.finalizeApprovedPayment(10L)).thenReturn(approvedPayment);
 
         //when
         PaymentConfirmOutcome outcome = paymentService.confirm(
@@ -202,8 +207,8 @@ class PaymentServiceTest {
         assertThat(outcome.reservationFinalized()).isTrue();
         assertThat(outcome.payment().status()).isEqualTo(PaymentStatus.APPROVED);
         verify(paymentTransactionService).markApproved(10L, "payment-key", null);
-        verify(reservationService).finalizeApprovedPayment(10L);
-        verify(reservationService, never()).releaseConfirmFailed(any());
+        verify(paymentReservationFinalizer).finalizeApprovedPayment(10L);
+        verify(paymentReservationFinalizer, never()).releaseConfirmFailed(any());
     }
 
     @DisplayName("Toss 승인 요청과 조회가 모두 불명확하면 CONFIRMING 상태를 유지해 복구 잡으로 넘긴다")
@@ -225,7 +230,7 @@ class PaymentServiceTest {
                 .isSameAs(gatewayException)
                 .satisfies(exception -> assertThat(exception.getSuppressed()).contains(lookupException));
 
-        verify(reservationService, never()).releaseConfirmFailed(any());
+        verify(paymentReservationFinalizer, never()).releaseConfirmFailed(any());
     }
 
     @DisplayName("예약 확정 실패 시 보상 취소 후 결제/예약/좌석을 마무리한다")
@@ -240,10 +245,10 @@ class PaymentServiceTest {
         when(paymentGateway.confirm("payment-key", "order-1", 10000L))
                 .thenReturn(new PaymentConfirmResult("payment-key", "order-1", 10000L));
         when(paymentTransactionService.markApproved(10L, "payment-key", null)).thenReturn(approvedPayment);
-        doThrow(reservationException).when(reservationService).finalizeApprovedPayment(10L);
+        doThrow(reservationException).when(paymentReservationFinalizer).finalizeApprovedPayment(10L);
         when(paymentGateway.cancel("payment-key", "Reservation confirmation failed."))
                 .thenReturn(new PaymentCancelResult("payment-key", "order-1", 10000L));
-        when(reservationService.finalizeFulfillmentCompensation(10L)).thenReturn(canceledPayment);
+        when(paymentReservationFinalizer.finalizeFulfillmentCompensation(10L)).thenReturn(canceledPayment);
 
         //when then
         assertThatThrownBy(() -> paymentService.confirm(
@@ -257,7 +262,7 @@ class PaymentServiceTest {
         verify(paymentTransactionService).markCanceling(10L, PaymentCancellationType.FULFILLMENT_COMPENSATION);
         assertThat(meterRegistry.counter("payment.compensation", "trigger", "confirm").count()).isEqualTo(1);
         verify(paymentGateway).cancel("payment-key", "Reservation confirmation failed.");
-        verify(reservationService).finalizeFulfillmentCompensation(10L);
+        verify(paymentReservationFinalizer).finalizeFulfillmentCompensation(10L);
     }
 
     @DisplayName("예약 확정이 일시적 DB 오류로 실패하면 보상 취소하지 않고 APPROVED로 남겨 복구 잡에 넘긴다")
@@ -272,7 +277,7 @@ class PaymentServiceTest {
         when(paymentGateway.confirm("payment-key", "order-1", 10000L))
                 .thenReturn(new PaymentConfirmResult("payment-key", "order-1", 10000L));
         when(paymentTransactionService.markApproved(10L, "payment-key", null)).thenReturn(approvedPayment);
-        doThrow(transientException).when(reservationService).finalizeApprovedPayment(10L);
+        doThrow(transientException).when(paymentReservationFinalizer).finalizeApprovedPayment(10L);
 
         //when
         PaymentConfirmOutcome outcome = paymentService.confirm(
@@ -288,13 +293,13 @@ class PaymentServiceTest {
         // 즉시 재시도 한도(3회)에서 마지막 시도 뒤에는 재시도하지 않으므로 2회 계측된다.
         assertThat(meterRegistry.counter("payment.finalize.retry").count()).isEqualTo(2);
         // 즉시 재시도 한도만큼 시도한 뒤 복구 잡에 넘긴다.
-        verify(reservationService, times(3)).finalizeApprovedPayment(10L);
+        verify(paymentReservationFinalizer, times(3)).finalizeApprovedPayment(10L);
         verify(paymentTransactionService).recordFailure(10L, PaymentFailureType.FULFILLMENT_FAILED, transientException);
         // 보상 취소 경로로 새지 않는다.
         verify(paymentTransactionService, never()).markFulfillmentFailed(10L);
         verify(paymentTransactionService, never()).markCanceling(eq(10L), any());
         verify(paymentGateway, never()).cancel(any(), any());
-        verify(reservationService, never()).finalizeFulfillmentCompensation(10L);
+        verify(paymentReservationFinalizer, never()).finalizeFulfillmentCompensation(10L);
     }
 
     @DisplayName("예약 확정 실패 후 PG 취소가 성공했지만 로컬 마무리에 실패하면 CANCELING 복구로 넘긴다")
@@ -309,10 +314,10 @@ class PaymentServiceTest {
         when(paymentGateway.confirm("payment-key", "order-1", 10000L))
                 .thenReturn(new PaymentConfirmResult("payment-key", "order-1", 10000L));
         when(paymentTransactionService.markApproved(10L, "payment-key", null)).thenReturn(approvedPayment);
-        doThrow(reservationException).when(reservationService).finalizeApprovedPayment(10L);
+        doThrow(reservationException).when(paymentReservationFinalizer).finalizeApprovedPayment(10L);
         when(paymentGateway.cancel("payment-key", "Reservation confirmation failed."))
                 .thenReturn(new PaymentCancelResult("payment-key", "order-1", 10000L));
-        doThrow(finalizeException).when(reservationService).finalizeFulfillmentCompensation(10L);
+        doThrow(finalizeException).when(paymentReservationFinalizer).finalizeFulfillmentCompensation(10L);
 
         //when then
         assertThatThrownBy(() -> paymentService.confirm(
@@ -324,7 +329,7 @@ class PaymentServiceTest {
 
         verify(paymentTransactionService).markCanceling(10L, PaymentCancellationType.FULFILLMENT_COMPENSATION);
         verify(paymentGateway).cancel("payment-key", "Reservation confirmation failed.");
-        verify(reservationService).finalizeFulfillmentCompensation(10L);
+        verify(paymentReservationFinalizer).finalizeFulfillmentCompensation(10L);
         verify(paymentTransactionService, never()).markCancelFailed(10L);
         verify(paymentTransactionService, never()).recordFailure(10L, PaymentFailureType.CANCEL_FAILED, finalizeException);
     }
@@ -338,7 +343,7 @@ class PaymentServiceTest {
                 .thenReturn(new PaymentRefundOperation(10L, "payment-key"));
         when(paymentGateway.cancel("payment-key", "Customer requested refund."))
                 .thenReturn(new PaymentCancelResult("payment-key", "order-1", 10000L));
-        when(reservationService.finalizeRefund(10L)).thenReturn(canceledPayment);
+        when(paymentReservationFinalizer.finalizeRefund(10L)).thenReturn(canceledPayment);
 
         //when
         PaymentResponse response = paymentService.refund(1L, 1L);
@@ -346,7 +351,7 @@ class PaymentServiceTest {
         //then
         assertThat(response.status()).isEqualTo(PaymentStatus.CANCELED);
         verify(paymentGateway).cancel("payment-key", "Customer requested refund.");
-        verify(reservationService).finalizeRefund(10L);
+        verify(paymentReservationFinalizer).finalizeRefund(10L);
     }
 
     @DisplayName("결제 완료 상태가 아닌 예약은 환불 전에 실패하고 PG 취소를 호출하지 않는다")
@@ -362,7 +367,7 @@ class PaymentServiceTest {
                 .hasMessage("Only reserved reservation can be refunded.");
 
         verify(paymentGateway, never()).cancel(any(), any());
-        verify(reservationService, never()).finalizeRefund(any());
+        verify(paymentReservationFinalizer, never()).finalizeRefund(any());
     }
 
     @DisplayName("PG 취소가 실패하면 취소 실패 상태와 실패 이력을 남기고 예약은 환불 처리하지 않는다")
@@ -380,7 +385,7 @@ class PaymentServiceTest {
 
         verify(paymentTransactionService).markCancelFailed(10L);
         verify(paymentTransactionService).recordFailure(10L, PaymentFailureType.CANCEL_FAILED, gatewayException);
-        verify(reservationService, never()).finalizeRefund(any());
+        verify(paymentReservationFinalizer, never()).finalizeRefund(any());
     }
 
     @DisplayName("내 결제 목록을 최신순으로 조회한다")
@@ -393,7 +398,7 @@ class PaymentServiceTest {
                 .thenReturn(new PageImpl<>(List.of(payment), pageable, 1));
 
         //when
-        var response = paymentService.getMyPayments(1L, pageable);
+        var response = paymentQueryService.getMyPayments(1L, pageable);
 
         //then
         assertThat(response.content()).hasSize(1);
@@ -410,7 +415,7 @@ class PaymentServiceTest {
         when(paymentRepository.findByIdAndMemberId(10L, 1L)).thenReturn(Optional.of(payment));
 
         //when
-        PaymentResponse response = paymentService.getPayment(1L, 10L);
+        PaymentResponse response = paymentQueryService.getPayment(1L, 10L);
 
         //then
         assertThat(response.paymentId()).isEqualTo(10L);
@@ -425,7 +430,7 @@ class PaymentServiceTest {
         when(paymentRepository.findByIdAndMemberId(10L, 1L)).thenReturn(Optional.empty());
 
         //when then
-        assertThatThrownBy(() -> paymentService.getPayment(1L, 10L))
+        assertThatThrownBy(() -> paymentQueryService.getPayment(1L, 10L))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Payment not found.");
     }

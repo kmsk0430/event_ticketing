@@ -13,7 +13,7 @@ import com.eventticketing.domain.payment.gateway.PaymentCancelResult;
 import com.eventticketing.domain.payment.gateway.PaymentGateway;
 import com.eventticketing.domain.payment.gateway.PaymentGatewayStatus;
 import com.eventticketing.domain.payment.gateway.PaymentLookupResult;
-import com.eventticketing.domain.reservation.ReservationService;
+import com.eventticketing.domain.payment.PaymentReservationFinalizer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -46,7 +46,7 @@ class PaymentRecoveryServiceTest {
     private PaymentGateway paymentGateway;
 
     @Mock
-    private ReservationService reservationService;
+    private PaymentReservationFinalizer paymentReservationFinalizer;
 
     @Mock
     private PaymentTransactionService paymentTransactionService;
@@ -79,7 +79,7 @@ class PaymentRecoveryServiceTest {
         assertThat(result.recovered()).isEqualTo(1);
         assertThat(result.failed()).isZero();
         verify(paymentGateway).cancel("payment-key", "Payment cancellation recovery.");
-        verify(reservationService).finalizeRefund(10L);
+        verify(paymentReservationFinalizer).finalizeRefund(10L);
     }
 
     @DisplayName("PG 재취소가 실패하면 예약 마무리는 시도하지 않고 다음 실행으로 미룬다")
@@ -101,8 +101,8 @@ class PaymentRecoveryServiceTest {
         assertThat(result.scanned()).isEqualTo(1);
         assertThat(result.recovered()).isZero();
         assertThat(result.failed()).isEqualTo(1);
-        verify(reservationService, never()).finalizeRefund(any());
-        verify(reservationService, never()).finalizeFulfillmentCompensation(any());
+        verify(paymentReservationFinalizer, never()).finalizeRefund(any());
+        verify(paymentReservationFinalizer, never()).finalizeFulfillmentCompensation(any());
         verify(paymentTransactionService).recordFailure(10L, PaymentFailureType.CANCEL_FAILED, gatewayException);
     }
 
@@ -130,8 +130,8 @@ class PaymentRecoveryServiceTest {
         assertThat(result.scanned()).isEqualTo(1);
         assertThat(result.recovered()).isEqualTo(1);
         assertThat(result.failed()).isZero();
-        verify(reservationService).finalizeFulfillmentCompensation(10L);
-        verify(reservationService, never()).finalizeRefund(any());
+        verify(paymentReservationFinalizer).finalizeFulfillmentCompensation(10L);
+        verify(paymentReservationFinalizer, never()).finalizeRefund(any());
     }
 
     @DisplayName("한 건의 마무리 실패가 배치 전체를 중단시키지 않고 나머지를 계속 처리한다")
@@ -146,7 +146,7 @@ class PaymentRecoveryServiceTest {
         when(paymentGateway.cancel(any(), eq("Payment cancellation recovery.")))
                 .thenReturn(new PaymentCancelResult("payment-key", "order", 10000L));
         doThrow(new IllegalArgumentException("Schedule seat not found."))
-                .when(reservationService).finalizeRefund(10L);
+                .when(paymentReservationFinalizer).finalizeRefund(10L);
 
         //when
         PaymentRecoveryResult result = paymentRecoveryService.recoverStuckCancelations(Duration.ZERO);
@@ -155,7 +155,7 @@ class PaymentRecoveryServiceTest {
         assertThat(result.scanned()).isEqualTo(2);
         assertThat(result.recovered()).isEqualTo(1);
         assertThat(result.failed()).isEqualTo(1);
-        verify(reservationService).finalizeRefund(20L);
+        verify(paymentReservationFinalizer).finalizeRefund(20L);
         verify(paymentTransactionService).recordFailure(eq(10L), eq(PaymentFailureType.RECOVERY_FAILED), any(RuntimeException.class));
     }
 
@@ -178,7 +178,7 @@ class PaymentRecoveryServiceTest {
         assertThat(result.recovered()).isEqualTo(1);
         assertThat(result.failed()).isZero();
         verify(paymentTransactionService).markApproved(10L, "payment-key", null);
-        verify(reservationService).finalizeApprovedPayment(10L);
+        verify(paymentReservationFinalizer).finalizeApprovedPayment(10L);
     }
 
     @DisplayName("CONFIRMING에 멈춘 결제가 PG에 없으면 승인 실패 처리하고 예약을 HOLD로 복원한다")
@@ -199,7 +199,7 @@ class PaymentRecoveryServiceTest {
         assertThat(result.scanned()).isEqualTo(1);
         assertThat(result.recovered()).isEqualTo(1);
         assertThat(result.failed()).isZero();
-        verify(reservationService).releaseConfirmFailed(10L);
+        verify(paymentReservationFinalizer).releaseConfirmFailed(10L);
         verify(paymentTransactionService).recordFailure(eq(10L), eq(PaymentFailureType.CONFIRM_FAILED), any(Throwable.class));
     }
 
@@ -220,7 +220,7 @@ class PaymentRecoveryServiceTest {
         assertThat(result.scanned()).isEqualTo(1);
         assertThat(result.recovered()).isZero();
         assertThat(result.failed()).isEqualTo(1);
-        verify(reservationService, never()).releaseConfirmFailed(any());
+        verify(paymentReservationFinalizer, never()).releaseConfirmFailed(any());
         verify(paymentTransactionService).recordFailure(eq(10L), eq(PaymentFailureType.RECOVERY_FAILED), any(RuntimeException.class));
     }
 
@@ -233,7 +233,7 @@ class PaymentRecoveryServiceTest {
         when(paymentRepository.findRecoverable(
                 eq(PaymentStatus.APPROVED), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(approvedPayment));
-        doThrow(exception).when(reservationService).finalizeApprovedPayment(10L);
+        doThrow(exception).when(paymentReservationFinalizer).finalizeApprovedPayment(10L);
 
         //when
         PaymentRecoveryResult result = paymentRecoveryService.recoverStuckApprovals(Duration.ZERO);
@@ -262,7 +262,7 @@ class PaymentRecoveryServiceTest {
         assertThat(result.scanned()).isEqualTo(1);
         assertThat(result.recovered()).isEqualTo(1);
         assertThat(result.failed()).isZero();
-        verify(reservationService).finalizeApprovedPayment(10L);
+        verify(paymentReservationFinalizer).finalizeApprovedPayment(10L);
         verify(paymentGateway, never()).cancel(any(), any());
     }
 
@@ -275,7 +275,7 @@ class PaymentRecoveryServiceTest {
         when(paymentRepository.findRecoverable(
                 eq(PaymentStatus.APPROVED), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(approvedPayment));
-        doThrow(finalizeException).when(reservationService).finalizeApprovedPayment(10L);
+        doThrow(finalizeException).when(paymentReservationFinalizer).finalizeApprovedPayment(10L);
         when(paymentGateway.cancel("payment-key", "Approved payment recovery compensation."))
                 .thenReturn(new PaymentCancelResult("payment-key", "order-1", 10000L));
 
@@ -290,7 +290,7 @@ class PaymentRecoveryServiceTest {
         verify(paymentTransactionService).recordFailure(10L, PaymentFailureType.FULFILLMENT_FAILED, finalizeException);
         verify(paymentTransactionService).markCanceling(10L, PaymentCancellationType.FULFILLMENT_COMPENSATION);
         verify(paymentGateway).cancel("payment-key", "Approved payment recovery compensation.");
-        verify(reservationService).finalizeFulfillmentCompensation(10L);
+        verify(paymentReservationFinalizer).finalizeFulfillmentCompensation(10L);
     }
 
     @DisplayName("APPROVED 보상 취소의 PG 취소가 실패하면 실패 상태와 이력을 남긴다")
@@ -303,7 +303,7 @@ class PaymentRecoveryServiceTest {
         when(paymentRepository.findRecoverable(
                 eq(PaymentStatus.APPROVED), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(approvedPayment));
-        doThrow(finalizeException).when(reservationService).finalizeApprovedPayment(10L);
+        doThrow(finalizeException).when(paymentReservationFinalizer).finalizeApprovedPayment(10L);
         doThrow(gatewayException).when(paymentGateway).cancel("payment-key", "Approved payment recovery compensation.");
 
         //when
@@ -315,7 +315,7 @@ class PaymentRecoveryServiceTest {
         assertThat(result.failed()).isEqualTo(1);
         verify(paymentTransactionService).markCancelFailed(10L);
         verify(paymentTransactionService).recordFailure(10L, PaymentFailureType.CANCEL_FAILED, gatewayException);
-        verify(reservationService, never()).finalizeFulfillmentCompensation(any());
+        verify(paymentReservationFinalizer, never()).finalizeFulfillmentCompensation(any());
     }
 
     private Payment confirmingPayment(Long id, Long memberId, Long reservationId, String paymentKey) {
