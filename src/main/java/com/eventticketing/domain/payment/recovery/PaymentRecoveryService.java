@@ -5,13 +5,13 @@ import com.eventticketing.domain.payment.PaymentCancellationType;
 import com.eventticketing.domain.payment.PaymentFailureClassifier;
 import com.eventticketing.domain.payment.PaymentMetrics;
 import com.eventticketing.domain.payment.PaymentRepository;
+import com.eventticketing.domain.payment.PaymentReservationFinalizer;
 import com.eventticketing.domain.payment.PaymentTransactionService;
 import com.eventticketing.domain.payment.PaymentStatus;
 import com.eventticketing.domain.payment.failure.PaymentFailureRepository;
 import com.eventticketing.domain.payment.failure.PaymentFailureType;
 import com.eventticketing.domain.payment.gateway.PaymentGateway;
 import com.eventticketing.domain.payment.gateway.PaymentLookupResult;
-import com.eventticketing.domain.reservation.ReservationService;
 import com.eventticketing.dto.payment.PaymentFailureResponse;
 import com.eventticketing.dto.payment.PaymentRecoveryTargetResponse;
 import com.eventticketing.global.response.PageResponse;
@@ -60,7 +60,7 @@ public class PaymentRecoveryService {
 
     private final PaymentRepository paymentRepository;
     private final PaymentGateway paymentGateway;
-    private final ReservationService reservationService;
+    private final PaymentReservationFinalizer paymentReservationFinalizer;
     private final PaymentTransactionService paymentTransactionService;
     private final PaymentFailureRepository paymentFailureRepository;
     private final PaymentMetrics paymentMetrics;
@@ -145,7 +145,7 @@ public class PaymentRecoveryService {
         int failed = 0;
         for (Payment payment : stuck) {
             try {
-                reservationService.finalizeApprovedPayment(payment.getId());
+                paymentReservationFinalizer.finalizeApprovedPayment(payment.getId());
                 markRecovered(payment);
                 recovered++;
             } catch (RuntimeException exception) {
@@ -221,11 +221,11 @@ public class PaymentRecoveryService {
 
     private void finalizeByCancellationType(Payment payment) {
         if (payment.getCancellationType() == PaymentCancellationType.USER_REFUND) {
-            reservationService.finalizeRefund(payment.getId());
+            paymentReservationFinalizer.finalizeRefund(payment.getId());
             return;
         }
         if (payment.getCancellationType() == PaymentCancellationType.FULFILLMENT_COMPENSATION) {
-            reservationService.finalizeFulfillmentCompensation(payment.getId());
+            paymentReservationFinalizer.finalizeFulfillmentCompensation(payment.getId());
             return;
         }
         throw new IllegalStateException("Payment cancellation type is required.");
@@ -235,7 +235,7 @@ public class PaymentRecoveryService {
         validateLookupResult(payment, lookupResult);
         paymentTransactionService.markApproved(payment.getId(), lookupResult.paymentKey(), lookupResult.methodDetails());
         try {
-            reservationService.finalizeApprovedPayment(payment.getId());
+            paymentReservationFinalizer.finalizeApprovedPayment(payment.getId());
         } catch (RuntimeException exception) {
             // 일시적 실패는 그대로 올려 호출자가 백오프 재시도로 처리하게 한다.
             if (PaymentFailureClassifier.isTransient(exception)) {
@@ -249,7 +249,7 @@ public class PaymentRecoveryService {
         RuntimeException cause = new IllegalStateException("Confirming payment was not approved by gateway.");
         // 결제 CONFIRM_FAILED + 예약 HOLD 복원을 한 트랜잭션으로 묶는다. recordFailure는 전이 뒤에 두어
         // (전이가 커밋되면 더는 CONFIRMING이 아니라 재선택되지 않으므로) 재시도 시 이력 중복을 피한다.
-        reservationService.releaseConfirmFailed(payment.getId());
+        paymentReservationFinalizer.releaseConfirmFailed(payment.getId());
         paymentTransactionService.recordFailure(payment.getId(), PaymentFailureType.CONFIRM_FAILED, cause);
     }
 
@@ -268,7 +268,7 @@ public class PaymentRecoveryService {
             throw exception;
         }
         try {
-            reservationService.finalizeFulfillmentCompensation(payment.getId());
+            paymentReservationFinalizer.finalizeFulfillmentCompensation(payment.getId());
         } catch (RuntimeException exception) {
             recordRecoveryFailure(payment, exception);
             throw exception;

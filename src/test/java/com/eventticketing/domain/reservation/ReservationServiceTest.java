@@ -10,6 +10,7 @@ import com.eventticketing.domain.payment.Payment;
 import com.eventticketing.domain.payment.PaymentCancellationType;
 import com.eventticketing.domain.payment.PaymentProvider;
 import com.eventticketing.domain.payment.PaymentRepository;
+import com.eventticketing.domain.payment.PaymentReservationFinalizer;
 import com.eventticketing.domain.payment.PaymentStatus;
 import com.eventticketing.domain.scheduleseat.ScheduleSeat;
 import com.eventticketing.domain.scheduleseat.ScheduleSeatRepository;
@@ -42,6 +43,12 @@ class ReservationServiceTest {
     private ReservationService reservationService;
 
     @Autowired
+    private ReservationConcurrencyExperimentService reservationConcurrencyExperimentService;
+
+    @Autowired
+    private PaymentReservationFinalizer paymentReservationFinalizer;
+
+    @Autowired
     private MemberRepository memberRepository;
 
     @Autowired
@@ -64,7 +71,7 @@ class ReservationServiceTest {
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));
         ReservationHoldRequest request = createHoldRequest(schedule.getId(), scheduleSeat.getId());
 
-        ReservationResponse response = reservationService.holdWithConditionalUpdate(member.getId(), request);
+        ReservationResponse response = reservationConcurrencyExperimentService.holdWithConditionalUpdate(member.getId(), request);
 
         Reservation reservation = reservationRepository.findById(response.id()).orElseThrow();
 
@@ -81,7 +88,7 @@ class ReservationServiceTest {
         Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));
-        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+        ReservationResponse holdResponse = reservationConcurrencyExperimentService.holdWithConditionalUpdate(
                 member.getId(),
                 createHoldRequest(schedule.getId(), scheduleSeat.getId())
         );
@@ -100,7 +107,7 @@ class ReservationServiceTest {
         Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));
-        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+        ReservationResponse holdResponse = reservationConcurrencyExperimentService.holdWithConditionalUpdate(
                 member.getId(),
                 createHoldRequest(schedule.getId(), scheduleSeat.getId())
         );
@@ -123,7 +130,7 @@ class ReservationServiceTest {
         Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));
-        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+        ReservationResponse holdResponse = reservationConcurrencyExperimentService.holdWithConditionalUpdate(
                 member.getId(),
                 createHoldRequest(schedule.getId(), scheduleSeat.getId())
         );
@@ -141,7 +148,7 @@ class ReservationServiceTest {
         Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));
-        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+        ReservationResponse holdResponse = reservationConcurrencyExperimentService.holdWithConditionalUpdate(
                 member.getId(),
                 createHoldRequest(schedule.getId(), scheduleSeat.getId())
         );
@@ -162,7 +169,7 @@ class ReservationServiceTest {
         Member otherMember = memberRepository.save(Member.create("member2", "1234", "test", "01022222222"));
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));
-        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+        ReservationResponse holdResponse = reservationConcurrencyExperimentService.holdWithConditionalUpdate(
                 member.getId(),
                 createHoldRequest(schedule.getId(), scheduleSeat.getId())
         );
@@ -178,7 +185,7 @@ class ReservationServiceTest {
         Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));
-        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+        ReservationResponse holdResponse = reservationConcurrencyExperimentService.holdWithConditionalUpdate(
                 member.getId(),
                 createHoldRequest(schedule.getId(), scheduleSeat.getId())
         );
@@ -199,7 +206,7 @@ class ReservationServiceTest {
         EventSchedule schedule = eventScheduleRepository.save(
                 EventSchedule.create(event.getId(), startsAt, startsAt.plusHours(2)));
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));
-        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+        ReservationResponse holdResponse = reservationConcurrencyExperimentService.holdWithConditionalUpdate(
                 member.getId(),
                 createHoldRequest(schedule.getId(), scheduleSeat.getId())
         );
@@ -220,7 +227,7 @@ class ReservationServiceTest {
         Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));
-        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+        ReservationResponse holdResponse = reservationConcurrencyExperimentService.holdWithConditionalUpdate(
                 member.getId(),
                 createHoldRequest(schedule.getId(), scheduleSeat.getId())
         );
@@ -239,7 +246,7 @@ class ReservationServiceTest {
         Member otherMember = memberRepository.save(Member.create("member2", "1234", "test", "01022222222"));
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));
-        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+        ReservationResponse holdResponse = reservationConcurrencyExperimentService.holdWithConditionalUpdate(
                 member.getId(),
                 createHoldRequest(schedule.getId(), scheduleSeat.getId())
         );
@@ -256,9 +263,9 @@ class ReservationServiceTest {
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));
         ReservationHoldRequest request = createHoldRequest(schedule.getId(), scheduleSeat.getId());
-        reservationService.holdWithConditionalUpdate(member.getId(), request);
+        reservationConcurrencyExperimentService.holdWithConditionalUpdate(member.getId(), request);
 
-        assertThatThrownBy(() -> reservationService.holdWithConditionalUpdate(member.getId(), request))
+        assertThatThrownBy(() -> reservationConcurrencyExperimentService.holdWithConditionalUpdate(member.getId(), request))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("Schedule seat is not available.");
     }
@@ -270,7 +277,7 @@ class ReservationServiceTest {
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));
         ReservationHoldRequest request = createHoldRequest(schedule.getId(), scheduleSeat.getId());
 
-        assertThatThrownBy(() -> reservationService.holdWithConditionalUpdate(1000L, request))
+        assertThatThrownBy(() -> reservationConcurrencyExperimentService.holdWithConditionalUpdate(1000L, request))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Member not found.");
     }
@@ -282,7 +289,7 @@ class ReservationServiceTest {
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(1L, "A1", 10000L));
         ReservationHoldRequest request = createHoldRequest(1000L, scheduleSeat.getId());
 
-        assertThatThrownBy(() -> reservationService.holdWithConditionalUpdate(member.getId(), request))
+        assertThatThrownBy(() -> reservationConcurrencyExperimentService.holdWithConditionalUpdate(member.getId(), request))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Event schedule not found.");
     }
@@ -293,7 +300,7 @@ class ReservationServiceTest {
         Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));
-        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+        ReservationResponse holdResponse = reservationConcurrencyExperimentService.holdWithConditionalUpdate(
                 member.getId(),
                 createHoldRequest(schedule.getId(), scheduleSeat.getId())
         );
@@ -301,7 +308,7 @@ class ReservationServiceTest {
         reservationService.confirmPaid(member.getId(), holdResponse.id());
         Payment payment = savedCancelingPayment(member.getId(), holdResponse.id());
 
-        Payment result = reservationService.finalizeRefund(payment.getId());
+        Payment result = paymentReservationFinalizer.finalizeRefund(payment.getId());
 
         Reservation reservation = reservationRepository.findById(holdResponse.id()).orElseThrow();
         ScheduleSeat refundedSeat = scheduleSeatRepository.findById(scheduleSeat.getId()).orElseThrow();
@@ -317,7 +324,7 @@ class ReservationServiceTest {
         Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));
-        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+        ReservationResponse holdResponse = reservationConcurrencyExperimentService.holdWithConditionalUpdate(
                 member.getId(),
                 createHoldRequest(schedule.getId(), scheduleSeat.getId())
         );
@@ -325,8 +332,8 @@ class ReservationServiceTest {
         reservationService.confirmPaid(member.getId(), holdResponse.id());
         Payment payment = savedCancelingPayment(member.getId(), holdResponse.id());
 
-        reservationService.finalizeRefund(payment.getId());
-        Payment result = reservationService.finalizeRefund(payment.getId());
+        paymentReservationFinalizer.finalizeRefund(payment.getId());
+        Payment result = paymentReservationFinalizer.finalizeRefund(payment.getId());
 
         Reservation reservation = reservationRepository.findById(holdResponse.id()).orElseThrow();
         ScheduleSeat refundedSeat = scheduleSeatRepository.findById(scheduleSeat.getId()).orElseThrow();
@@ -342,14 +349,14 @@ class ReservationServiceTest {
         Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));
-        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+        ReservationResponse holdResponse = reservationConcurrencyExperimentService.holdWithConditionalUpdate(
                 member.getId(),
                 createHoldRequest(schedule.getId(), scheduleSeat.getId())
         );
         paymentPending(holdResponse.id());
         Payment payment = paymentRepository.save(approvedPayment(member.getId(), holdResponse.id()));
 
-        Payment result = reservationService.finalizeApprovedPayment(payment.getId());
+        Payment result = paymentReservationFinalizer.finalizeApprovedPayment(payment.getId());
 
         Reservation reservation = reservationRepository.findById(holdResponse.id()).orElseThrow();
         ScheduleSeat reservedSeat = scheduleSeatRepository.findById(scheduleSeat.getId()).orElseThrow();
@@ -365,7 +372,7 @@ class ReservationServiceTest {
         Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));
-        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+        ReservationResponse holdResponse = reservationConcurrencyExperimentService.holdWithConditionalUpdate(
                 member.getId(),
                 createHoldRequest(schedule.getId(), scheduleSeat.getId())
         );
@@ -375,7 +382,7 @@ class ReservationServiceTest {
                 PaymentCancellationType.FULFILLMENT_COMPENSATION
         );
 
-        Payment result = reservationService.finalizeFulfillmentCompensation(payment.getId());
+        Payment result = paymentReservationFinalizer.finalizeFulfillmentCompensation(payment.getId());
 
         Reservation reservation = reservationRepository.findById(holdResponse.id()).orElseThrow();
         ScheduleSeat releasedSeat = scheduleSeatRepository.findById(scheduleSeat.getId()).orElseThrow();
@@ -391,7 +398,7 @@ class ReservationServiceTest {
         Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));
-        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+        ReservationResponse holdResponse = reservationConcurrencyExperimentService.holdWithConditionalUpdate(
                 member.getId(),
                 createHoldRequest(schedule.getId(), scheduleSeat.getId())
         );
@@ -404,7 +411,7 @@ class ReservationServiceTest {
         expiredReservation.expire();
         scheduleSeat.hold();
 
-        Payment result = reservationService.finalizeFulfillmentCompensation(payment.getId());
+        Payment result = paymentReservationFinalizer.finalizeFulfillmentCompensation(payment.getId());
 
         Reservation reservation = reservationRepository.findById(holdResponse.id()).orElseThrow();
         ScheduleSeat currentSeat = scheduleSeatRepository.findById(scheduleSeat.getId()).orElseThrow();
@@ -420,14 +427,14 @@ class ReservationServiceTest {
         Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));
-        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+        ReservationResponse holdResponse = reservationConcurrencyExperimentService.holdWithConditionalUpdate(
                 member.getId(),
                 createHoldRequest(schedule.getId(), scheduleSeat.getId())
         );
         paymentPending(holdResponse.id());
         Payment payment = savedConfirmingPayment(member.getId(), holdResponse.id());
 
-        Payment result = reservationService.releaseConfirmFailed(payment.getId());
+        Payment result = paymentReservationFinalizer.releaseConfirmFailed(payment.getId());
 
         Reservation reservation = reservationRepository.findById(holdResponse.id()).orElseThrow();
         ScheduleSeat seat = scheduleSeatRepository.findById(scheduleSeat.getId()).orElseThrow();
@@ -444,15 +451,15 @@ class ReservationServiceTest {
         Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));
-        ReservationResponse holdResponse = reservationService.holdWithConditionalUpdate(
+        ReservationResponse holdResponse = reservationConcurrencyExperimentService.holdWithConditionalUpdate(
                 member.getId(),
                 createHoldRequest(schedule.getId(), scheduleSeat.getId())
         );
         paymentPending(holdResponse.id());
         Payment payment = savedConfirmingPayment(member.getId(), holdResponse.id());
 
-        reservationService.releaseConfirmFailed(payment.getId());
-        Payment result = reservationService.releaseConfirmFailed(payment.getId());
+        paymentReservationFinalizer.releaseConfirmFailed(payment.getId());
+        Payment result = paymentReservationFinalizer.releaseConfirmFailed(payment.getId());
 
         Reservation reservation = reservationRepository.findById(holdResponse.id()).orElseThrow();
 

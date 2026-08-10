@@ -1,6 +1,7 @@
 package com.eventticketing.controller;
 
 import com.eventticketing.domain.payment.PaymentConfirmOutcome;
+import com.eventticketing.domain.payment.PaymentQueryService;
 import com.eventticketing.domain.payment.PaymentService;
 import com.eventticketing.dto.payment.PaymentConfirmRequest;
 import com.eventticketing.dto.payment.PaymentReadyRequest;
@@ -30,6 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class PaymentController {
 
     private final PaymentService paymentService;
+    private final PaymentQueryService paymentQueryService;
 
     @PostMapping("/payments/toss/ready")
     public ApiResponse<PaymentReadyResponse> ready(
@@ -68,7 +70,7 @@ public class PaymentController {
             @AuthenticationPrincipal MemberPrincipal principal,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
     ) {
-        return ApiResponse.ok(paymentService.getMyPayments(principal.memberId(), pageable));
+        return ApiResponse.ok(paymentQueryService.getMyPayments(principal.memberId(), pageable));
     }
 
     @GetMapping("/payments/{paymentId}")
@@ -76,6 +78,6 @@ public class PaymentController {
             @AuthenticationPrincipal MemberPrincipal principal,
             @PathVariable Long paymentId
     ) {
-        return ApiResponse.ok(paymentService.getPayment(principal.memberId(), paymentId));
+        return ApiResponse.ok(paymentQueryService.getPayment(principal.memberId(), paymentId));
     }
 }

@@ -5,33 +5,23 @@ import com.eventticketing.domain.payment.gateway.PaymentGateway;
 import com.eventticketing.domain.payment.gateway.PaymentLookupResult;
 import com.eventticketing.domain.payment.failure.PaymentFailureType;
 import com.eventticketing.domain.reservation.Reservation;
-import com.eventticketing.domain.reservation.ReservationDisplayResolver;
 import com.eventticketing.domain.reservation.ReservationRepository;
-import com.eventticketing.domain.reservation.ReservationService;
 import com.eventticketing.domain.scheduleseat.ScheduleSeat;
 import com.eventticketing.domain.scheduleseat.ScheduleSeatRepository;
 import com.eventticketing.dto.payment.PaymentConfirmRequest;
 import com.eventticketing.dto.payment.PaymentReadyRequest;
 import com.eventticketing.dto.payment.PaymentReadyResponse;
 import com.eventticketing.dto.payment.PaymentResponse;
-import com.eventticketing.dto.payment.PaymentSummaryResponse;
-import com.eventticketing.dto.reservation.ReservationDisplay;
-import com.eventticketing.global.response.PageResponse;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -46,10 +36,9 @@ public class PaymentService {
 
     private final PaymentRepository paymentRepository;
     private final ReservationRepository reservationRepository;
-    private final ReservationService reservationService;
+    private final PaymentReservationFinalizer paymentReservationFinalizer;
     private final PaymentGateway paymentGateway;
     private final PaymentTransactionService paymentTransactionService;
-    private final ReservationDisplayResolver reservationDisplayResolver;
     private final ScheduleSeatRepository scheduleSeatRepository;
     private final PaymentMetrics paymentMetrics;
 
@@ -173,44 +162,16 @@ public class PaymentService {
         return PaymentResponse.from(canceledPayment);
     }
 
-    @Transactional(readOnly = true)
-    public PageResponse<PaymentSummaryResponse> getMyPayments(Long memberId, Pageable pageable) {
-        Page<Payment> payments = paymentRepository.findAllByMemberId(memberId, pageable);
-
-        List<Long> reservationIds = payments.getContent().stream()
-                .map(Payment::getReservationId)
-                .distinct()
-                .toList();
-        Map<Long, Reservation> reservations = reservationRepository.findAllById(reservationIds).stream()
-                .collect(Collectors.toMap(Reservation::getId, Function.identity()));
-        Map<Long, ReservationDisplay> displays =
-                reservationDisplayResolver.resolve(List.copyOf(reservations.values()));
-
-        return PageResponse.from(payments.map(payment -> {
-            Reservation reservation = reservations.get(payment.getReservationId());
-            ReservationDisplay display = reservation == null ? null : displays.get(reservation.getId());
-            return PaymentSummaryResponse.of(payment, display);
-        }));
-    }
-
-    @Transactional(readOnly = true)
-    public PaymentResponse getPayment(Long memberId, Long paymentId) {
-        Payment payment = paymentRepository.findByIdAndMemberId(paymentId, memberId)
-                .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
-
-        return PaymentResponse.from(payment);
-    }
-
     private Payment finalizeRefundWithRetry(Long paymentId) {
-        return retryOnTransient(() -> reservationService.finalizeRefund(paymentId));
+        return retryOnTransient(() -> paymentReservationFinalizer.finalizeRefund(paymentId));
     }
 
     private Payment finalizeApprovedPaymentWithRetry(Long paymentId) {
-        return retryOnTransient(() -> reservationService.finalizeApprovedPayment(paymentId));
+        return retryOnTransient(() -> paymentReservationFinalizer.finalizeApprovedPayment(paymentId));
     }
 
     private Payment finalizeFulfillmentCompensationWithRetry(Long paymentId) {
-        return retryOnTransient(() -> reservationService.finalizeFulfillmentCompensation(paymentId));
+        return retryOnTransient(() -> paymentReservationFinalizer.finalizeFulfillmentCompensation(paymentId));
     }
 
     // 일시적 실패에 한해 짧게 재시도한다. 비즈니스 상태 오류는 재시도하지 않는다.
@@ -317,7 +278,7 @@ public class PaymentService {
 
     private void releaseConfirmFailedAfterGatewayException(Long paymentId, RuntimeException originalException) {
         try {
-            reservationService.releaseConfirmFailed(paymentId);
+            paymentReservationFinalizer.releaseConfirmFailed(paymentId);
         } catch (RuntimeException releaseException) {
             originalException.addSuppressed(releaseException);
         }

@@ -63,8 +63,6 @@ class ReservationServiceRedisTest {
     void setUp() {
         reservationService = new ReservationService(
                 reservationRepository,
-                memberRepository,
-                eventScheduleRepository,
                 scheduleSeatRepository,
                 redisTemplate,
                 paymentRepository,

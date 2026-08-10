@@ -2,6 +2,7 @@ package com.eventticketing.controller;
 
 import com.eventticketing.domain.payment.PaymentConfirmOutcome;
 import com.eventticketing.domain.payment.PaymentProvider;
+import com.eventticketing.domain.payment.PaymentQueryService;
 import com.eventticketing.domain.payment.PaymentService;
 import com.eventticketing.domain.payment.PaymentStatus;
 import com.eventticketing.dto.payment.PaymentReadyResponse;
@@ -42,6 +43,9 @@ class PaymentControllerTest {
 
     @MockitoBean
     private PaymentService paymentService;
+
+    @MockitoBean
+    private PaymentQueryService paymentQueryService;
 
     @MockitoBean
     private JwtAuthenticationFilter jwtAuthenticationFilter;
@@ -207,7 +211,7 @@ class PaymentControllerTest {
                 LocalDateTime.of(2026, 5, 10, 19, 0), "Spring Concert",
                 "A", "1", "1", VenueSeatType.VIP
         );
-        when(paymentService.getMyPayments(eq(1L), any()))
+        when(paymentQueryService.getMyPayments(eq(1L), any()))
                 .thenReturn(new PageResponse<>(List.of(payment), 0, 20, 1, 1, false));
 
         //when then
@@ -218,7 +222,7 @@ class PaymentControllerTest {
                 .andExpect(jsonPath("$.data.content[0].eventTitle").value("Spring Concert"))
                 .andExpect(jsonPath("$.data.totalElements").value(1));
 
-        verify(paymentService).getMyPayments(eq(1L), any());
+        verify(paymentQueryService).getMyPayments(eq(1L), any());
     }
 
     @DisplayName("결제 상세 조회 API 호출에 성공한다")
@@ -227,7 +231,7 @@ class PaymentControllerTest {
         //given
         MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
         SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
-        when(paymentService.getPayment(1L, 10L))
+        when(paymentQueryService.getPayment(1L, 10L))
                 .thenReturn(new PaymentResponse(
                         10L, 1L, "order-1", "payment-key", 10000L,
                         PaymentStatus.APPROVED, PaymentProvider.TOSS
@@ -239,7 +243,7 @@ class PaymentControllerTest {
                 .andExpect(jsonPath("$.data.paymentId").value(10L))
                 .andExpect(jsonPath("$.data.orderId").value("order-1"));
 
-        verify(paymentService).getPayment(1L, 10L);
+        verify(paymentQueryService).getPayment(1L, 10L);
     }
 
     private UsernamePasswordAuthenticationToken authenticationToken(MemberPrincipal principal) {
