@@ -93,8 +93,13 @@ CANCEL_FAILED는 PG 취소 호출 자체가 반복 실패한 상태라 자동 �
 
 구현 필요:
 
-- Toss 취소 멱등성 검증 (Toss 실연동 영역)
+- 결제별로 재사용하는 고정 `Idempotency-Key`를 저장하고 Toss 취소 요청에 전달
+- Toss 취소 멱등성 검증 (자동 스케줄러·수동 복구·다중 인스턴스의 중복 실행 포함)
+- 복구 대상을 한 작업자만 처리하도록 claim/조건부 상태 전이 또는 잠금 정책 추가
 - 이미 취소된 결제 응답 처리 (Toss 실연동 영역)
+- 취소 응답의 `paymentKey`·`orderId`·`totalAmount`·최종 상태를 로컬 결제와 대조한 뒤 후처리
+- 일반 환불·보상 취소·복구 취소가 동일한 응답 검증 경로를 사용하도록 통일
+- 스케줄러와 수동 복구가 동시에 같은 결제를 처리하는 동시성 테스트
 - `CANCEL_FAILED` 자체를 다시 자동 취소하는 재구동 스케줄러
 - `manualReviewRequired` 해제(재개) 운영 API
 
@@ -177,7 +182,7 @@ CANCEL_FAILED는 PG 취소 호출 자체가 반복 실패한 상태라 자동 �
 상태:
 
 ```text
-미구현
+구현 완료
 ```
 
 대상:
@@ -185,10 +190,10 @@ CANCEL_FAILED는 PG 취소 호출 자체가 반복 실패한 상태라 자동 �
 - `POST /reservations/conditional/hold`
 - `POST /reservations/pessimistic/hold`
 
-구현 방향:
+구현 내용:
 
 - 운영 기본 API는 Redis 기반 선점만 유지
-- 비교용 API는 dev/test profile 전용 컨트롤러로 분리
+- 비교용 API는 `local`/`test` profile 전용 컨트롤러로 분리
 
 ### 6. 운영 DB 전환과 마이그레이션
 
@@ -463,15 +468,46 @@ Redis 선점이 1차 관문이므로 다른 사용자가 같은 좌석을 다시
 원인이 다르므로 커밋은 분리한다.
 ```
 
+### 13. 권한 개발 전 회원 인증 정합성 보강
+
+상태:
+
+```text
+부분 구현 (티어 H 포함)
+```
+
+문제:
+
+```text
+회원 탈퇴는 Member.status만 DELETED로 바꾸고 현재 refresh/access token 자체를 폐기하지 않는다.
+현재 JWT 필터의 회원 상태·tokenVersion 대조로 기존 access token 사용은 차단되지만 Redis 토큰 정리는 남아 있다.
+회원가입의 loginId 중복 검사는 조회 후 저장 방식이며 DB unique 제약이 없어 동시 가입을 막지 못한다.
+```
+
+구현 필요:
+
+- 회원 탈퇴 시 Redis refresh token 삭제
+- 탈퇴 요청에 사용한 access token 블랙리스트 등록
+- 비밀번호 변경 시 기존 세션을 유지할지 전부 폐기할지 정책 결정
+- `member.login_id`에 `nullable = false`와 DB unique constraint 추가
+- 동시 회원가입 unique 위반을 일관된 409 응답으로 변환
+- 탈퇴 직후 기존 access token으로 보호 API 접근이 거부되는 통합 테스트
+- 동일 loginId 동시 가입 시 한 건만 성공하는 동시성 테스트
+
+구현됨:
+
+- 인증 요청마다 회원 활성 상태와 JWT `tokenVersion`을 DB 값과 비교
+- 탈퇴 회원의 기존 access token 즉시 거부
+- 관리자 권한 변경 전 access token 즉시 거부
+
 ### 권장 구현 순서
 
 ```text
-1. transient 예약 확정 자동 복구 정책(B안) 확정
-2. USER/ADMIN role 및 관리자 API 권한 분리
-3. 관리자 복구 대상·실패 이력 조회
+1. Toss 취소 멱등키·응답 검증·복구 작업 claim
+2. 회원 탈퇴 토큰 폐기와 loginId DB unique 제약
+3. 예약 확정 Redis 선점 키 삭제를 커밋 이후로 이동
 4. 자동 복구 상한 초과 대상의 관리자 최종 수동 환불
-5. 관리자 작업 감사 로그
-6. PaymentLedgerEntry 승인·환불 원장
-7. 기간·이벤트·회차별 매출 집계
-8. 단건 PG 대사
+5. PaymentLedgerEntry 승인·환불 원장
+6. 기간·이벤트·회차별 매출 집계
+7. 단건 PG 대사
 ```
