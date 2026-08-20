@@ -6,6 +6,7 @@ import com.eventticketing.domain.payment.failure.PaymentFailureType;
 import com.eventticketing.domain.payment.gateway.PaymentMethodDetails;
 import com.eventticketing.domain.reservation.Reservation;
 import com.eventticketing.domain.reservation.ReservationRepository;
+import com.eventticketing.domain.reservation.ReservationStatus;
 import com.eventticketing.dto.payment.PaymentConfirmRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -14,6 +15,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -31,11 +34,30 @@ public class PaymentTransactionService {
         if (!payment.getAmount().equals(request.amount())) {
             throw new IllegalArgumentException("Payment amount does not match.");
         }
-        payment.confirming(request.paymentKey());
-
         Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(payment.getReservationId(), memberId)
                 .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
-        reservation.paymentPending();
+
+        boolean gatewayConfirmRequired;
+        if (payment.getStatus() == PaymentStatus.READY) {
+            payment.confirming(request.paymentKey());
+            reservation.paymentPending();
+            gatewayConfirmRequired = true;
+        } else if (payment.getStatus() == PaymentStatus.CONFIRMING) {
+            validateSamePaymentKey(payment, request.paymentKey());
+            if (reservation.getStatus() != ReservationStatus.PAYMENT_PENDING) {
+                throw new IllegalStateException("Confirming payment reservation is not payment pending.");
+            }
+            gatewayConfirmRequired = false;
+        } else if (payment.getStatus() == PaymentStatus.APPROVED) {
+            validateSamePaymentKey(payment, request.paymentKey());
+            if (reservation.getStatus() != ReservationStatus.PAYMENT_PENDING
+                    && reservation.getStatus() != ReservationStatus.RESERVED) {
+                throw new IllegalStateException("Approved payment reservation cannot be finalized.");
+            }
+            gatewayConfirmRequired = false;
+        } else {
+            throw new IllegalStateException("Payment cannot be confirmed in the current status.");
+        }
 
         return new PaymentConfirmOperation(
                 payment.getId(),
@@ -43,24 +65,69 @@ public class PaymentTransactionService {
                 payment.getReservationId(),
                 payment.getOrderId(),
                 request.paymentKey(),
-                payment.getAmount()
+                payment.getAmount(),
+                payment,
+                gatewayConfirmRequired
         );
+    }
+
+    private void validateSamePaymentKey(Payment payment, String paymentKey) {
+        if (!Objects.equals(payment.getPaymentKey(), paymentKey)) {
+            throw new IllegalArgumentException("Payment key does not match.");
+        }
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public PaymentRefundOperation startRefund(Long memberId, Long reservationId) {
+        // 환불 마무리/복구와 같은 payment -> reservation 순서로 잠가 교차 요청의 데드락을 피한다.
+        Payment payment = paymentRepository.findFirstByReservationIdAndMemberIdAndStatusInOrderByCreatedAtDesc(
+                        reservationId,
+                        memberId,
+                        List.of(
+                                PaymentStatus.APPROVED,
+                                PaymentStatus.CANCELING,
+                                PaymentStatus.CANCELED,
+                                PaymentStatus.CANCEL_FAILED
+                        )
+                )
+                .orElseThrow(() -> new IllegalStateException("Refundable payment not found."));
         Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(reservationId, memberId)
                 .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
-        reservation.validateRefundable();
 
-        Payment payment = paymentRepository.findByReservationIdAndStatus(reservationId, PaymentStatus.APPROVED)
-                .orElseThrow(() -> new IllegalStateException("Approved payment not found."));
-        payment.canceling(PaymentCancellationType.USER_REFUND);
+        boolean gatewayCancelRequired;
+        if (payment.getStatus() == PaymentStatus.APPROVED) {
+            reservation.validateRefundable();
+            payment.canceling(PaymentCancellationType.USER_REFUND);
+            gatewayCancelRequired = true;
+        } else if (payment.getStatus() == PaymentStatus.CANCELING) {
+            validateUserRefund(payment);
+            if (reservation.getStatus() != ReservationStatus.RESERVED) {
+                throw new IllegalStateException("Canceling payment reservation is not reserved.");
+            }
+            gatewayCancelRequired = false;
+        } else if (payment.getStatus() == PaymentStatus.CANCELED) {
+            validateUserRefund(payment);
+            if (reservation.getStatus() != ReservationStatus.REFUNDED) {
+                throw new IllegalStateException("Canceled payment reservation is not refunded.");
+            }
+            gatewayCancelRequired = false;
+        } else {
+            validateUserRefund(payment);
+            throw new IllegalStateException("Payment refund requires manual review.");
+        }
 
         return new PaymentRefundOperation(
                 payment.getId(),
-                payment.getPaymentKey()
+                payment.getPaymentKey(),
+                payment,
+                gatewayCancelRequired
         );
+    }
+
+    private void validateUserRefund(Payment payment) {
+        if (payment.getCancellationType() != PaymentCancellationType.USER_REFUND) {
+            throw new IllegalStateException("Payment is not a user refund.");
+        }
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)

@@ -1,6 +1,7 @@
 package com.eventticketing.controller;
 
 import com.eventticketing.domain.payment.PaymentConfirmOutcome;
+import com.eventticketing.domain.payment.PaymentRefundOutcome;
 import com.eventticketing.domain.payment.PaymentProvider;
 import com.eventticketing.domain.payment.PaymentQueryService;
 import com.eventticketing.domain.payment.PaymentService;
@@ -175,7 +176,7 @@ class PaymentControllerTest {
         MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
         SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
         when(paymentService.refund(eq(1L), eq(1L)))
-                .thenReturn(new PaymentResponse(
+                .thenReturn(new PaymentRefundOutcome(new PaymentResponse(
                         10L,
                         1L,
                         "order-1",
@@ -183,7 +184,7 @@ class PaymentControllerTest {
                         10000L,
                         PaymentStatus.CANCELED,
                         PaymentProvider.TOSS
-                ));
+                ), true));
 
         //when then
         mockMvc.perform(post("/payments/toss/refund")
@@ -198,6 +199,33 @@ class PaymentControllerTest {
                 .andExpect(jsonPath("$.data.status").value("CANCELED"));
 
         verify(paymentService).refund(eq(1L), eq(1L));
+    }
+
+    @DisplayName("환불 복구가 진행 중이면 202를 반환한다")
+    @Test
+    void refund_pendingRecovery() throws Exception {
+        MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
+        SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
+        when(paymentService.refund(1L, 1L))
+                .thenReturn(new PaymentRefundOutcome(new PaymentResponse(
+                        10L,
+                        1L,
+                        "order-1",
+                        "payment-key",
+                        10000L,
+                        PaymentStatus.CANCELING,
+                        PaymentProvider.TOSS
+                ), false));
+
+        mockMvc.perform(post("/payments/toss/refund")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "reservationId": 1
+                                }
+                                """))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.status").value("CANCELING"));
     }
 
     @DisplayName("내 결제 목록 조회 API 호출에 성공한다")

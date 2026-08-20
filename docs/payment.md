@@ -125,6 +125,12 @@ Toss 승인 왕복 중 `holdExpiredAt`이 지나더라도 예약 확정 단계�
 Toss confirm 요청 중 프로세스가 종료되거나 결과가 불명확하면,
 `CONFIRMING` 복구 스케줄러가 Toss 결제 조회로 실제 승인 여부를 확인합니다.
 
+동일한 `memberId + orderId + paymentKey + amount`로 confirm이 재호출되면 PG 승인을 중복 호출하지
+않습니다. 이미 `APPROVED`면 예약 확정만 멱등하게 재개하고, `CONFIRMING`이면 PG 조회에서 `DONE`이
+확인된 경우에만 승인·예약 확정을 이어갑니다. 첫 승인 요청과 경합 중인 즉시 조회에서는
+`NOT_FOUND`도 일시적일 수 있으므로, `DONE` 이외의 결과는 상태를 되돌리지 않고 202로 유지합니다.
+기존 결제와 `paymentKey` 또는 금액이 다른 재요청은 거절합니다.
+
 ## Fulfillment Failure
 
 Toss 승인은 성공했지만 내부 예약 확정이 실패할 수 있습니다. 이때 **원인이 일시적인지 영구적인지에 따라
@@ -179,11 +185,12 @@ PG 취소가 성공했지만 로컬 보상 마무리가 실패하면 결제는 `
 
 ```text
 200 OK        결제 승인 + 예약 확정까지 완료
-202 ACCEPTED  결제 승인 완료, 예약 확정은 자동 복구 진행 중
+202 ACCEPTED  PG 승인 확인 또는 예약 확정이 진행 중
 ```
 
 응답 본문 형식은 두 경우가 같습니다. 클라이언트는 202를 받으면 `GET /reservations/{reservationId}`를
-폴링해 `RESERVED` 전환을 확인합니다. 202를 실패로 처리하면 안 됩니다.
+폴링해 `RESERVED` 전환을 확인합니다. 본문의 결제 상태는 PG 승인 확인 중이면 `CONFIRMING`, 승인 후
+예약 확정 복구 중이면 `APPROVED`입니다. 202를 실패로 처리하면 안 됩니다.
 
 ## Cancel Failure
 
@@ -217,6 +224,18 @@ APPROVED
 `confirm`과 동일하게 `refund`는 외부 PG 호출을 트랜잭션 밖에 둡니다. PG 취소 성공 뒤 로컬 정합성
 마무리(`Payment CANCELED + Reservation REFUNDED + ScheduleSeat AVAILABLE`)는 한 트랜잭션으로 처리합니다.
 
+동일 예약의 환불 재요청은 결제 상태에 따라 멱등하게 응답합니다.
+
+```text
+APPROVED + RESERVED   -> 첫 요청만 CANCELING 전환 후 PG 취소 호출
+CANCELING             -> PG 취소를 중복 호출하지 않고 202
+CANCELED + REFUNDED   -> 기존 완료 결과로 200
+CANCEL_FAILED         -> 자동 재취소하지 않고 수동 검토 오류
+```
+
+환불 시작과 로컬 마무리 모두 결제 행을 먼저, 예약 행을 다음으로 잠가 재요청·복구 경합의 잠금 순서를
+통일합니다. `CANCELING`을 안전하게 PG에 재호출하는 기능은 고정 멱등키 도입 후 복구 경로가 담당합니다.
+
 순서 원칙:
 
 ```text
@@ -242,7 +261,8 @@ FULFILLMENT_COMPENSATION
 ```text
 RESERVED가 아닌 예약은 환불할 수 없다. (Only reserved reservation can be refunded.)
 APPROVED 결제가 없으면 환불할 수 없다. (Approved payment not found.)
-이미 환불된 예약을 다시 환불 요청하면 RESERVED가 아니므로 환불 전에 막힌다. (멱등)
+이미 환불된 예약을 다시 환불 요청하면 기존 `CANCELED` 결과를 반환하므로 성공 응답 유실 후에도
+사용자에게 실제 환불 결과가 전달됩니다.
 ```
 
 남은 한계:

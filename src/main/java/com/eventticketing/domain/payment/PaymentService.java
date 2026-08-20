@@ -95,6 +95,13 @@ public class PaymentService {
     public PaymentConfirmOutcome confirm(Long memberId, PaymentConfirmRequest request) {
         PaymentConfirmOperation operation = paymentTransactionService.startConfirm(memberId, request);
 
+        if (!operation.gatewayConfirmRequired()) {
+            if (operation.payment().getStatus() == PaymentStatus.APPROVED) {
+                return finalizeApprovedOperation(operation, operation.payment());
+            }
+            return recoverAlreadyConfirming(operation);
+        }
+
         PaymentConfirmResult result;
         try {
             result = paymentGateway.confirm(
@@ -117,35 +124,18 @@ public class PaymentService {
                 result.methodDetails()
         );
 
-        try {
-            finalizeApprovedPaymentWithRetry(operation.paymentId());
-        } catch (RuntimeException exception) {
-            if (PaymentFailureClassifier.isTransient(exception)) {
-                // 짧은 즉시 재시도(약 300ms)가 소진됐다고 해서 이미 승인된 결제를 취소하면, 몇 초만
-                // 기다리면 확정됐을 건을 강제 환불하게 된다. 결제는 APPROVED, 예약은 PAYMENT_PENDING
-                // 으로 남겨 recoverStuckApprovals 가 백오프 재시도로 이어받는다.
-                // finalizeApprovedPayment 는 예약이 이미 RESERVED 면 그대로 반환하므로 재시도해도 안전하다.
-                log.warn("Transient failure while finalizing approved payment {} (reservation {}). "
-                                + "Left as APPROVED for recovery.",
-                        operation.paymentId(), approvedPayment.getReservationId(), exception);
-                paymentTransactionService.recordFailure(
-                        operation.paymentId(), PaymentFailureType.FULFILLMENT_FAILED, exception);
-                paymentMetrics.confirmPendingRecovery();
-                return PaymentConfirmOutcome.pendingRecovery(approvedPayment);
-            }
-
-            paymentTransactionService.markFulfillmentFailed(operation.paymentId());
-            paymentTransactionService.recordFailure(operation.paymentId(), PaymentFailureType.FULFILLMENT_FAILED, exception);
-            cancelAfterFulfillmentFailed(operation.paymentId(), result.paymentKey(), exception);
-            throw exception;
-        }
-
-        paymentMetrics.confirmFinalized();
-        return PaymentConfirmOutcome.finalized(approvedPayment);
+        return finalizeApprovedOperation(operation, approvedPayment);
     }
 
-    public PaymentResponse refund(Long memberId, Long reservationId) {
+    public PaymentRefundOutcome refund(Long memberId, Long reservationId) {
         PaymentRefundOperation operation = paymentTransactionService.startRefund(memberId, reservationId);
+
+        if (!operation.gatewayCancelRequired()) {
+            if (operation.payment().getStatus() == PaymentStatus.CANCELED) {
+                return PaymentRefundOutcome.finalized(operation.payment());
+            }
+            return PaymentRefundOutcome.pendingRecovery(operation.payment());
+        }
 
         try {
             paymentGateway.cancel(operation.paymentKey(), REFUND_CANCEL_REASON);
@@ -159,7 +149,7 @@ public class PaymentService {
         // 여기서 실패하면 결제는 CANCELING으로 남고, 복구 스케줄러가 멱등 재취소로 마저 처리한다.
         Payment canceledPayment = finalizeRefundWithRetry(operation.paymentId());
 
-        return PaymentResponse.from(canceledPayment);
+        return PaymentRefundOutcome.finalized(canceledPayment);
     }
 
     private Payment finalizeRefundWithRetry(Long paymentId) {
@@ -172,6 +162,57 @@ public class PaymentService {
 
     private Payment finalizeFulfillmentCompensationWithRetry(Long paymentId) {
         return retryOnTransient(() -> paymentReservationFinalizer.finalizeFulfillmentCompensation(paymentId));
+    }
+
+    private PaymentConfirmOutcome finalizeApprovedOperation(
+            PaymentConfirmOperation operation,
+            Payment approvedPayment
+    ) {
+        try {
+            finalizeApprovedPaymentWithRetry(operation.paymentId());
+        } catch (RuntimeException exception) {
+            if (PaymentFailureClassifier.isTransient(exception)) {
+                log.warn("Transient failure while finalizing approved payment {} (reservation {}). "
+                                + "Left as APPROVED for recovery.",
+                        operation.paymentId(), approvedPayment.getReservationId(), exception);
+                paymentTransactionService.recordFailure(
+                        operation.paymentId(), PaymentFailureType.FULFILLMENT_FAILED, exception);
+                paymentMetrics.confirmPendingRecovery();
+                return PaymentConfirmOutcome.pendingRecovery(approvedPayment);
+            }
+
+            paymentTransactionService.markFulfillmentFailed(operation.paymentId());
+            paymentTransactionService.recordFailure(
+                    operation.paymentId(), PaymentFailureType.FULFILLMENT_FAILED, exception);
+            cancelAfterFulfillmentFailed(operation.paymentId(), operation.paymentKey(), exception);
+            throw exception;
+        }
+
+        paymentMetrics.confirmFinalized();
+        return PaymentConfirmOutcome.finalized(approvedPayment);
+    }
+
+    private PaymentConfirmOutcome recoverAlreadyConfirming(PaymentConfirmOperation operation) {
+        PaymentLookupResult lookupResult;
+        try {
+            lookupResult = paymentGateway.getPayment(operation.paymentKey());
+        } catch (RuntimeException exception) {
+            return PaymentConfirmOutcome.pendingRecovery(operation.payment());
+        }
+
+        if (lookupResult.isApproved()) {
+            validateLookupResult(operation, lookupResult);
+            Payment approvedPayment = paymentTransactionService.markApproved(
+                    operation.paymentId(),
+                    lookupResult.paymentKey(),
+                    lookupResult.methodDetails()
+            );
+            return finalizeApprovedOperation(operation, approvedPayment);
+        }
+
+        // 첫 confirm 요청이 아직 PG에서 처리 중이면 재요청의 즉시 조회가 NOT_FOUND/실패 상태를
+        // 일시적으로 볼 수 있다. 재호출 경로에서는 DONE만 확정하고 나머지는 복구 잡에 맡긴다.
+        return PaymentConfirmOutcome.pendingRecovery(operation.payment());
     }
 
     // 일시적 실패에 한해 짧게 재시도한다. 비즈니스 상태 오류는 재시도하지 않는다.
@@ -220,39 +261,7 @@ public class PaymentService {
                     lookupResult.paymentKey(),
                     lookupResult.methodDetails()
             );
-            try {
-                finalizeApprovedPaymentWithRetry(operation.paymentId());
-            } catch (RuntimeException fulfillmentException) {
-                if (PaymentFailureClassifier.isTransient(fulfillmentException)) {
-                    // 즉시 confirm 경로와 같은 분류기를 쓴다. 일시적 실패로는 승인된 결제를 취소하지 않고
-                    // APPROVED 로 남겨 recoverStuckApprovals 에 넘긴다.
-                    log.warn("Transient failure while finalizing approved payment {} (reservation {}) "
-                                    + "after gateway exception. Left as APPROVED for recovery.",
-                            operation.paymentId(), approvedPayment.getReservationId(), fulfillmentException);
-                    paymentTransactionService.recordFailure(
-                            operation.paymentId(),
-                            PaymentFailureType.FULFILLMENT_FAILED,
-                            fulfillmentException
-                    );
-                    paymentMetrics.confirmPendingRecovery();
-                    return PaymentConfirmOutcome.pendingRecovery(approvedPayment);
-                }
-
-                paymentTransactionService.markFulfillmentFailed(operation.paymentId());
-                paymentTransactionService.recordFailure(
-                        operation.paymentId(),
-                        PaymentFailureType.FULFILLMENT_FAILED,
-                        fulfillmentException
-                );
-                cancelAfterFulfillmentFailed(
-                        operation.paymentId(),
-                        lookupResult.paymentKey(),
-                        fulfillmentException
-                );
-                throw fulfillmentException;
-            }
-            paymentMetrics.confirmFinalized();
-            return PaymentConfirmOutcome.finalized(approvedPayment);
+            return finalizeApprovedOperation(operation, approvedPayment);
         }
 
         if (lookupResult.isFailed()) {

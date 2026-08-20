@@ -15,6 +15,9 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -52,8 +55,158 @@ class PaymentTransactionServiceTest {
         //then
         assertThat(operation.paymentId()).isEqualTo(10L);
         assertThat(operation.memberId()).isEqualTo(1L);
+        assertThat(operation.gatewayConfirmRequired()).isTrue();
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CONFIRMING);
         assertThat(payment.getPaymentKey()).isEqualTo("payment-key");
         assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.PAYMENT_PENDING);
+    }
+
+    @DisplayName("동일한 CONFIRMING 승인 요청은 PG confirm 재호출 없이 이어받는다")
+    @Test
+    void startConfirm_resumesConfirming() {
+        PaymentTransactionService service = service();
+        Payment payment = Payment.ready(1L, 2L, "order-1", 10000L, PaymentProvider.TOSS);
+        ReflectionTestUtils.setField(payment, "id", 10L);
+        payment.confirming("payment-key");
+        Reservation reservation = Reservation.hold(1L, 1L, 1L);
+        reservation.paymentPending();
+        PaymentConfirmRequest request = new PaymentConfirmRequest("payment-key", "order-1", 10000L);
+        when(paymentRepository.findByOrderIdAndMemberId("order-1", 1L)).thenReturn(Optional.of(payment));
+        when(reservationRepository.findByIdAndMemberIdForUpdate(2L, 1L)).thenReturn(Optional.of(reservation));
+
+        PaymentConfirmOperation operation = service.startConfirm(1L, request);
+
+        assertThat(operation.gatewayConfirmRequired()).isFalse();
+        assertThat(operation.payment()).isSameAs(payment);
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CONFIRMING);
+    }
+
+    @DisplayName("이미 확정된 APPROVED 승인 요청은 기존 결제를 반환하고 PG 재승인을 생략한다")
+    @Test
+    void startConfirm_resumesApprovedAndReserved() {
+        PaymentTransactionService service = service();
+        Payment payment = Payment.ready(1L, 2L, "order-1", 10000L, PaymentProvider.TOSS);
+        ReflectionTestUtils.setField(payment, "id", 10L);
+        payment.confirming("payment-key");
+        payment.approve("payment-key");
+        Reservation reservation = Reservation.hold(1L, 1L, 1L);
+        reservation.paymentPending();
+        reservation.confirmPaid();
+        PaymentConfirmRequest request = new PaymentConfirmRequest("payment-key", "order-1", 10000L);
+        when(paymentRepository.findByOrderIdAndMemberId("order-1", 1L)).thenReturn(Optional.of(payment));
+        when(reservationRepository.findByIdAndMemberIdForUpdate(2L, 1L)).thenReturn(Optional.of(reservation));
+
+        PaymentConfirmOperation operation = service.startConfirm(1L, request);
+
+        assertThat(operation.gatewayConfirmRequired()).isFalse();
+        assertThat(operation.payment()).isSameAs(payment);
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.APPROVED);
+        assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.RESERVED);
+    }
+
+    @DisplayName("승인 재요청의 paymentKey가 기존 요청과 다르면 거절한다")
+    @Test
+    void startConfirm_reentryWithDifferentPaymentKey_rejected() {
+        PaymentTransactionService service = service();
+        Payment payment = Payment.ready(1L, 2L, "order-1", 10000L, PaymentProvider.TOSS);
+        payment.confirming("original-key");
+        Reservation reservation = Reservation.hold(1L, 1L, 1L);
+        reservation.paymentPending();
+        when(paymentRepository.findByOrderIdAndMemberId("order-1", 1L)).thenReturn(Optional.of(payment));
+        when(reservationRepository.findByIdAndMemberIdForUpdate(2L, 1L)).thenReturn(Optional.of(reservation));
+
+        assertThatThrownBy(() -> service.startConfirm(
+                1L, new PaymentConfirmRequest("different-key", "order-1", 10000L)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Payment key does not match.");
+    }
+
+    @DisplayName("첫 환불 요청은 APPROVED를 CANCELING으로 바꾸고 PG 취소가 필요함을 반환한다")
+    @Test
+    void startRefund_startsCanceling() {
+        PaymentTransactionService service = service();
+        Payment payment = approvedPayment();
+        Reservation reservation = reservedReservation();
+        when(reservationRepository.findByIdAndMemberIdForUpdate(2L, 1L)).thenReturn(Optional.of(reservation));
+        when(paymentRepository.findFirstByReservationIdAndMemberIdAndStatusInOrderByCreatedAtDesc(eq(2L), eq(1L), any()))
+                .thenReturn(Optional.of(payment));
+
+        PaymentRefundOperation operation = service.startRefund(1L, 2L);
+
+        assertThat(operation.gatewayCancelRequired()).isTrue();
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CANCELING);
+        assertThat(payment.getCancellationType()).isEqualTo(PaymentCancellationType.USER_REFUND);
+    }
+
+    @DisplayName("CANCELING 환불 재요청은 PG 취소를 중복 시작하지 않는다")
+    @Test
+    void startRefund_resumesCanceling() {
+        PaymentTransactionService service = service();
+        Payment payment = approvedPayment();
+        payment.canceling(PaymentCancellationType.USER_REFUND);
+        Reservation reservation = reservedReservation();
+        when(reservationRepository.findByIdAndMemberIdForUpdate(2L, 1L)).thenReturn(Optional.of(reservation));
+        when(paymentRepository.findFirstByReservationIdAndMemberIdAndStatusInOrderByCreatedAtDesc(eq(2L), eq(1L), any()))
+                .thenReturn(Optional.of(payment));
+
+        PaymentRefundOperation operation = service.startRefund(1L, 2L);
+
+        assertThat(operation.gatewayCancelRequired()).isFalse();
+        assertThat(operation.payment()).isSameAs(payment);
+    }
+
+    @DisplayName("완료된 사용자 환불 재요청은 기존 결제 결과를 반환한다")
+    @Test
+    void startRefund_returnsCanceledRefund() {
+        PaymentTransactionService service = service();
+        Payment payment = approvedPayment();
+        payment.canceling(PaymentCancellationType.USER_REFUND);
+        payment.cancel();
+        Reservation reservation = reservedReservation();
+        reservation.refund();
+        when(reservationRepository.findByIdAndMemberIdForUpdate(2L, 1L)).thenReturn(Optional.of(reservation));
+        when(paymentRepository.findFirstByReservationIdAndMemberIdAndStatusInOrderByCreatedAtDesc(eq(2L), eq(1L), any()))
+                .thenReturn(Optional.of(payment));
+
+        PaymentRefundOperation operation = service.startRefund(1L, 2L);
+
+        assertThat(operation.gatewayCancelRequired()).isFalse();
+        assertThat(operation.payment().getStatus()).isEqualTo(PaymentStatus.CANCELED);
+    }
+
+    @DisplayName("CANCEL_FAILED 환불 재요청은 자동 PG 재취소 대신 수동 검토를 요구한다")
+    @Test
+    void startRefund_cancelFailed_requiresManualReview() {
+        PaymentTransactionService service = service();
+        Payment payment = approvedPayment();
+        payment.canceling(PaymentCancellationType.USER_REFUND);
+        payment.cancelFail();
+        Reservation reservation = reservedReservation();
+        when(reservationRepository.findByIdAndMemberIdForUpdate(2L, 1L)).thenReturn(Optional.of(reservation));
+        when(paymentRepository.findFirstByReservationIdAndMemberIdAndStatusInOrderByCreatedAtDesc(eq(2L), eq(1L), any()))
+                .thenReturn(Optional.of(payment));
+
+        assertThatThrownBy(() -> service.startRefund(1L, 2L))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Payment refund requires manual review.");
+    }
+
+    private Payment approvedPayment() {
+        Payment payment = Payment.ready(1L, 2L, "order-1", 10000L, PaymentProvider.TOSS);
+        ReflectionTestUtils.setField(payment, "id", 10L);
+        payment.confirming("payment-key");
+        payment.approve("payment-key");
+        return payment;
+    }
+
+    private Reservation reservedReservation() {
+        Reservation reservation = Reservation.hold(1L, 1L, 1L);
+        reservation.paymentPending();
+        reservation.confirmPaid();
+        return reservation;
+    }
+
+    private PaymentTransactionService service() {
+        return new PaymentTransactionService(paymentRepository, reservationRepository, paymentFailureRepository);
     }
 }

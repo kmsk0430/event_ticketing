@@ -6,6 +6,19 @@ public record PaymentConfirmOperation(
         Long reservationId,
         String orderId,
         String paymentKey,
-        Long amount
+        Long amount,
+        Payment payment,
+        boolean gatewayConfirmRequired
 ) {
+
+    public PaymentConfirmOperation(
+            Long paymentId,
+            Long memberId,
+            Long reservationId,
+            String orderId,
+            String paymentKey,
+            Long amount
+    ) {
+        this(paymentId, memberId, reservationId, orderId, paymentKey, amount, null, true);
+    }
 }

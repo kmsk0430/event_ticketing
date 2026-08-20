@@ -221,7 +221,11 @@ A4의 실제 파급이다. 4차 재검증에서 Claude가 도출했다. A4는 "�
 우선순위 판단에서 A1과 비교할 점이 있다. A1(`FULFILLMENT_FAILED`)은 프로세스가 죽어야 발생하지만
 **A5는 PG timeout 한 번이면 발생한다.** 결과는 같은 "사용자 갇힘"인데 발생 확률이 훨씬 높다.
 
-### F1. 정상 완료된 `APPROVED` 결제가 매분 복구 대상에 다시 잡힌다 (H) — 5차, 최우선
+### F1. 정상 완료된 `APPROVED` 결제가 매분 복구 대상에 다시 잡힌다 (H) — 수정 완료
+
+수정 상태(2026-08-20): 자동 복구 배치와 관리자 복구 대상 조회 모두 예약 상태가
+`PAYMENT_PENDING`인 `APPROVED`만 선택하도록 제한했다. 오래된 정상 완료
+`APPROVED + RESERVED` 100건이 배치 크기를 먼저 채워도 실제 미완료 결제가 선택되는 저장소 테스트를 추가했다.
 
 `PaymentStatus`에 **`APPROVED` 이후의 성공 상태가 없다**(`PaymentStatus.java`, 확인됨).
 
@@ -262,7 +266,12 @@ public void resetRecovery() {
 이 항목은 4차까지 양측 모두 놓쳤다. **우선순위 최상단이다.** 이것이 열려 있으면 claim(B1)을 넣어도
 정상 결제를 claim하게 되므로 이후 개선이 의미를 잃는다.
 
-### F2. 승인 API가 재진입에 멱등하지 않다 (H) — 5차
+### F2. 승인 API가 재진입에 멱등하지 않다 (H) — 수정 완료
+
+수정 상태(2026-08-20): 동일한 `memberId + orderId + paymentKey + amount` 재요청은 기존 상태에서
+이어간다. `APPROVED`는 PG confirm 없이 예약 확정만 재개하고, `CONFIRMING`은 PG 조회에서 `DONE`이
+확인된 경우에만 확정한다. 즉시 조회의 `NOT_FOUND`는 첫 요청과의 경합 가능성이 있으므로 202로
+유지한다. `paymentKey` 또는 금액이 다르면 거절한다.
 
 `confirming()`이 `validateReady()`를 호출하므로 결제가 `READY`가 아니면 실패한다
 (`Payment.java:142`, 확인됨). `IllegalStateException`은 409로 매핑된다.
@@ -287,7 +296,11 @@ CONFIRMING                  → PG 조회 후 결과 반환하거나 202
 paymentKey/amount 불일치     → 충돌로 거절
 ```
 
-### F3. 환불 API가 재요청에 멱등하지 않다 (M) — 5차
+### F3. 환불 API가 재요청에 멱등하지 않다 (M) — 수정 완료
+
+수정 상태(2026-08-20): `CANCELING` 재요청은 PG 취소 없이 202, 사용자 환불이 완료된
+`CANCELED + REFUNDED`는 기존 결과로 200을 반환한다. `CANCEL_FAILED`는 고정 멱등키 검증 전까지
+자동 재취소하지 않고 수동 검토 대상으로 유지한다. 환불 시작의 잠금 순서도 결제→예약으로 통일했다.
 
 `validateRefundable()`이 `RESERVED`만 허용하므로(`PaymentTransactionService.java:54`, 확인됨),
 환불이 성공한 뒤 응답만 유실되어 사용자가 다시 누르면 409가 난다. 화면 문구는 이렇다
@@ -874,8 +887,8 @@ DB manualReviewRequired  false 로 남는다        ×
 | MariaDB 트랜잭션·락 실제 동작 | 없음 (테스트는 H2. 우선순위 14번의 선행 조건 참조) |
 | 실제 Toss 승인·취소·조회 | 없음 (mock) |
 | 동일 취소 반복 요청 | 없음 |
-| 정상 완료 결제의 복구 배치 오염 | 없음 (F1) |
-| 승인·환불 API 재진입 멱등성 | 없음 (F2, F3) |
+| 정상 완료 결제의 복구 배치 오염 | 저장소 배치 경계 테스트 추가 (F1) |
+| 승인·환불 API 재진입 멱등성 | 승인·환불 재진입 테스트 추가 (F2, F3 완료) |
 | PG 호출 시간 상한 | 없음 (F4) |
 | `PAYMENT_PENDING` 예약 취소 차단 및 confirm 경합 | 없음 (G1) |
 | `ready` 응답 유실 후 동일 결과 재사용 | 없음 (H1) |

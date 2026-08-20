@@ -14,6 +14,7 @@ import com.eventticketing.domain.payment.gateway.PaymentGateway;
 import com.eventticketing.domain.payment.gateway.PaymentGatewayStatus;
 import com.eventticketing.domain.payment.gateway.PaymentLookupResult;
 import com.eventticketing.domain.payment.PaymentReservationFinalizer;
+import com.eventticketing.domain.reservation.ReservationStatus;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -230,8 +231,8 @@ class PaymentRecoveryServiceTest {
         //given
         RuntimeException exception = new CannotAcquireLockException("Could not acquire lock.");
         Payment approvedPayment = approvedPayment(10L, 1L, 1L, "payment-key");
-        when(paymentRepository.findRecoverable(
-                eq(PaymentStatus.APPROVED), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
+        when(paymentRepository.findRecoverableApproved(
+                eq(ReservationStatus.PAYMENT_PENDING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(approvedPayment));
         doThrow(exception).when(paymentReservationFinalizer).finalizeApprovedPayment(10L);
 
@@ -251,8 +252,8 @@ class PaymentRecoveryServiceTest {
     void recoverStuckApprovals_finalizeReservation() {
         //given
         Payment approvedPayment = approvedPayment(10L, 1L, 1L, "payment-key");
-        when(paymentRepository.findRecoverable(
-                eq(PaymentStatus.APPROVED), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
+        when(paymentRepository.findRecoverableApproved(
+                eq(ReservationStatus.PAYMENT_PENDING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(approvedPayment));
 
         //when
@@ -272,8 +273,8 @@ class PaymentRecoveryServiceTest {
         //given
         RuntimeException finalizeException = new IllegalStateException("Reservation hold has expired.");
         Payment approvedPayment = approvedPayment(10L, 1L, 1L, "payment-key");
-        when(paymentRepository.findRecoverable(
-                eq(PaymentStatus.APPROVED), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
+        when(paymentRepository.findRecoverableApproved(
+                eq(ReservationStatus.PAYMENT_PENDING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(approvedPayment));
         doThrow(finalizeException).when(paymentReservationFinalizer).finalizeApprovedPayment(10L);
         when(paymentGateway.cancel("payment-key", "Approved payment recovery compensation."))
@@ -300,8 +301,8 @@ class PaymentRecoveryServiceTest {
         RuntimeException finalizeException = new IllegalStateException("Reservation hold has expired.");
         RuntimeException gatewayException = new IllegalStateException("Toss cancel failed.");
         Payment approvedPayment = approvedPayment(10L, 1L, 1L, "payment-key");
-        when(paymentRepository.findRecoverable(
-                eq(PaymentStatus.APPROVED), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
+        when(paymentRepository.findRecoverableApproved(
+                eq(ReservationStatus.PAYMENT_PENDING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(approvedPayment));
         doThrow(finalizeException).when(paymentReservationFinalizer).finalizeApprovedPayment(10L);
         doThrow(gatewayException).when(paymentGateway).cancel("payment-key", "Approved payment recovery compensation.");

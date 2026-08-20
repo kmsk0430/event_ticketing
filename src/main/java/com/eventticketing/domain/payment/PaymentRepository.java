@@ -1,5 +1,6 @@
 package com.eventticketing.domain.payment;
 
+import com.eventticketing.domain.reservation.ReservationStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -49,6 +50,50 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
             Pageable pageable
     );
 
+    /**
+     * APPROVED 자체는 PG 승인 상태일 뿐 예약 확정 완료 여부를 뜻하지 않는다.
+     * 예약이 아직 PAYMENT_PENDING인 결제만 확정 복구 대상으로 제한해, 정상 완료된
+     * APPROVED + RESERVED 결제가 배치 한도를 차지하거나 다시 처리되지 않게 한다.
+     */
+    @Query("""
+            select p from Payment p
+            where p.status = com.eventticketing.domain.payment.PaymentStatus.APPROVED
+              and p.manualReviewRequired = false
+              and exists (
+                    select r.id from Reservation r
+                    where r.id = p.reservationId
+                      and r.status = :reservationStatus
+                  )
+              and (
+                    (p.nextRecoveryAt is null and p.updatedAt < :ageCutoff)
+                    or (p.nextRecoveryAt is not null and p.nextRecoveryAt <= :now)
+                  )
+            order by p.updatedAt asc
+            """)
+    List<Payment> findRecoverableApproved(
+            @Param("reservationStatus") ReservationStatus reservationStatus,
+            @Param("ageCutoff") LocalDateTime ageCutoff,
+            @Param("now") LocalDateTime now,
+            Pageable pageable
+    );
+
+    @Query("""
+            select p from Payment p
+            where p.status = com.eventticketing.domain.payment.PaymentStatus.APPROVED
+              and p.updatedAt < :updatedAt
+              and exists (
+                    select r.id from Reservation r
+                    where r.id = p.reservationId
+                      and r.status = :reservationStatus
+                  )
+            order by p.updatedAt asc
+            """)
+    Page<Payment> findApprovedRecoveryTargets(
+            @Param("reservationStatus") ReservationStatus reservationStatus,
+            @Param("updatedAt") LocalDateTime updatedAt,
+            Pageable pageable
+    );
+
     Page<Payment> findAllByStatusAndUpdatedAtBeforeOrderByUpdatedAtAsc(
             PaymentStatus status,
             LocalDateTime updatedAt,
@@ -63,4 +108,11 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Payment> findByReservationIdAndStatus(Long reservationId, PaymentStatus status);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Payment> findFirstByReservationIdAndMemberIdAndStatusInOrderByCreatedAtDesc(
+            Long reservationId,
+            Long memberId,
+            Collection<PaymentStatus> statuses
+    );
 }
