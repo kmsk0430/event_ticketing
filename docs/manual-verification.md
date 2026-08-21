@@ -83,6 +83,11 @@
 - `[로컬][티어 H · 직접 검토]` Redis 기반 좌석 선점과 DB 상태의 정합성 확인
 - `[로컬][티어 H · 직접 검토]` 예약 HOLD 만료와 Redis 선점 키 해제 확인
 - `[로컬][티어 H · 직접 검토]` 결제 전 예약 취소와 좌석 해제 확인
+- `[자동][티어 H · 직접 검토]` 예약 확정 커밋 전 Redis 선점 키 유지, 커밋 후 삭제, 롤백 시 유지 확인
+  — 자동 완료 2026-08-21, `ReservationHoldKeyManagerTest`·`ReservationServiceRedisTest`
+- `[로컬][티어 H · 직접 검토]` 실제 화면에서 좌석 선점·Toss 테스트 결제 후 예약·좌석 DB 확정과
+  Redis 선점 키 삭제 확인
+  — 로컬 완료 2026-08-21, 예약 `6`·결제 `5`, `RESERVED`/`APPROVED`, Redis `EXISTS=0`
 
 ### 결제·복구
 

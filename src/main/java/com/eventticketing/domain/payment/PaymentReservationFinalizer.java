@@ -2,6 +2,7 @@ package com.eventticketing.domain.payment;
 
 import com.eventticketing.domain.reservation.Reservation;
 import com.eventticketing.domain.reservation.ReservationRepository;
+import com.eventticketing.domain.reservation.ReservationHoldKeyManager;
 import com.eventticketing.domain.reservation.ReservationStatus;
 import com.eventticketing.domain.scheduleseat.ScheduleSeat;
 import com.eventticketing.domain.scheduleseat.ScheduleSeatRepository;
@@ -19,6 +20,7 @@ public class PaymentReservationFinalizer {
     private final ReservationRepository reservationRepository;
     private final ScheduleSeatRepository scheduleSeatRepository;
     private final StringRedisTemplate redisTemplate;
+    private final ReservationHoldKeyManager reservationHoldKeyManager;
 
     public Payment finalizeApprovedPayment(Long paymentId) {
         Payment payment = paymentRepository.findById(paymentId)
@@ -105,7 +107,10 @@ public class PaymentReservationFinalizer {
         ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
                 .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
         scheduleSeat.reserve();
-        redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
+        reservationHoldKeyManager.deleteAfterCommit(
+                reservation.getScheduleId(),
+                reservation.getScheduleSeatId()
+        );
     }
 
     private String holdKey(Long scheduleId, Long scheduleSeatId) {
