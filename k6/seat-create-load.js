@@ -22,9 +22,13 @@ export const options = {
 };
 
 export function setup() {
-  const loginId = `k6-seat-${RUN_ID}`;
-  const password = '1234';
-  createMember(loginId, password);
+  // 좌석/이벤트 생성은 관리자 API(/admin/**)라 관리자 계정이 필요하다.
+  // 최초 SUPER_ADMIN 등록 절차는 docs/admin-authorization.md 참조.
+  const loginId = __ENV.ADMIN_LOGIN_ID;
+  const password = __ENV.ADMIN_PASSWORD;
+  if (!loginId || !password) {
+    throw new Error('setup에는 관리자 계정이 필요하다. ADMIN_LOGIN_ID/ADMIN_PASSWORD 환경변수를 넘긴다.');
+  }
   const accessToken = login(loginId, password);
   const venueId = createVenue(accessToken);
   const eventId = createEvent(accessToken, venueId);
@@ -40,7 +44,7 @@ export default function (data) {
   const seatNumber = `K6-${RUN_ID}-${__VU}-${__ITER}`;
   const venueSeatId = createVenueSeat(data.accessToken, data.venueId, seatNumber);
   const response = http.post(
-    `${BASE_URL}/schedule-seats`,
+    `${BASE_URL}/admin/schedule-seats`,
     JSON.stringify({ scheduleId: data.scheduleId, venueSeatId }),
     {
       headers: {
@@ -62,22 +66,6 @@ export default function (data) {
   sleep(1);
 }
 
-function createMember(loginId, password) {
-  const response = http.post(
-    `${BASE_URL}/members`,
-    JSON.stringify({
-      loginId,
-      password,
-      name: 'k6-seat-user',
-      phoneNumber: '01000000000',
-    }),
-    { headers: { 'Content-Type': 'application/json' } },
-  );
-
-  check(response, {
-    'setup member created': (res) => res.status === 200,
-  });
-}
 
 function login(loginId, password) {
   const response = http.post(
@@ -100,7 +88,7 @@ function login(loginId, password) {
 
 function createVenue(accessToken) {
   const response = http.post(
-    `${BASE_URL}/venues`,
+    `${BASE_URL}/admin/venues`,
     JSON.stringify({ name: `K6-SEAT-VENUE-${RUN_ID}`, address: 'k6' }),
     {
       headers: {
@@ -124,7 +112,7 @@ function createVenue(accessToken) {
 
 function createVenueSeat(accessToken, venueId, seatNumber) {
   const response = http.post(
-    `${BASE_URL}/venues/${venueId}/seats`,
+    `${BASE_URL}/admin/venues/${venueId}/seats`,
     JSON.stringify({
       section: 'A',
       rowName: '1',
@@ -156,7 +144,7 @@ function createVenueSeat(accessToken, venueId, seatNumber) {
 
 function createEvent(accessToken, venueId) {
   const response = http.post(
-    `${BASE_URL}/events`,
+    `${BASE_URL}/admin/events`,
     JSON.stringify({ venueId, title: `K6-SEAT-EVENT-${RUN_ID}` }),
     {
       headers: {
@@ -182,7 +170,7 @@ function createEventSchedule(accessToken, eventId) {
   const startsAt = new Date(Date.now() + 60 * 60 * 1000);
   const endsAt = new Date(startsAt.getTime() + 2 * 60 * 60 * 1000);
   const response = http.post(
-    `${BASE_URL}/event-schedules`,
+    `${BASE_URL}/admin/event-schedules`,
     JSON.stringify({
       eventId,
       startsAt: startsAt.toISOString().slice(0, 19),

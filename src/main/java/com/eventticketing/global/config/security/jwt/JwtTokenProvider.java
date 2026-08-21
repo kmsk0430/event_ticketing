@@ -1,7 +1,7 @@
 package com.eventticketing.global.config.security.jwt;
 
-import com.eventticketing.domain.member.AdminPermission;
-import com.eventticketing.domain.member.MemberRole;
+import com.eventticketing.core.member.AdminPermission;
+import com.eventticketing.core.member.MemberRole;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;

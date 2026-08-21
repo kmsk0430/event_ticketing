@@ -15,9 +15,9 @@ SQL 로 조정한다. 실행 후 안내되는 SQL 을 그대로 실행하면 된
 - 앱이 http://localhost:8080/api 로 떠 있어야 한다 (./gradlew bootRun)
 - 이미 이벤트가 있으면 중복 생성을 막기 위해 중단한다
 
-사용법:
-    python3 scripts/seed-local.py
-    API_BASE=http://localhost:8080/api python3 scripts/seed-local.py
+사용법 (공연장/이벤트 생성은 관리자 API라 관리자 계정이 필요하다):
+    SEED_ADMIN_LOGIN_ID=<관리자 id> SEED_ADMIN_PASSWORD=<비밀번호> python3 scripts/seed-local.py
+    API_BASE=http://localhost:8080/api SEED_ADMIN_LOGIN_ID=... SEED_ADMIN_PASSWORD=... python3 scripts/seed-local.py
 """
 import json
 import os
@@ -126,11 +126,20 @@ def main():
             print(f"  회원 {login_id} 건너뜀: {e}")
     print(f"[1/5] 회원 {created}명 생성 (비밀번호는 모두 1111)")
 
-    token = data_of(call("POST", "/auth/login", {"loginId": "test1", "password": "1111"}))["accessToken"]
-    print("[2/5] 로그인 완료")
+    # 공연장/이벤트 생성은 관리자 API(/admin/**)라 관리자 계정이 필요하다.
+    # 최초 SUPER_ADMIN 등록 절차는 docs/admin-authorization.md 참조.
+    admin_id = os.environ.get("SEED_ADMIN_LOGIN_ID")
+    admin_pw = os.environ.get("SEED_ADMIN_PASSWORD")
+    if not admin_id or not admin_pw:
+        sys.exit(
+            "관리자 계정 정보가 필요하다. docs/admin-authorization.md 절차로 SUPER_ADMIN을 등록한 뒤:\n"
+            "  SEED_ADMIN_LOGIN_ID=<id> SEED_ADMIN_PASSWORD=<pw> python3 scripts/seed-local.py"
+        )
+    token = data_of(call("POST", "/auth/login", {"loginId": admin_id, "password": admin_pw}))["accessToken"]
+    print("[2/5] 관리자 로그인 완료")
 
     # 2) 공연장 ---------------------------------------------------------------
-    venue_id = data_of(call("POST", "/venues", {
+    venue_id = data_of(call("POST", "/admin/venues", {
         "name": "서울월드컵경기장",
         "address": "서울특별시 마포구 월드컵로 240",
     }, token))["id"]
@@ -144,13 +153,13 @@ def main():
             y = row_ys[idx]
             if tier == 1 and row == "A":
                 # 1층 각 구역 A열 끝 2석은 휠체어석으로 둔다
-                call("POST", f"/venues/{venue_id}/seats/bulk", {
+                call("POST", f"/admin/venues/{venue_id}/seats/bulk", {
                     "section": section, "rowName": row,
                     "startNumber": 1, "endNumber": SEATS_PER_ROW - 2,
                     "startX": base_x, "startY": y, "gapX": GAP_X,
                     "seatType": base_type,
                 }, token)
-                call("POST", f"/venues/{venue_id}/seats/bulk", {
+                call("POST", f"/admin/venues/{venue_id}/seats/bulk", {
                     "section": section, "rowName": row,
                     "startNumber": SEATS_PER_ROW - 1, "endNumber": SEATS_PER_ROW,
                     "startX": base_x + (SEATS_PER_ROW - 2) * GAP_X,
@@ -158,7 +167,7 @@ def main():
                     "seatType": "WHEELCHAIR",
                 }, token)
             else:
-                call("POST", f"/venues/{venue_id}/seats/bulk", {
+                call("POST", f"/admin/venues/{venue_id}/seats/bulk", {
                     "section": section, "rowName": row,
                     "startNumber": 1, "endNumber": SEATS_PER_ROW,
                     "startX": base_x, "startY": y, "gapX": GAP_X,
@@ -183,9 +192,9 @@ def main():
 
     schedules = []
     for title, entries in plan:
-        event_id = data_of(call("POST", "/events", {"venueId": venue_id, "title": title}, token))["id"]
+        event_id = data_of(call("POST", "/admin/events", {"venueId": venue_id, "title": title}, token))["id"]
         for label, starts_at, minutes in entries:
-            schedule_id = data_of(call("POST", "/event-schedules", {
+            schedule_id = data_of(call("POST", "/admin/event-schedules", {
                 "eventId": event_id,
                 "startsAt": starts_at.strftime("%Y-%m-%dT%H:%M:%S"),
                 "endsAt": (starts_at + timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%S"),

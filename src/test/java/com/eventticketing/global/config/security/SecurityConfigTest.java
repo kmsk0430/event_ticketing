@@ -1,10 +1,10 @@
 package com.eventticketing.global.config.security;
 
-import com.eventticketing.domain.member.AdminPermission;
-import com.eventticketing.domain.member.Member;
-import com.eventticketing.domain.member.MemberRepository;
-import com.eventticketing.domain.member.MemberRole;
-import com.eventticketing.domain.member.MemberStatus;
+import com.eventticketing.core.member.AdminPermission;
+import com.eventticketing.core.member.Member;
+import com.eventticketing.core.member.MemberRepository;
+import com.eventticketing.core.member.MemberRole;
+import com.eventticketing.core.member.MemberStatus;
 import com.eventticketing.global.config.security.jwt.JwtTokenProvider;
 import com.eventticketing.global.config.security.jwt.TokenRedisRepository;
 import org.junit.jupiter.api.DisplayName;
@@ -95,7 +95,7 @@ class SecurityConfigTest {
     @DisplayName("비로그인 사용자는 이벤트를 생성할 수 없다")
     @Test
     void createEvent_requiresAuthentication() throws Exception {
-        mockMvc.perform(post("/events")
+        mockMvc.perform(post("/admin/events")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -144,7 +144,7 @@ class SecurityConfigTest {
         String accessToken = jwtTokenProvider
                 .createToken(1L, "admin", MemberRole.ADMIN, Set.of(), 0).accessToken();
 
-        mockMvc.perform(post("/events")
+        mockMvc.perform(post("/admin/events")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -161,7 +161,7 @@ class SecurityConfigTest {
         String accessToken = jwtTokenProvider
                 .createToken(1L, "admin", MemberRole.ADMIN, permissions, 0).accessToken();
 
-        mockMvc.perform(post("/events")
+        mockMvc.perform(post("/admin/events")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -179,6 +179,19 @@ class SecurityConfigTest {
                 .createToken(1L, "admin", MemberRole.ADMIN, permissions, 0).accessToken();
 
         mockMvc.perform(post("/admin/payments/recovery/cancelations")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                .andExpect(status().isForbidden());
+    }
+
+    @DisplayName("복구 조회 권한만 있는 관리자는 CANCEL_FAILED 수동 재개를 실행할 수 없다")
+    @Test
+    void resumeCancel_adminWithViewOnly_isForbidden() throws Exception {
+        Set<AdminPermission> permissions = Set.of(AdminPermission.PAYMENT_RECOVERY_VIEW);
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, permissions)));
+        String accessToken = jwtTokenProvider
+                .createToken(1L, "admin", MemberRole.ADMIN, permissions, 0).accessToken();
+
+        mockMvc.perform(post("/admin/payments/recovery/10/resume-cancel")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
                 .andExpect(status().isForbidden());
     }

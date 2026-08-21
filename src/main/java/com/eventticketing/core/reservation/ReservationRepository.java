@@ -1,0 +1,66 @@
+package com.eventticketing.core.reservation;
+
+import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.Collection;
+
+@Repository
+public interface ReservationRepository extends JpaRepository<Reservation, Long> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from Reservation r where r.id = :id and r.memberId = :memberId")
+    Optional<Reservation> findByIdAndMemberIdForUpdate(
+            @Param("id") Long id,
+            @Param("memberId") Long memberId
+    );
+
+    Optional<Reservation> findByIdAndMemberId(Long id, Long memberId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from Reservation r where r.id = :id")
+    Optional<Reservation> findByIdForUpdate(@Param("id") Long id);
+
+    Page<Reservation> findAllByMemberId(Long memberId, Pageable pageable);
+
+    boolean existsByScheduleIdAndScheduleSeatIdAndStatusIn(
+            Long scheduleId,
+            Long scheduleSeatId,
+            Collection<ReservationStatus> statuses
+    );
+
+    boolean existsByScheduleIdAndScheduleSeatIdAndStatus(
+            Long scheduleId,
+            Long scheduleSeatId,
+            ReservationStatus status
+    );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Reservation> findFirstByScheduleIdAndScheduleSeatIdAndStatusOrderByHoldExpiredAtDesc(
+            Long scheduleId,
+            Long scheduleSeatId,
+            ReservationStatus status
+    );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select r from Reservation r
+            where r.status = :status
+            and r.holdExpiredAt < :now
+            order by r.holdExpiredAt asc
+            """)
+    List<Reservation> findExpiredHoldsForUpdate(
+            @Param("status") ReservationStatus status,
+            @Param("now") LocalDateTime now,
+            Pageable pageable
+    );
+}

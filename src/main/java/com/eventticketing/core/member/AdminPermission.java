@@ -1,0 +1,14 @@
+package com.eventticketing.core.member;
+
+public enum AdminPermission {
+    ADMIN_ACCOUNT_VIEW,
+    ADMIN_ACCOUNT_CREATE,
+    ADMIN_ACCOUNT_UPDATE,
+    VENUE_MANAGE,
+    SEAT_MANAGE,
+    EVENT_MANAGE,
+    SCHEDULE_MANAGE,
+    PAYMENT_RECOVERY_VIEW,
+    PAYMENT_RECOVERY_EXECUTE,
+    REFUND_MANAGE
+}

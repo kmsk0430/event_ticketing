@@ -118,9 +118,9 @@ Content-Type: application/json
 백엔드 관련 코드:
 
 - `controller/ReservationController.java`
-- `domain/reservation/ReservationService.java`
-- `domain/reservation/Reservation.java`
-- `domain/scheduleseat/ScheduleSeatRepository.java`
+- `user/service/ReservationService.java`
+- `core/reservation/Reservation.java`
+- `core/scheduleseat/ScheduleSeatRepository.java`
 
 ### 3.1 Redis와 DB를 이용한 선점
 
@@ -212,8 +212,8 @@ Redis hold key 삭제
 
 관련 코드:
 
-- `domain/reservation/ReservationExpireScheduler.java`
-- `domain/reservation/ReservationRepository.java`
+- `core/reservation/ReservationExpireScheduler.java`
+- `core/reservation/ReservationRepository.java`
 
 ## 5. 결제 준비
 
@@ -284,7 +284,7 @@ CANCEL_FAILED
 - `event_ticketing_frontend/src/app/(protected)/checkout/[reservationId]/checkout-client.tsx`
 - `event_ticketing_frontend/src/features/payments/api.ts`
 - `controller/PaymentController.java`
-- `domain/payment/PaymentService.java`
+- `user/service/PaymentService.java`
 
 ## 6. Toss 결제위젯 요청
 
@@ -379,8 +379,8 @@ PAYMENT_PENDING
 
 관련 코드:
 
-- `domain/payment/PaymentTransactionService.java`
-- `domain/reservation/Reservation.java`
+- `core/payment/PaymentTransactionService.java`
+- `core/reservation/Reservation.java`
 
 ## 9. Toss 서버 승인과 Payment APPROVED
 
@@ -410,11 +410,11 @@ Payment CONFIRMING → APPROVED
 
 관련 코드:
 
-- `domain/payment/PaymentService.java`
-- `domain/payment/PaymentTransactionService.java`
-- `domain/payment/Payment.java`
-- `domain/payment/gateway/PaymentGateway.java`
-- `domain/payment/client/TossPaymentClient.java`
+- `user/service/PaymentService.java`
+- `core/payment/PaymentTransactionService.java`
+- `core/payment/Payment.java`
+- `core/payment/gateway/PaymentGateway.java`
+- `core/payment/client/TossPaymentClient.java`
 
 ## 10. 예약과 좌석 최종 확정
 
@@ -430,8 +430,8 @@ Redis hold key 삭제
 
 관련 코드:
 
-- `domain/reservation/ReservationService.java`의 `finalizeApprovedPayment`
-- `domain/reservation/ReservationService.java`의 `completePaidReservation`
+- `core/payment/PaymentReservationFinalizer.java`의 `finalizeApprovedPayment`
+- `user/service/ReservationService.java`의 `completePaidReservation`
 
 ## 11. 상태 전이 요약
 

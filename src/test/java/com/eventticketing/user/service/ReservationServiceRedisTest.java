@@ -1,0 +1,252 @@
+package com.eventticketing.user.service;
+
+import com.eventticketing.core.reservation.ReservationStatus;
+
+import com.eventticketing.core.reservation.Reservation;
+import com.eventticketing.core.reservation.ReservationHoldKeyManager;
+import com.eventticketing.core.reservation.ReservationRepository;
+
+import com.eventticketing.core.event.EventScheduleRepository;
+import com.eventticketing.core.member.MemberRepository;
+import com.eventticketing.core.payment.PaymentRepository;
+import com.eventticketing.core.scheduleseat.ScheduleSeat;
+import com.eventticketing.core.scheduleseat.ScheduleSeatRepository;
+import com.eventticketing.core.scheduleseat.ScheduleSeatStatus;
+import com.eventticketing.user.dto.reservation.ReservationHoldRequest;
+import com.eventticketing.user.dto.reservation.ReservationResponse;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class ReservationServiceRedisTest {
+
+    @Mock
+    private ReservationRepository reservationRepository;
+
+    @Mock
+    private MemberRepository memberRepository;
+
+    @Mock
+    private EventScheduleRepository eventScheduleRepository;
+
+    @Mock
+    private ScheduleSeatRepository scheduleSeatRepository;
+
+    @Mock
+    private StringRedisTemplate redisTemplate;
+
+    @Mock
+    private PaymentRepository paymentRepository;
+
+    @Mock
+    private ReservationDisplayResolver reservationDisplayResolver;
+
+    @Mock
+    private ReservationHoldKeyManager reservationHoldKeyManager;
+
+    @Mock
+    private ValueOperations<String, String> valueOperations;
+
+    private ReservationService reservationService;
+
+    @BeforeEach
+    void setUp() {
+        reservationService = new ReservationService(
+                reservationRepository,
+                scheduleSeatRepository,
+                redisTemplate,
+                paymentRepository,
+                reservationDisplayResolver,
+                reservationHoldKeyManager
+        );
+    }
+
+    @DisplayName("Redis 방식으로 좌석 선점에 성공한다")
+    @Test
+    void holdWithRedis_success() {
+        //given
+        ReservationHoldRequest request = createHoldRequest(1L);
+        givenRedisHoldAcquired(1L, 1L);
+        when(scheduleSeatRepository.holdIfAvailable(
+                1L,
+                1L,
+                ScheduleSeatStatus.AVAILABLE,
+                ScheduleSeatStatus.HOLD
+        )).thenReturn(1);
+        when(reservationRepository.save(any(Reservation.class)))
+                .thenAnswer(invocation -> savedReservation(invocation.getArgument(0), 1L));
+
+        //when
+        ReservationResponse response = reservationService.holdWithRedis(1L, request);
+
+        //then
+        assertThat(response.id()).isEqualTo(1L);
+        assertThat(response.memberId()).isEqualTo(1L);
+        assertThat(response.scheduleId()).isEqualTo(1L);
+        assertThat(response.scheduleSeatId()).isEqualTo(1L);
+        assertThat(response.status()).isEqualTo(ReservationStatus.HOLD);
+        assertThat(response.holdExpiredAt()).isNotNull();
+    }
+
+    @DisplayName("Redis에 이미 선점 키가 있으면 좌석 선점에 실패한다")
+    @Test
+    void holdWithRedis_alreadyHeldByRedis_fail() {
+        //given
+        ReservationHoldRequest request = createHoldRequest(1L);
+        String holdKey = "event-ticketing:schedule:1:schedule-seat:1:hold";
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.setIfAbsent(eq(holdKey), eq("1"), eq(Duration.ofMinutes(5)))).thenReturn(false);
+
+        //when then
+        assertThatThrownBy(() -> reservationService.holdWithRedis(1L, request))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Schedule seat is not available.");
+    }
+
+    @DisplayName("조건부 좌석 UPDATE에 실패하면 Redis 선점 키를 삭제한다")
+    @Test
+    void holdWithRedis_updateFailed_fail() {
+        //given
+        ReservationHoldRequest request = createHoldRequest(1L);
+        givenRedisHoldAcquired(1L, 1L);
+        when(scheduleSeatRepository.holdIfAvailable(
+                1L,
+                1L,
+                ScheduleSeatStatus.AVAILABLE,
+                ScheduleSeatStatus.HOLD
+        )).thenReturn(0);
+
+        //when then
+        assertThatThrownBy(() -> reservationService.holdWithRedis(1L, request))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Schedule seat is not available.");
+
+        verify(redisTemplate).delete("event-ticketing:schedule:1:schedule-seat:1:hold");
+    }
+
+    @DisplayName("만료 스케줄러가 좌석을 복구했으면 Redis 방식으로 다시 선점에 성공한다")
+    @Test
+    void holdWithRedis_expiredHold_success() {
+        //given
+        ReservationHoldRequest request = createHoldRequest(1L);
+        givenRedisHoldAcquired(1L, 1L);
+        when(scheduleSeatRepository.holdIfAvailable(
+                1L,
+                1L,
+                ScheduleSeatStatus.AVAILABLE,
+                ScheduleSeatStatus.HOLD
+        )).thenReturn(1);
+        when(reservationRepository.save(any(Reservation.class)))
+                .thenAnswer(invocation -> savedReservation(invocation.getArgument(0), 2L));
+
+        //when
+        ReservationResponse response = reservationService.holdWithRedis(1L, request);
+
+        //then
+        assertThat(response.status()).isEqualTo(ReservationStatus.HOLD);
+    }
+
+    @DisplayName("Redis 방식 결제 완료 예약 확정에 성공한다")
+    @Test
+    void confirmPaid_success() {
+        //given
+        Reservation reservation = holdReservation(1L, 1L, 1L);
+        reservation.paymentPending();
+        ScheduleSeat scheduleSeat = scheduleSeat(1L);
+        scheduleSeat.hold();
+        when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L)).thenReturn(Optional.of(reservation));
+        when(scheduleSeatRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(scheduleSeat));
+
+        //when
+        ReservationResponse response = reservationService.confirmPaid(1L, 1L);
+
+        //then
+        assertThat(response.status()).isEqualTo(ReservationStatus.RESERVED);
+        assertThat(scheduleSeat.getStatus()).isEqualTo(ScheduleSeatStatus.RESERVED);
+        verify(reservationHoldKeyManager).deleteAfterCommit(1L, 1L);
+    }
+
+    @DisplayName("Redis 방식 예약 취소에 성공한다")
+    @Test
+    void cancel_success() {
+        //given
+        Reservation reservation = holdReservation(1L, 1L, 1L);
+        ScheduleSeat scheduleSeat = scheduleSeat(1L);
+        scheduleSeat.hold();
+        when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L)).thenReturn(Optional.of(reservation));
+        when(scheduleSeatRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(scheduleSeat));
+
+        //when
+        ReservationResponse response = reservationService.cancel(1L, 1L);
+
+        //then
+        assertThat(response.status()).isEqualTo(ReservationStatus.CANCELED);
+        assertThat(scheduleSeat.getStatus()).isEqualTo(ScheduleSeatStatus.AVAILABLE);
+        verify(redisTemplate).delete("event-ticketing:schedule:1:schedule-seat:1:hold");
+    }
+
+    @DisplayName("선점한 회원이 아니면 결제 완료 예약 확정에 실패한다")
+    @Test
+    void confirmPaid_notOwner_fail() {
+        //given
+        Reservation reservation = holdReservation(1L, 1L, 1L);
+        when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 2L)).thenReturn(Optional.empty());
+
+        //when then
+        assertThatThrownBy(() -> reservationService.confirmPaid(2L, 1L))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Reservation not found.");
+
+        verify(reservationHoldKeyManager, never()).deleteAfterCommit(1L, 1L);
+    }
+
+    private void givenRedisHoldAcquired(Long memberId, Long scheduleSeatId) {
+        String holdKey = "event-ticketing:schedule:%d:schedule-seat:%d:hold".formatted(scheduleSeatId, scheduleSeatId);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.setIfAbsent(eq(holdKey), eq(String.valueOf(memberId)), eq(Duration.ofMinutes(5))))
+                .thenReturn(true);
+    }
+
+    private ReservationHoldRequest createHoldRequest(Long scheduleSeatId) {
+        return ReservationHoldRequest.builder()
+                .scheduleId(scheduleSeatId)
+                .scheduleSeatId(scheduleSeatId)
+                .build();
+    }
+
+    private Reservation savedReservation(Reservation reservation, Long id) {
+        ReflectionTestUtils.setField(reservation, "id", id);
+        return reservation;
+    }
+
+    private ScheduleSeat scheduleSeat(Long id) {
+        ScheduleSeat scheduleSeat = ScheduleSeat.create(1L, "A" + id, 10000L);
+        ReflectionTestUtils.setField(scheduleSeat, "id", id);
+        return scheduleSeat;
+    }
+
+    private Reservation holdReservation(Long id, Long memberId, Long scheduleSeatId) {
+        Reservation reservation = Reservation.hold(memberId, 1L, scheduleSeatId);
+        ReflectionTestUtils.setField(reservation, "id", id);
+        return reservation;
+    }
+}

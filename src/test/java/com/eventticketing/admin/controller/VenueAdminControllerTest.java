@@ -1,0 +1,147 @@
+package com.eventticketing.admin.controller;
+
+import com.eventticketing.core.venue.VenueSeatType;
+import com.eventticketing.admin.service.VenueAdminService;
+import com.eventticketing.admin.dto.venue.VenueCreateRequest;
+import com.eventticketing.admin.dto.venue.VenueResponse;
+import com.eventticketing.admin.dto.venue.VenueSeatBulkCreateRequest;
+import com.eventticketing.admin.dto.venue.VenueSeatCreateRequest;
+import com.eventticketing.admin.dto.venue.VenueSeatResponse;
+import com.eventticketing.global.config.security.jwt.JwtAuthenticationFilter;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.List;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(VenueAdminController.class)
+@AutoConfigureMockMvc(addFilters = false)
+class VenueAdminControllerTest {
+
+    @MockitoBean
+    private VenueAdminService venueService;
+
+    @MockitoBean
+    private JwtAuthenticationFilter jwtAuthenticationFilter;
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @DisplayName("장소 생성 API 호출에 성공한다")
+    @Test
+    void create_success() throws Exception {
+        //given
+        when(venueService.create(any(VenueCreateRequest.class)))
+                .thenReturn(new VenueResponse(1L, "Concert Hall A", "Seoul"));
+
+        //when then
+        mockMvc.perform(post("/admin/venues")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Concert Hall A",
+                                  "address": "Seoul"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(1L))
+                .andExpect(jsonPath("$.data.name").value("Concert Hall A"))
+                .andExpect(jsonPath("$.data.address").value("Seoul"));
+
+        verify(venueService).create(any(VenueCreateRequest.class));
+    }
+
+    @DisplayName("장소 좌석 단건 생성 API 호출에 성공한다")
+    @Test
+    void createSeat_success() throws Exception {
+        //given
+        when(venueService.createSeat(eq(1L), any(VenueSeatCreateRequest.class)))
+                .thenReturn(new VenueSeatResponse(1L, 1L, "A", "1", "1", 100, 80, VenueSeatType.NORMAL, true));
+
+        //when then
+        mockMvc.perform(post("/admin/venues/1/seats")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "section": "A",
+                                  "rowName": "1",
+                                  "seatNumber": "1",
+                                  "x": 100,
+                                  "y": 80,
+                                  "seatType": "NORMAL"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(1L))
+                .andExpect(jsonPath("$.data.venueId").value(1L))
+                .andExpect(jsonPath("$.data.section").value("A"))
+                .andExpect(jsonPath("$.data.seatNumber").value("1"));
+
+        verify(venueService).createSeat(eq(1L), any(VenueSeatCreateRequest.class));
+    }
+
+    @DisplayName("장소 좌석 벌크 생성 API 호출에 성공한다")
+    @Test
+    void createSeats_success() throws Exception {
+        //given
+        when(venueService.createSeats(eq(1L), any(VenueSeatBulkCreateRequest.class)))
+                .thenReturn(List.of(
+                        new VenueSeatResponse(1L, 1L, "A", "1", "1", 100, 80, VenueSeatType.NORMAL, true),
+                        new VenueSeatResponse(2L, 1L, "A", "1", "2", 128, 80, VenueSeatType.NORMAL, true)
+                ));
+
+        //when then
+        mockMvc.perform(post("/admin/venues/1/seats/bulk")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "section": "A",
+                                  "rowName": "1",
+                                  "startNumber": 1,
+                                  "endNumber": 2,
+                                  "startX": 100,
+                                  "startY": 80,
+                                  "gapX": 28,
+                                  "seatType": "NORMAL"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].id").value(1L))
+                .andExpect(jsonPath("$.data[1].seatNumber").value("2"));
+
+        verify(venueService).createSeats(eq(1L), any(VenueSeatBulkCreateRequest.class));
+    }
+
+    @DisplayName("장소 좌석 목록 조회 API 호출에 성공한다")
+    @Test
+    void getSeats_success() throws Exception {
+        //given
+        when(venueService.getSeats(1L))
+                .thenReturn(List.of(
+                        new VenueSeatResponse(1L, 1L, "A", "1", "1", 100, 80, VenueSeatType.NORMAL, true),
+                        new VenueSeatResponse(2L, 1L, "A", "1", "2", 128, 80, VenueSeatType.NORMAL, true)
+                ));
+
+        //when then
+        mockMvc.perform(get("/admin/venues/1/seats"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].id").value(1L))
+                .andExpect(jsonPath("$.data[1].seatNumber").value("2"));
+
+        verify(venueService).getSeats(1L);
+    }
+}

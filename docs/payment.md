@@ -36,29 +36,42 @@ PaymentTransactionService   (모든 메서드 REQUIRES_NEW — "한 단계 = 한
 
 ## Package Structure
 
-```text
-controller
-  PaymentController.java          사용자 API (ready/confirm/refund/조회)
-  PaymentRecoveryController.java  운영 API (복구 트리거/대상·실패 이력 조회)
+패키지는 행위자 기준으로 나뉜다. `user`(사용자 진입점)와 `admin`(관리자 진입점)은 서로를 모르고,
+`core`(공유 커널)는 엔티티·상태 기계·정합성 조각·시스템 동작(스케줄러)을 담아 어느 행위자도 모른다.
+이 경계는 `ActorBoundaryArchTest`(ArchUnit)가 빌드에서 강제한다.
 
-domain/payment
+```text
+user/controller
+  PaymentController.java          사용자 API (ready/confirm/refund/조회)
+user/service
+  PaymentService.java             사가 오케스트레이터 (@Transactional 아님)
+  PaymentQueryService.java        내 결제 조회
+  PaymentConfirmOutcome.java      confirm 응답(HTTP 상태 분기) 래퍼
+  PaymentRefundOutcome.java       refund 응답 래퍼
+
+admin/controller
+  PaymentRecoveryController.java  운영 API (복구 트리거/대상·실패 이력·수동 검토 조회)
+admin/service
+  PaymentRecoveryQueryService.java  복구 대상·실패 이력·수동 검토 조회와 PG/로컬 대조
+
+core/payment
   Payment.java                    엔티티 + 상태 기계
   PaymentStatus.java
   PaymentProvider.java
   PaymentCancellationType.java    취소 목적 (USER_REFUND / FULFILLMENT_COMPENSATION)
   PaymentRepository.java
-  PaymentService.java             사가 오케스트레이터 (@Transactional 아님)
   PaymentTransactionService.java  REQUIRES_NEW 상태 전이 조각
   PaymentConfirmOperation.java    트랜잭션 경계를 넘어 나르는 스냅샷
+  PaymentConfirmRequest.java      core가 소비하는 confirm 요청 계약
   PaymentRefundOperation.java     환불용 스냅샷
   TossCardCompany.java            카드사 코드 → 표시명 매핑
 
-domain/payment/failure
+core/payment/failure
   PaymentFailure.java             실패 이력 엔티티
   PaymentFailureType.java
   PaymentFailureRepository.java
 
-domain/payment/gateway
+core/payment/gateway
   PaymentGateway.java             외부 PG 계약(인터페이스)
   PaymentConfirmResult.java
   PaymentCancelResult.java
@@ -66,11 +79,11 @@ domain/payment/gateway
   PaymentGatewayStatus.java
   PaymentMethodDetails.java       결제 수단/카드 스냅샷
 
-domain/payment/client
-  TossPaymentClient.java          PaymentGateway 구현체
+core/payment/client
+  TossPaymentClient.java          PaymentGateway 구현체 (Toss HTTP 요청 DTO 포함)
 
-domain/payment/recovery
-  PaymentRecoveryService.java     스케줄러 + 운영 API 복구 로직
+core/payment/recovery
+  PaymentRecoveryService.java     스케줄러 + 운영 API 복구 실행 로직
   PaymentRecoveryScheduler.java   @Scheduled(60초) 진입점
   PaymentRecoveryResult.java      복구 배치 결과(scanned/recovered/failed)
 ```
