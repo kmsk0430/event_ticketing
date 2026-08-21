@@ -61,18 +61,22 @@ public class PaymentService {
         ScheduleSeat scheduleSeat = scheduleSeatRepository.findById(reservation.getScheduleSeatId())
                 .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
 
-        if (paymentRepository.existsByReservationIdAndStatusIn(
-                reservation.getId(),
-                List.of(
-                        PaymentStatus.READY,
-                        PaymentStatus.CONFIRMING,
-                        PaymentStatus.APPROVED,
-                        PaymentStatus.FULFILLMENT_FAILED,
-                        PaymentStatus.CANCELING,
-                        PaymentStatus.CANCEL_FAILED
-                )
-        )) {
+        List<Payment> activePayments = paymentRepository.findAllByReservationIdAndStatusIn(
+                reservation.getId(), activePaymentStatuses());
+        List<Payment> readyPayments = activePayments.stream()
+                .filter(payment -> payment.getStatus() == PaymentStatus.READY)
+                .toList();
+        boolean progressedPaymentExists = activePayments.stream()
+                .anyMatch(payment -> payment.getStatus() != PaymentStatus.READY);
+
+        if (progressedPaymentExists || readyPayments.size() > 1) {
             throw new IllegalStateException("Payment already exists.");
+        }
+
+        if (readyPayments.size() == 1) {
+            Payment existingPayment = readyPayments.get(0);
+            validateReusableReadyPayment(existingPayment, memberId, scheduleSeat.getPrice());
+            return readyResponse(existingPayment, reservation.getId());
         }
 
         String orderId = "reservation-%d-%s".formatted(reservation.getId(), UUID.randomUUID());
@@ -85,10 +89,33 @@ public class PaymentService {
         );
         Payment savedPayment = paymentRepository.save(payment);
 
+        return readyResponse(savedPayment, reservation.getId());
+    }
+
+    private List<PaymentStatus> activePaymentStatuses() {
+        return List.of(
+                PaymentStatus.READY,
+                PaymentStatus.CONFIRMING,
+                PaymentStatus.APPROVED,
+                PaymentStatus.FULFILLMENT_FAILED,
+                PaymentStatus.CANCELING,
+                PaymentStatus.CANCEL_FAILED
+        );
+    }
+
+    private void validateReusableReadyPayment(Payment payment, Long memberId, Long currentAmount) {
+        if (!payment.getMemberId().equals(memberId)
+                || !payment.getAmount().equals(currentAmount)
+                || payment.getProvider() != PaymentProvider.TOSS) {
+            throw new IllegalStateException("Existing ready payment does not match current checkout.");
+        }
+    }
+
+    private PaymentReadyResponse readyResponse(Payment payment, Long reservationId) {
         return PaymentReadyResponse.from(
-                savedPayment,
+                payment,
                 tossClientKey,
-                "Reservation " + reservation.getId(),
+                "Reservation " + reservationId,
                 tossSuccessUrl,
                 tossFailUrl
         );

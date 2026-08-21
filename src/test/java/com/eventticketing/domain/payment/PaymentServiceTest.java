@@ -105,8 +105,8 @@ class PaymentServiceTest {
         ScheduleSeat scheduleSeat = ScheduleSeat.create(1L, "A1", 12000L);
         when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L)).thenReturn(Optional.of(reservation));
         when(scheduleSeatRepository.findById(1L)).thenReturn(Optional.of(scheduleSeat));
-        when(paymentRepository.existsByReservationIdAndStatusIn(eq(1L), any()))
-                .thenReturn(false);
+        when(paymentRepository.findAllByReservationIdAndStatusIn(eq(1L), any()))
+                .thenReturn(List.of());
         when(paymentRepository.save(any(Payment.class))).thenAnswer(invocation -> {
             Payment payment = invocation.getArgument(0);
             ReflectionTestUtils.setField(payment, "id", 10L);
@@ -123,6 +123,66 @@ class PaymentServiceTest {
         assertThat(response.status()).isEqualTo(PaymentStatus.READY);
         assertThat(response.clientKey()).isEqualTo("test_ck_sample");
         assertThat(response.orderId()).startsWith("reservation-1-");
+    }
+
+    @DisplayName("동일 예약의 결제 준비 재요청은 기존 READY 결제를 그대로 반환한다")
+    @Test
+    void ready_reentry_returnsExistingPayment() {
+        Reservation reservation = holdReservation(1L, 1L);
+        ScheduleSeat scheduleSeat = ScheduleSeat.create(1L, "A1", 12000L);
+        Payment existingPayment = Payment.ready(
+                1L, 1L, "reservation-1-existing", 12000L, PaymentProvider.TOSS);
+        ReflectionTestUtils.setField(existingPayment, "id", 10L);
+        when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L)).thenReturn(Optional.of(reservation));
+        when(scheduleSeatRepository.findById(1L)).thenReturn(Optional.of(scheduleSeat));
+        when(paymentRepository.findAllByReservationIdAndStatusIn(eq(1L), any()))
+                .thenReturn(List.of(existingPayment));
+
+        PaymentReadyResponse response = paymentService.ready(1L, new PaymentReadyRequest(1L));
+
+        assertThat(response.paymentId()).isEqualTo(10L);
+        assertThat(response.orderId()).isEqualTo("reservation-1-existing");
+        assertThat(response.amount()).isEqualTo(12000L);
+        verify(paymentRepository, never()).save(any());
+    }
+
+    @DisplayName("기존 결제가 승인 단계로 진행된 예약의 결제 준비 재요청은 거절한다")
+    @Test
+    void ready_reentry_progressedPayment_rejected() {
+        Reservation reservation = holdReservation(1L, 1L);
+        ScheduleSeat scheduleSeat = ScheduleSeat.create(1L, "A1", 12000L);
+        Payment confirmingPayment = Payment.ready(
+                1L, 1L, "reservation-1-existing", 12000L, PaymentProvider.TOSS);
+        confirmingPayment.confirming("payment-key");
+        when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L)).thenReturn(Optional.of(reservation));
+        when(scheduleSeatRepository.findById(1L)).thenReturn(Optional.of(scheduleSeat));
+        when(paymentRepository.findAllByReservationIdAndStatusIn(eq(1L), any()))
+                .thenReturn(List.of(confirmingPayment));
+
+        assertThatThrownBy(() -> paymentService.ready(1L, new PaymentReadyRequest(1L)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Payment already exists.");
+
+        verify(paymentRepository, never()).save(any());
+    }
+
+    @DisplayName("기존 READY 결제 금액이 현재 좌석 금액과 다르면 재사용하지 않는다")
+    @Test
+    void ready_reentry_amountChanged_rejected() {
+        Reservation reservation = holdReservation(1L, 1L);
+        ScheduleSeat scheduleSeat = ScheduleSeat.create(1L, "A1", 13000L);
+        Payment existingPayment = Payment.ready(
+                1L, 1L, "reservation-1-existing", 12000L, PaymentProvider.TOSS);
+        when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L)).thenReturn(Optional.of(reservation));
+        when(scheduleSeatRepository.findById(1L)).thenReturn(Optional.of(scheduleSeat));
+        when(paymentRepository.findAllByReservationIdAndStatusIn(eq(1L), any()))
+                .thenReturn(List.of(existingPayment));
+
+        assertThatThrownBy(() -> paymentService.ready(1L, new PaymentReadyRequest(1L)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Existing ready payment does not match current checkout.");
+
+        verify(paymentRepository, never()).save(any());
     }
 
     @DisplayName("결제 금액이 다르면 Toss 승인 전에 실패한다")
