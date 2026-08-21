@@ -206,8 +206,9 @@ CANCELING
   -> CANCEL_FAILED
 ```
 
-`CANCEL_FAILED`는 현재 자동 재처리하지 않고 수동 운영 처리 영역으로 둡니다.
-재시도 상한, 백오프, PG 멱등성 정책이 정해지면 후속 작업에서 자동 재처리를 검토합니다.
+`CANCEL_FAILED`는 자동 재처리하지 않고 수동 운영 처리 영역으로 둡니다. 운영자가 PG 상태를 확인한 뒤
+`POST /admin/payments/recovery/{paymentId}/resume-cancel`로 재개하면 최초 취소와 같은 고정
+`Idempotency-Key`를 사용합니다. 키가 없는 과거 데이터는 결과 대조 없이 안전하게 재시도할 수 없어 거절합니다.
 
 ## Refund
 
@@ -326,9 +327,9 @@ Payment.manualReviewRequired  자동 재시도 한도 초과/판단 불가 → �
 
 기본값(튜닝 대상): 최대 재시도 5회, 백오프 1분 시작·지수 증가·상한 15분.
 
-`CANCEL_FAILED`는 PG 취소 호출 자체가 실패한 상태라 **자동 재구동은 하지 않는다**(수동 운영 처리 영역).
-위 재시도 제어는 "반복 실패 시 CANCELING을 CANCEL_FAILED로 내리는" 상한 지점으로만 쓰이며, `CANCEL_FAILED`
-자체를 다시 자동 취소하는 것은 Toss 멱등성 검증 이후로 보류한다. 자세한 설계는
+`CANCEL_FAILED`는 PG 취소 호출 자체가 반복 실패한 상태라 **자동 재구동은 하지 않는다**(수동 운영 처리 영역).
+운영 재개 API는 저장된 고정 멱등키가 있는 건만 `CANCEL_FAILED -> CANCELING`으로 되돌려 기존 취소 작업을
+이어간다. 자세한 설계는
 `docs/payment-cancellation-recovery.md` §3.4·§8.5 참조.
 
 ## Status
@@ -416,8 +417,8 @@ CANCEL_FAILED       PG 취소 호출 자체가 실패
 RECOVERY_FAILED     복구 작업 중 조회/상태 전이/로컬 후처리 실패
 ```
 
-현재는 실패 이력을 저장하고, 취소 실패 건은 `CANCEL_FAILED` 상태로 남깁니다. 자동 재처리는 보류했고,
-운영 정책이 정해지면 `CANCEL_FAILED` 재처리 스케줄러를 후속으로 검토합니다.
+실패 이력을 저장하고, 자동 복구 상한에 도달한 취소 건은 `CANCEL_FAILED` 상태로 남깁니다. 자동 재처리는
+하지 않으며 운영자가 PG 상태를 확인한 뒤 같은 멱등키로 명시적으로 재개합니다.
 
 이력과 재시도 제어의 분리:
 

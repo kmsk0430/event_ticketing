@@ -112,9 +112,12 @@ public class TossPaymentClient implements PaymentGateway {
     }
 
     @Override
-    public PaymentCancelResult cancel(String paymentKey, String cancelReason) {
+    public PaymentCancelResult cancel(String paymentKey, String cancelReason, String idempotencyKey) {
         if (secretKey == null || secretKey.isBlank()) {
             throw new IllegalStateException("Toss secret key is not configured.");
+        }
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            throw new IllegalArgumentException("Toss cancellation idempotency key is required.");
         }
 
         TossCancelRequest request = new TossCancelRequest(cancelReason);
@@ -124,6 +127,7 @@ public class TossPaymentClient implements PaymentGateway {
                     .uri("/v1/payments/{paymentKey}/cancel", paymentKey)
                     .contentType(MediaType.APPLICATION_JSON)
                     .header(HttpHeaders.AUTHORIZATION, authorizationHeader())
+                    .header("Idempotency-Key", idempotencyKey)
                     .body(request)
                     .retrieve()
                     .body(PaymentCancelResult.class);

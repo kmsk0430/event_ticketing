@@ -11,6 +11,7 @@ import com.eventticketing.domain.payment.PaymentStatus;
 import com.eventticketing.domain.payment.failure.PaymentFailureRepository;
 import com.eventticketing.domain.payment.failure.PaymentFailureType;
 import com.eventticketing.domain.payment.gateway.PaymentGateway;
+import com.eventticketing.domain.payment.gateway.PaymentCancelResult;
 import com.eventticketing.domain.payment.gateway.PaymentLookupResult;
 import com.eventticketing.domain.payment.gateway.PaymentGatewayUncertainException;
 import com.eventticketing.domain.reservation.ReservationStatus;
@@ -37,13 +38,11 @@ import java.util.List;
  * 보상 취소는 PG 취소는 같지만 로컬 예약/좌석 후처리가 다르므로, {@code cancellationType}을 기준으로
  * 목적별 마무리 로직을 분기한다.
  *
- * <p>반대로 PG 취소 호출 "자체"가 실패한 건은 CANCEL_FAILED로 남는데, 이는 반복적인 PG 실패를
- * 의미하므로 자동 재시도 대상에서 의도적으로 제외한다(수동 운영 처리 영역). 자세한 보류 사유와 재검토
- * 시점은 AGENTS.md "보류된 결정"과 docs/todo.md 후속 과제를 참조한다.
+ * <p>반대로 PG 취소 호출 "자체"가 반복 실패한 건은 CANCEL_FAILED로 남겨 자동 재시도에서 제외한다.
+ * 운영자가 PG 상태를 확인한 뒤 명시적으로 재개하면 기존 취소 멱등키를 그대로 사용한다.
  *
  * <p>주의: CANCELING은 gateway.cancel "이전"에 찍히므로 PG 취소가 실제로 됐는지 알 수 없다.
- * 그래서 gateway.cancel을 멱등으로 재호출한 뒤 마무리한다. 이미 취소된 건을 게이트웨이가 멱등하게
- * 처리한다고 가정하므로, 실 Toss 연동 시에는 Idempotency-Key와 "이미 취소됨" 응답 처리가 추가로 필요하다.
+ * 그래서 같은 Idempotency-Key로 gateway.cancel을 재호출한 뒤 마무리한다.
  */
 @Service
 @RequiredArgsConstructor
@@ -149,6 +148,51 @@ public class PaymentRecoveryService {
     }
 
     /**
+     * 구버전의 분리된 상태 전이 사이에서 프로세스가 종료되어 FULFILLMENT_FAILED에 남은 결제를
+     * 보상 취소 흐름으로 편입한다. 현재 신규 흐름은 실패 기록과 CANCELING 전이를 한 트랜잭션으로 묶는다.
+     */
+    public PaymentRecoveryResult recoverStuckFulfillmentFailures(Duration minAge) {
+        List<Payment> stuck = findRecoverable(PaymentStatus.FULFILLMENT_FAILED, minAge);
+
+        int recovered = 0;
+        int failed = 0;
+        for (Payment payment : stuck) {
+            try {
+                Payment cancelingPayment = paymentTransactionService.markCanceling(
+                        payment.getId(), PaymentCancellationType.FULFILLMENT_COMPENSATION);
+                recoverCancelation(cancelingPayment);
+                markRecovered(cancelingPayment);
+                recovered++;
+            } catch (RuntimeException exception) {
+                log.warn("Failed to recover fulfillment failed payment {} (reservation {}).",
+                        payment.getId(), payment.getReservationId(), exception);
+                scheduleBackoff(payment);
+                failed++;
+            }
+        }
+
+        return new PaymentRecoveryResult(stuck.size(), recovered, failed);
+    }
+
+    /**
+     * 운영자가 확인한 CANCEL_FAILED 한 건을 기존 취소 멱등키로 다시 시작한다.
+     * 키가 없는 구버전 데이터는 PG 결과를 먼저 대조해야 하므로 안전하게 거절한다.
+     */
+    public PaymentRecoveryResult resumeCancelFailed(Long paymentId) {
+        Payment payment = paymentTransactionService.resumeCancelFailed(paymentId);
+        try {
+            recoverCancelation(payment);
+            markRecovered(payment);
+            return new PaymentRecoveryResult(1, 1, 0);
+        } catch (RuntimeException exception) {
+            log.warn("Failed to resume cancel failed payment {} (reservation {}).",
+                    payment.getId(), payment.getReservationId(), exception);
+            scheduleBackoff(payment);
+            return new PaymentRecoveryResult(1, 0, 1);
+        }
+    }
+
+    /**
      * PG 승인은 완료됐지만 예약 확정 트랜잭션 전후로 프로세스가 종료된 APPROVED 결제를 복구한다.
      */
     public PaymentRecoveryResult recoverStuckApprovals(Duration minAge) {
@@ -216,7 +260,12 @@ public class PaymentRecoveryService {
 
     private void recoverCancelation(Payment payment) {
         try {
-            paymentGateway.cancel(payment.getPaymentKey(), RECOVERY_CANCEL_REASON);
+            PaymentCancelResult result = paymentGateway.cancel(
+                    payment.getPaymentKey(),
+                    RECOVERY_CANCEL_REASON,
+                    payment.getCancellationIdempotencyKey()
+            );
+            validateCancelResult(payment, result);
         } catch (RuntimeException exception) {
             PaymentFailureType failureType = exception instanceof PaymentGatewayUncertainException
                     ? PaymentFailureType.GATEWAY_UNCERTAIN
@@ -269,14 +318,16 @@ public class PaymentRecoveryService {
 
     private void compensateApprovedPayment(Payment payment, RuntimeException cause) {
         paymentMetrics.compensated("recovery");
-        paymentTransactionService.markFulfillmentFailed(payment.getId());
+        Payment cancelingPayment = paymentTransactionService
+                .markFulfillmentFailedAndCanceling(payment.getId());
         paymentTransactionService.recordFailure(payment.getId(), PaymentFailureType.FULFILLMENT_FAILED, cause);
-        paymentTransactionService.markCanceling(
-                payment.getId(),
-                PaymentCancellationType.FULFILLMENT_COMPENSATION
-        );
         try {
-            paymentGateway.cancel(payment.getPaymentKey(), APPROVED_COMPENSATION_CANCEL_REASON);
+            PaymentCancelResult result = paymentGateway.cancel(
+                    cancelingPayment.getPaymentKey(),
+                    APPROVED_COMPENSATION_CANCEL_REASON,
+                    cancelingPayment.getCancellationIdempotencyKey()
+            );
+            validateCancelResult(cancelingPayment, result);
         } catch (RuntimeException exception) {
             recordCancelFailure(payment, exception);
             throw exception;
@@ -295,6 +346,15 @@ public class PaymentRecoveryService {
                 || !payment.getOrderId().equals(result.orderId())
                 || !payment.getAmount().equals(result.amount())) {
             throw new IllegalStateException("Payment lookup result does not match.");
+        }
+    }
+
+    private void validateCancelResult(Payment payment, PaymentCancelResult result) {
+        if (result == null
+                || !payment.getPaymentKey().equals(result.paymentKey())
+                || !payment.getOrderId().equals(result.orderId())
+                || !payment.getAmount().equals(result.totalAmount())) {
+            throw new IllegalStateException("Payment cancel result does not match.");
         }
     }
 
@@ -356,8 +416,12 @@ public class PaymentRecoveryService {
     }
 
     private void validateRecoveryTargetStatus(PaymentStatus status) {
-        if (status != PaymentStatus.CANCELING && status != PaymentStatus.APPROVED) {
-            throw new IllegalArgumentException("Only CANCELING or APPROVED payment can be queried as recovery target.");
+        if (status != PaymentStatus.CANCELING
+                && status != PaymentStatus.APPROVED
+                && status != PaymentStatus.FULFILLMENT_FAILED
+                && status != PaymentStatus.CANCEL_FAILED) {
+            throw new IllegalArgumentException(
+                    "Only CANCELING, APPROVED, FULFILLMENT_FAILED, or CANCEL_FAILED payment can be queried as recovery target.");
         }
     }
 }

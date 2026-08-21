@@ -145,6 +145,14 @@ public class PaymentTransactionService {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Payment markFulfillmentFailedAndCanceling(Long paymentId) {
+        Payment payment = findPaymentForUpdate(paymentId);
+        payment.fulfillmentFail();
+        payment.canceling(PaymentCancellationType.FULFILLMENT_COMPENSATION);
+        return payment;
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Payment markCanceling(Long paymentId, PaymentCancellationType cancellationType) {
         Payment payment = findPaymentForUpdate(paymentId);
         payment.canceling(cancellationType);
@@ -155,6 +163,23 @@ public class PaymentTransactionService {
     public Payment markCancelFailed(Long paymentId) {
         Payment payment = findPaymentForUpdate(paymentId);
         payment.cancelFail();
+        return payment;
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Payment resumeCancelFailed(Long paymentId) {
+        Payment payment = findPaymentForUpdate(paymentId);
+        if (payment.getStatus() != PaymentStatus.CANCEL_FAILED) {
+            throw new IllegalStateException("Only cancel failed payment can resume cancellation.");
+        }
+        if (payment.getCancellationType() == null
+                || payment.getCancellationIdempotencyKey() == null
+                || payment.getCancellationIdempotencyKey().isBlank()) {
+            throw new IllegalStateException("Cancellation operation identity is required for safe retry.");
+        }
+        PaymentCancellationType cancellationType = payment.getCancellationType();
+        payment.resetRecovery();
+        payment.canceling(cancellationType);
         return payment;
     }
 

@@ -6,5 +6,5 @@ public interface PaymentGateway {
 
     PaymentLookupResult getPayment(String paymentKey);
 
-    PaymentCancelResult cancel(String paymentKey, String cancelReason);
+    PaymentCancelResult cancel(String paymentKey, String cancelReason, String idempotencyKey);
 }

@@ -191,6 +191,38 @@ class PaymentTransactionServiceTest {
                 .hasMessage("Payment refund requires manual review.");
     }
 
+    @DisplayName("CANCEL_FAILED 운영 재개는 기존 멱등키를 유지하며 CANCELING으로 전환한다")
+    @Test
+    void resumeCancelFailed_reusesOperationIdentity() {
+        PaymentTransactionService service = service();
+        Payment payment = approvedPayment();
+        payment.canceling(PaymentCancellationType.USER_REFUND);
+        String idempotencyKey = payment.getCancellationIdempotencyKey();
+        payment.cancelFail();
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
+
+        Payment resumed = service.resumeCancelFailed(10L);
+
+        assertThat(resumed.getStatus()).isEqualTo(PaymentStatus.CANCELING);
+        assertThat(resumed.getCancellationIdempotencyKey()).isEqualTo(idempotencyKey);
+        assertThat(resumed.getRecoveryRetryCount()).isZero();
+    }
+
+    @DisplayName("멱등키가 없는 과거 CANCEL_FAILED 데이터는 안전한 재개를 거절한다")
+    @Test
+    void resumeCancelFailed_withoutOperationIdentity_rejected() {
+        PaymentTransactionService service = service();
+        Payment payment = approvedPayment();
+        payment.canceling(PaymentCancellationType.USER_REFUND);
+        payment.cancelFail();
+        ReflectionTestUtils.setField(payment, "cancellationIdempotencyKey", null);
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
+
+        assertThatThrownBy(() -> service.resumeCancelFailed(10L))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Cancellation operation identity is required for safe retry.");
+    }
+
     private Payment approvedPayment() {
         Payment payment = Payment.ready(1L, 2L, "order-1", 10000L, PaymentProvider.TOSS);
         ReflectionTestUtils.setField(payment, "id", 10L);

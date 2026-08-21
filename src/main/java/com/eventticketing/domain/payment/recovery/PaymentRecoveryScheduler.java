@@ -20,6 +20,7 @@ public class PaymentRecoveryScheduler {
     // (정상 환불/예약 확정은 초 단위로 끝나므로, 진행 중인 작업을 잘못 건드리지 않게 여유를 둔다.)
     private static final Duration STUCK_CANCELING_MIN_AGE = Duration.ofMinutes(1);
     private static final Duration STUCK_APPROVED_MIN_AGE = Duration.ofMinutes(1);
+    private static final Duration STUCK_FULFILLMENT_FAILED_MIN_AGE = Duration.ofMinutes(1);
 
     private final PaymentRecoveryService paymentRecoveryService;
 
@@ -28,6 +29,7 @@ public class PaymentRecoveryScheduler {
         try {
             paymentRecoveryService.recoverStuckConfirmings(STUCK_CONFIRMING_MIN_AGE);
             paymentRecoveryService.recoverStuckApprovals(STUCK_APPROVED_MIN_AGE);
+            paymentRecoveryService.recoverStuckFulfillmentFailures(STUCK_FULFILLMENT_FAILED_MIN_AGE);
             paymentRecoveryService.recoverStuckCancelations(STUCK_CANCELING_MIN_AGE);
         } catch (RuntimeException exception) {
             // 워크리스트 조회 등 배치 단위 실패가 스케줄러 스레드를 죽이지 않도록 격리한다.

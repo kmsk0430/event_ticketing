@@ -76,7 +76,7 @@
 상태:
 
 ```text
-부분 구현 (재시도 제어 substrate 구현, CANCEL_FAILED 자체 자동 재구동은 보류)
+부분 구현 (고정 멱등키·수동 재개 구현, 자동 재구동은 보류)
 ```
 
 현재 결정:
@@ -85,7 +85,7 @@
 재시도 카운트/백오프/상한은 Payment(recoveryRetryCount, nextRecoveryAt, manualReviewRequired)에 둔다.
 payment_failure는 append-only 감사 이력으로 유지하고 재시도 기준 데이터로 쓰지 않는다.
 CANCEL_FAILED는 PG 취소 호출 자체가 반복 실패한 상태라 자동 재구동하지 않는다.
-수동 운영 처리 영역으로 두고, Toss 실연동(멱등성 검증) 이후 재처리 정책을 정한다.
+운영자가 PG 상태를 확인한 뒤 저장된 동일 멱등키로 수동 재개한다.
 ```
 
 구현됨:
@@ -94,18 +94,22 @@ CANCEL_FAILED는 PG 취소 호출 자체가 반복 실패한 상태라 자동 �
 - 지수 백오프 (1분 시작, 상한 15분)
 - 상한 초과 시 자동 대상 이탈 (CANCELING→CANCEL_FAILED, CONFIRMING/APPROVED→manualReviewRequired)
 - 재시도 카운트는 `Payment.recoveryRetryCount` (감사 이력과 분리)
+- 결제별 고정 `cancellationIdempotencyKey` 저장 및 Toss 취소 요청 전달
+- `CANCEL_FAILED -> CANCELING` 수동 재개 API와 관리자 감사 이력
+- `FULFILLMENT_FAILED -> CANCELING` 기존 고아 데이터 자동 복구
+- 예약 확정 실패 기록과 보상 취소 시작을 한 로컬 트랜잭션으로 원자화
+- 취소 응답의 `paymentKey`·`orderId`·`totalAmount` 대조
 
 구현 필요:
 
-- 결제별로 재사용하는 고정 `Idempotency-Key`를 저장하고 Toss 취소 요청에 전달
 - Toss 취소 멱등성 검증 (자동 스케줄러·수동 복구·다중 인스턴스의 중복 실행 포함)
 - 복구 대상을 한 작업자만 처리하도록 claim/조건부 상태 전이 또는 잠금 정책 추가
 - 이미 취소된 결제 응답 처리 (Toss 실연동 영역)
-- 취소 응답의 `paymentKey`·`orderId`·`totalAmount`·최종 상태를 로컬 결제와 대조한 뒤 후처리
+- 취소 응답의 최종 상태를 로컬 결제와 대조한 뒤 후처리
 - 일반 환불·보상 취소·복구 취소가 동일한 응답 검증 경로를 사용하도록 통일
 - 스케줄러와 수동 복구가 동시에 같은 결제를 처리하는 동시성 테스트
 - `CANCEL_FAILED` 자체를 다시 자동 취소하는 재구동 스케줄러
-- `manualReviewRequired` 해제(재개) 운영 API
+- CONFIRMING/APPROVED의 `manualReviewRequired` 해제(재개) 운영 API
 
 ### 2. 복구 실패 관측성 보강
 
