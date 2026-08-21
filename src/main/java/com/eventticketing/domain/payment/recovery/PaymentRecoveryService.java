@@ -12,6 +12,8 @@ import com.eventticketing.domain.payment.failure.PaymentFailureRepository;
 import com.eventticketing.domain.payment.failure.PaymentFailureType;
 import com.eventticketing.domain.payment.gateway.PaymentGateway;
 import com.eventticketing.domain.payment.gateway.PaymentLookupResult;
+import com.eventticketing.domain.payment.gateway.PaymentGatewayUncertainException;
+import com.eventticketing.domain.reservation.ReservationStatus;
 import com.eventticketing.dto.payment.PaymentFailureResponse;
 import com.eventticketing.dto.payment.PaymentRecoveryTargetResponse;
 import com.eventticketing.global.response.PageResponse;
@@ -95,12 +97,23 @@ public class PaymentRecoveryService {
                 }
 
                 // 승인 여부 불명확: 상태를 유지하고 백오프 후 재시도한다.
+                paymentTransactionService.recordFailure(
+                        payment.getId(),
+                        PaymentFailureType.GATEWAY_UNCERTAIN,
+                        new PaymentGatewayUncertainException(
+                                "Payment gateway lookup status is uncertain: " + lookupResult.status(), null)
+                );
                 scheduleBackoff(payment);
                 failed++;
             } catch (RuntimeException exception) {
                 log.warn("Failed to recover confirming payment {} (reservation {}).",
                         payment.getId(), payment.getReservationId(), exception);
-                recordRecoveryFailure(payment, exception);
+                if (exception instanceof PaymentGatewayUncertainException) {
+                    paymentTransactionService.recordFailure(
+                            payment.getId(), PaymentFailureType.GATEWAY_UNCERTAIN, exception);
+                } else {
+                    recordRecoveryFailure(payment, exception);
+                }
                 scheduleBackoff(payment);
                 failed++;
             }
@@ -139,7 +152,7 @@ public class PaymentRecoveryService {
      * PG 승인은 완료됐지만 예약 확정 트랜잭션 전후로 프로세스가 종료된 APPROVED 결제를 복구한다.
      */
     public PaymentRecoveryResult recoverStuckApprovals(Duration minAge) {
-        List<Payment> stuck = findRecoverable(PaymentStatus.APPROVED, minAge);
+        List<Payment> stuck = findRecoverableApproved(minAge);
 
         int recovered = 0;
         int failed = 0;
@@ -184,11 +197,9 @@ public class PaymentRecoveryService {
     ) {
         validateRecoveryTargetStatus(status);
         LocalDateTime cutoff = LocalDateTime.now().minus(minAge);
-        Page<Payment> payments = paymentRepository.findAllByStatusAndUpdatedAtBeforeOrderByUpdatedAtAsc(
-                status,
-                cutoff,
-                pageable
-        );
+        Page<Payment> payments = status == PaymentStatus.APPROVED
+                ? paymentRepository.findApprovedRecoveryTargets(ReservationStatus.PAYMENT_PENDING, cutoff, pageable)
+                : paymentRepository.findAllByStatusAndUpdatedAtBeforeOrderByUpdatedAtAsc(status, cutoff, pageable);
         return PageResponse.from(payments.map(PaymentRecoveryTargetResponse::from));
     }
 
@@ -207,7 +218,10 @@ public class PaymentRecoveryService {
         try {
             paymentGateway.cancel(payment.getPaymentKey(), RECOVERY_CANCEL_REASON);
         } catch (RuntimeException exception) {
-            paymentTransactionService.recordFailure(payment.getId(), PaymentFailureType.CANCEL_FAILED, exception);
+            PaymentFailureType failureType = exception instanceof PaymentGatewayUncertainException
+                    ? PaymentFailureType.GATEWAY_UNCERTAIN
+                    : PaymentFailureType.CANCEL_FAILED;
+            paymentTransactionService.recordFailure(payment.getId(), failureType, exception);
             throw exception;
         }
 
@@ -301,6 +315,16 @@ public class PaymentRecoveryService {
         LocalDateTime now = LocalDateTime.now();
         return paymentRepository.findRecoverable(
                 status,
+                now.minus(minAge),
+                now,
+                PageRequest.of(0, RECOVERY_BATCH_SIZE)
+        );
+    }
+
+    private List<Payment> findRecoverableApproved(Duration minAge) {
+        LocalDateTime now = LocalDateTime.now();
+        return paymentRepository.findRecoverableApproved(
+                ReservationStatus.PAYMENT_PENDING,
                 now.minus(minAge),
                 now,
                 PageRequest.of(0, RECOVERY_BATCH_SIZE)

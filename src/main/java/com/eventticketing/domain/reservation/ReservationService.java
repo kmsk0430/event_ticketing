@@ -94,7 +94,7 @@ public class ReservationService {
         Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(reservationId, memberId)
                 .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
 
-        reservation.cancel();
+        reservation.cancelHold();
         ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
                 .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
         scheduleSeat.available();

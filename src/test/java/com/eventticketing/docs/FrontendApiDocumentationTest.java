@@ -13,6 +13,7 @@ import com.eventticketing.domain.member.MemberStatus;
 import com.eventticketing.domain.payment.PaymentConfirmOutcome;
 import com.eventticketing.domain.payment.PaymentProvider;
 import com.eventticketing.domain.payment.PaymentQueryService;
+import com.eventticketing.domain.payment.PaymentRefundOutcome;
 import com.eventticketing.domain.payment.PaymentService;
 import com.eventticketing.domain.payment.PaymentStatus;
 import com.eventticketing.domain.reservation.ReservationService;
@@ -362,7 +363,7 @@ class FrontendApiDocumentationTest {
     void paymentRefund() throws Exception {
         authenticate();
         when(paymentService.refund(eq(1L), eq(1000L)))
-                .thenReturn(paymentResponse(PaymentStatus.CANCELED));
+                .thenReturn(new PaymentRefundOutcome(paymentResponse(PaymentStatus.CANCELED), true));
 
         mockMvc.perform(apiPost("/payments/toss/refund")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN)

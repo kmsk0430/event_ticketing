@@ -79,6 +79,8 @@ payment:
     secret-key: test_gsk_docs_OaPz8L5KdmQXkzRz3y47BMw6
     success-url: http://localhost:3001/payments/toss/success
     fail-url: http://localhost:3001/payments/toss/fail
+    connect-timeout: 3s
+    read-timeout: 5s
 
 ---
 spring:

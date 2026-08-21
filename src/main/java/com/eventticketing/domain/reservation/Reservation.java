@@ -70,9 +70,16 @@ public class Reservation extends BaseEntity {
         this.status = ReservationStatus.EXPIRED;
     }
 
-    public void cancel() {
+    public void cancelHold() {
+        if (this.status != ReservationStatus.HOLD) {
+            throw new IllegalStateException("Only hold reservation can be canceled.");
+        }
+        this.status = ReservationStatus.CANCELED;
+    }
+
+    public void cancelAfterPaymentFailure() {
         if (this.status != ReservationStatus.HOLD && this.status != ReservationStatus.PAYMENT_PENDING) {
-            throw new IllegalStateException("Only hold or payment pending reservation can be canceled.");
+            throw new IllegalStateException("Only hold or payment pending reservation can be canceled after payment failure.");
         }
         this.status = ReservationStatus.CANCELED;
     }

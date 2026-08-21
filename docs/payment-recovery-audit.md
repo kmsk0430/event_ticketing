@@ -177,7 +177,11 @@ paymentGateway.cancel(operation.paymentKey(), REFUND_CANCEL_REASON);   // 반환
 
 `PaymentCancelResult`는 `paymentKey`, `orderId`, `totalAmount`를 갖고 있는데도 아무 데서도 대조하지 않는다. 최종 PG 상태 필드는 아예 없다. 응답이 다른 주문을 가리켜도 로컬 결제를 `CANCELED`로 만든다.
 
-### A4. 취소 timeout을 확정 실패로 처리 (H)
+### A4. 취소 timeout을 확정 실패로 처리 (H) — 부분 수정
+
+수정 상태(2026-08-20): PG timeout/연결 단절을 `GATEWAY_UNCERTAIN`으로 구분하고 사용자 환불·보상
+취소·복구 취소에서 `CANCEL_FAILED`로 확정하지 않도록 바꿨다. 결제는 `CANCELING`을 유지하며 실패
+이력을 남기고 복구 대상으로 넘긴다. 안전한 재취소를 위한 고정 멱등키와 취소 응답 검증은 아직 남았다.
 
 ```java
 try {
@@ -221,7 +225,11 @@ A4의 실제 파급이다. 4차 재검증에서 Claude가 도출했다. A4는 "�
 우선순위 판단에서 A1과 비교할 점이 있다. A1(`FULFILLMENT_FAILED`)은 프로세스가 죽어야 발생하지만
 **A5는 PG timeout 한 번이면 발생한다.** 결과는 같은 "사용자 갇힘"인데 발생 확률이 훨씬 높다.
 
-### F1. 정상 완료된 `APPROVED` 결제가 매분 복구 대상에 다시 잡힌다 (H) — 5차, 최우선
+### F1. 정상 완료된 `APPROVED` 결제가 매분 복구 대상에 다시 잡힌다 (H) — 수정 완료
+
+수정 상태(2026-08-20): 자동 복구 배치와 관리자 복구 대상 조회 모두 예약 상태가
+`PAYMENT_PENDING`인 `APPROVED`만 선택하도록 제한했다. 오래된 정상 완료
+`APPROVED + RESERVED` 100건이 배치 크기를 먼저 채워도 실제 미완료 결제가 선택되는 저장소 테스트를 추가했다.
 
 `PaymentStatus`에 **`APPROVED` 이후의 성공 상태가 없다**(`PaymentStatus.java`, 확인됨).
 
@@ -262,7 +270,12 @@ public void resetRecovery() {
 이 항목은 4차까지 양측 모두 놓쳤다. **우선순위 최상단이다.** 이것이 열려 있으면 claim(B1)을 넣어도
 정상 결제를 claim하게 되므로 이후 개선이 의미를 잃는다.
 
-### F2. 승인 API가 재진입에 멱등하지 않다 (H) — 5차
+### F2. 승인 API가 재진입에 멱등하지 않다 (H) — 수정 완료
+
+수정 상태(2026-08-20): 동일한 `memberId + orderId + paymentKey + amount` 재요청은 기존 상태에서
+이어간다. `APPROVED`는 PG confirm 없이 예약 확정만 재개하고, `CONFIRMING`은 PG 조회에서 `DONE`이
+확인된 경우에만 확정한다. 즉시 조회의 `NOT_FOUND`는 첫 요청과의 경합 가능성이 있으므로 202로
+유지한다. `paymentKey` 또는 금액이 다르면 거절한다.
 
 `confirming()`이 `validateReady()`를 호출하므로 결제가 `READY`가 아니면 실패한다
 (`Payment.java:142`, 확인됨). `IllegalStateException`은 409로 매핑된다.
@@ -287,7 +300,11 @@ CONFIRMING                  → PG 조회 후 결과 반환하거나 202
 paymentKey/amount 불일치     → 충돌로 거절
 ```
 
-### F3. 환불 API가 재요청에 멱등하지 않다 (M) — 5차
+### F3. 환불 API가 재요청에 멱등하지 않다 (M) — 수정 완료
+
+수정 상태(2026-08-20): `CANCELING` 재요청은 PG 취소 없이 202, 사용자 환불이 완료된
+`CANCELED + REFUNDED`는 기존 결과로 200을 반환한다. `CANCEL_FAILED`는 고정 멱등키 검증 전까지
+자동 재취소하지 않고 수동 검토 대상으로 유지한다. 환불 시작의 잠금 순서도 결제→예약으로 통일했다.
 
 `validateRefundable()`이 `RESERVED`만 허용하므로(`PaymentTransactionService.java:54`, 확인됨),
 환불이 성공한 뒤 응답만 유실되어 사용자가 다시 누르면 409가 난다. 화면 문구는 이렇다
@@ -304,7 +321,10 @@ paymentKey/amount 불일치     → 충돌로 거절
 > (`queries.ts:66`, 확인됨) **잘못된 문구가 뜬 직후 목록이 "환불됨"으로 갱신된다.**
 > 문구는 틀렸지만 사용자의 상태 오인이 지속되지 않는다. 고쳐야 하지만 순위는 뒤여도 된다.
 
-### F4. PG 호출에 애플리케이션 차원의 시간 상한이 없다 (H) — 5차
+### F4. PG 호출에 애플리케이션 차원의 시간 상한이 없다 (H) — 수정 완료
+
+수정 상태(2026-08-20): Toss `RestClient` 요청 팩토리에 연결 3초, 응답 읽기 5초 timeout을 설정했다.
+`ResourceAccessException`은 성공·실패를 단정할 수 없는 전용 예외로 변환한다.
 
 ```java
 this.restClient = restClientBuilder
@@ -329,7 +349,11 @@ lease가 만료된 뒤 늦게 끝난 작업자가 결과를 덮지 못하도록 
 
 ## 2-1. 8차 재검증에서 추가된 것
 
-### G1. 예약 취소 API가 `PAYMENT_PENDING`을 받아 좌석을 풀지만 결제는 건드리지 않는다 (H) — 8차
+### G1. 예약 취소 API가 `PAYMENT_PENDING`을 받아 좌석을 풀지만 결제는 건드리지 않는다 (H) — 수정 완료
+
+수정 상태(2026-08-20): 일반 예약 취소 도메인 전이를 `HOLD` 전용으로 제한했다. 결제 실패 후
+내부 보상 취소는 별도 메서드로 분리해 `PAYMENT_PENDING` 정리 권한을 사용자 API와 구분했다.
+`PAYMENT_PENDING + CONFIRMING` 직접 취소가 예약·결제·좌석을 변경하지 않는 통합 테스트를 추가했다.
 
 `ready()` 경로와 사용자 취소 경로를 다시 훑다 나왔다. 지금까지 confirm·복구에 집중하느라 덜 본 영역이다.
 
@@ -433,7 +457,10 @@ CONFIRMING 이상 활성 결제가 존재
 예약 행 비관적 락으로 같은 예약의 동시 `ready` 요청을 직렬화하되, DB 제약 또는 동일 조건의 동시성
 테스트로 결제 한 건만 생성되는 것을 증명한다.
 
-### H2. PG 상태 불명확 이탈에 실패 이력이 없다 (M)
+### H2. PG 상태 불명확 이탈에 실패 이력이 없다 (M) — 수정 완료
+
+수정 상태(2026-08-20): 호출 예외뿐 아니라 정상 조회 응답의 `UNKNOWN` 등 불명확 상태도
+`GATEWAY_UNCERTAIN` 실패 이력으로 남긴 뒤 백오프한다.
 
 `recoverStuckConfirmings()`에서 PG 조회 결과가 `DONE`도 확정 실패도 아니면 상태를 유지하고 백오프만
 예약한다.
@@ -874,10 +901,10 @@ DB manualReviewRequired  false 로 남는다        ×
 | MariaDB 트랜잭션·락 실제 동작 | 없음 (테스트는 H2. 우선순위 14번의 선행 조건 참조) |
 | 실제 Toss 승인·취소·조회 | 없음 (mock) |
 | 동일 취소 반복 요청 | 없음 |
-| 정상 완료 결제의 복구 배치 오염 | 없음 (F1) |
-| 승인·환불 API 재진입 멱등성 | 없음 (F2, F3) |
+| 정상 완료 결제의 복구 배치 오염 | 저장소 배치 경계 테스트 추가 (F1) |
+| 승인·환불 API 재진입 멱등성 | 승인·환불 재진입 테스트 추가 (F2, F3 완료) |
 | PG 호출 시간 상한 | 없음 (F4) |
-| `PAYMENT_PENDING` 예약 취소 차단 및 confirm 경합 | 없음 (G1) |
+| `PAYMENT_PENDING` 예약 취소 차단 및 confirm 경합 | API 직접 호출 테스트 추가, MariaDB 동시 경합 테스트는 없음 (G1) |
 | `ready` 응답 유실 후 동일 결과 재사용 | 없음 (H1) |
 | 불명확 PG 상태의 상한 이탈 이력 | 없음 (H2) |
 | 신규 결제 필드의 운영 migration | 없음 |

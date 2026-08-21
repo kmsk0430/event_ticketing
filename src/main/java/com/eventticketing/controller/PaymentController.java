@@ -1,6 +1,7 @@
 package com.eventticketing.controller;
 
 import com.eventticketing.domain.payment.PaymentConfirmOutcome;
+import com.eventticketing.domain.payment.PaymentRefundOutcome;
 import com.eventticketing.domain.payment.PaymentQueryService;
 import com.eventticketing.domain.payment.PaymentService;
 import com.eventticketing.dto.payment.PaymentConfirmRequest;
@@ -42,9 +43,9 @@ public class PaymentController {
     }
 
     /**
-     * 예약 확정까지 끝나면 200, 일시적 DB 오류로 확정이 미뤄져 복구 스케줄러가 이어받으면 202를 반환한다.
-     * 202는 "결제는 승인됐고 예약 확정은 진행 중"이라는 뜻이므로, 클라이언트는 예약 상세를 폴링해
-     * RESERVED 전환을 확인한다. 응답 본문 형식은 두 경우 모두 동일하다.
+     * 예약 확정까지 끝나면 200, PG 승인 확인 또는 예약 확정이 진행 중이면 202를 반환한다.
+     * 동일 승인 재요청은 PG confirm을 중복 호출하지 않고 기존 상태를 조회·확정한다.
+     * 클라이언트는 202에서 예약 상세를 폴링해 RESERVED 전환을 확인한다.
      */
     @PostMapping("/payments/toss/confirm")
     public ResponseEntity<ApiResponse<PaymentResponse>> confirm(
@@ -58,11 +59,13 @@ public class PaymentController {
     }
 
     @PostMapping("/payments/toss/refund")
-    public ApiResponse<PaymentResponse> refund(
+    public ResponseEntity<ApiResponse<PaymentResponse>> refund(
             @AuthenticationPrincipal MemberPrincipal principal,
             @RequestBody @Valid PaymentRefundRequest request
     ) {
-        return ApiResponse.ok(paymentService.refund(principal.memberId(), request.reservationId()));
+        PaymentRefundOutcome outcome = paymentService.refund(principal.memberId(), request.reservationId());
+        HttpStatus status = outcome.refundFinalized() ? HttpStatus.OK : HttpStatus.ACCEPTED;
+        return ResponseEntity.status(status).body(ApiResponse.of(status, outcome.payment()));
     }
 
     @GetMapping("/payments/me")

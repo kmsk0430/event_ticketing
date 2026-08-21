@@ -35,20 +35,24 @@
 - 비관적 락 기반 좌석 선점 비교 API
 - 내 예약 목록 조회
 - 예약 상세 조회
-- 결제 전 예약 취소
+- 결제 전 `HOLD` 예약 취소 (`PAYMENT_PENDING`은 결제 결과 확인 전 일반 취소 차단)
 - 만료된 선점 예약 처리 스케줄러
 
 ### 결제/환불
 
 - Toss 결제 준비 API
 - Toss 결제 승인 confirm 서버 검증
+- 동일 결제 승인 재요청 멱등 처리 (`APPROVED` 로컬 확정 재개, `CONFIRMING` PG 조회 후 200/202)
 - 결제 승인 후 예약/좌석 확정
 - 결제 승인 시작 시 예약 `PAYMENT_PENDING` 전환
 - `CONFIRMING` 장기 체류 결제 Toss 조회 기반 자동 복구 스케줄러
+- Toss PG connect/read timeout 설정과 결과 불명확 상태·실패 이력 처리
 - 예약 확정 실패 시 보상 취소 시도
 - confirm 실패 시 예약 `PAYMENT_PENDING`을 `HOLD`로 복원
 - `APPROVED` 장기 체류 결제 자동 복구 스케줄러
+- `APPROVED + PAYMENT_PENDING`만 예약 확정 복구 대상으로 선별해 정상 완료 결제 제외
 - 결제 후 환불 API
+- 환불 재요청 멱등 처리 (`CANCELING` 202, 완료된 `CANCELED` 200, `CANCEL_FAILED` 수동 검토)
 - 사용자 환불과 보상 취소 목적 구분 (`PaymentCancellationType`)
 - `CANCELING` 결제 자동 복구 스케줄러
 - `CANCELING` 결제 수동 복구 API

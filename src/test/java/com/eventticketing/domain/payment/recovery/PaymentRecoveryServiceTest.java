@@ -13,7 +13,9 @@ import com.eventticketing.domain.payment.gateway.PaymentCancelResult;
 import com.eventticketing.domain.payment.gateway.PaymentGateway;
 import com.eventticketing.domain.payment.gateway.PaymentGatewayStatus;
 import com.eventticketing.domain.payment.gateway.PaymentLookupResult;
+import com.eventticketing.domain.payment.gateway.PaymentGatewayUncertainException;
 import com.eventticketing.domain.payment.PaymentReservationFinalizer;
+import com.eventticketing.domain.reservation.ReservationStatus;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -104,6 +106,27 @@ class PaymentRecoveryServiceTest {
         verify(paymentReservationFinalizer, never()).finalizeRefund(any());
         verify(paymentReservationFinalizer, never()).finalizeFulfillmentCompensation(any());
         verify(paymentTransactionService).recordFailure(10L, PaymentFailureType.CANCEL_FAILED, gatewayException);
+    }
+
+    @DisplayName("PG 재취소 timeout은 확정 실패가 아닌 결과 불명확 이력으로 남긴다")
+    @Test
+    void recoverStuckCancelations_timeout_recordUncertain() {
+        PaymentGatewayUncertainException timeout = new PaymentGatewayUncertainException(
+                "Toss cancel result is uncertain.", new IllegalStateException("read timeout"));
+        Payment cancelingPayment = cancelingPayment(
+                10L, 1L, 1L, "payment-key", PaymentCancellationType.USER_REFUND);
+        when(paymentRepository.findRecoverable(
+                eq(PaymentStatus.CANCELING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(cancelingPayment));
+        doThrow(timeout).when(paymentGateway).cancel("payment-key", "Payment cancellation recovery.");
+
+        PaymentRecoveryResult result = paymentRecoveryService.recoverStuckCancelations(Duration.ZERO);
+
+        assertThat(result.failed()).isEqualTo(1);
+        verify(paymentTransactionService).recordFailure(
+                10L, PaymentFailureType.GATEWAY_UNCERTAIN, timeout);
+        verify(paymentTransactionService, never()).recordFailure(
+                10L, PaymentFailureType.CANCEL_FAILED, timeout);
     }
 
     @DisplayName("보상 취소 목적의 CANCELING 결제는 보상 취소 마무리로 분기한다")
@@ -224,14 +247,54 @@ class PaymentRecoveryServiceTest {
         verify(paymentTransactionService).recordFailure(eq(10L), eq(PaymentFailureType.RECOVERY_FAILED), any(RuntimeException.class));
     }
 
+    @DisplayName("CONFIRMING PG 조회 timeout은 결과 불명확 이력으로 남기고 재시도한다")
+    @Test
+    void recoverStuckConfirmings_lookupTimeout_recordUncertain() {
+        Payment confirmingPayment = confirmingPayment(10L, 1L, 1L, "payment-key");
+        PaymentGatewayUncertainException timeout = new PaymentGatewayUncertainException(
+                "Toss lookup result is uncertain.", new IllegalStateException("read timeout"));
+        when(paymentRepository.findRecoverable(
+                eq(PaymentStatus.CONFIRMING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(confirmingPayment));
+        doThrow(timeout).when(paymentGateway).getPayment("payment-key");
+
+        PaymentRecoveryResult result = paymentRecoveryService.recoverStuckConfirmings(Duration.ZERO);
+
+        assertThat(result.failed()).isEqualTo(1);
+        verify(paymentTransactionService).recordFailure(
+                10L, PaymentFailureType.GATEWAY_UNCERTAIN, timeout);
+        verify(paymentTransactionService, never()).recordFailure(
+                10L, PaymentFailureType.RECOVERY_FAILED, timeout);
+    }
+
+    @DisplayName("CONFIRMING PG 조회가 UNKNOWN이면 결과 불명확 이력을 남기고 재시도한다")
+    @Test
+    void recoverStuckConfirmings_unknown_recordUncertain() {
+        Payment confirmingPayment = confirmingPayment(10L, 1L, 1L, "payment-key");
+        when(paymentRepository.findRecoverable(
+                eq(PaymentStatus.CONFIRMING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(confirmingPayment));
+        when(paymentGateway.getPayment("payment-key"))
+                .thenReturn(new PaymentLookupResult(
+                        "payment-key", "order-1", 10000L, PaymentGatewayStatus.UNKNOWN));
+
+        PaymentRecoveryResult result = paymentRecoveryService.recoverStuckConfirmings(Duration.ZERO);
+
+        assertThat(result.failed()).isEqualTo(1);
+        verify(paymentTransactionService).recordFailure(
+                eq(10L), eq(PaymentFailureType.GATEWAY_UNCERTAIN), any(PaymentGatewayUncertainException.class));
+        verify(paymentTransactionService).scheduleRecoveryBackoff(
+                eq(10L), eq(5), any(Duration.class), any(Duration.class));
+    }
+
     @DisplayName("APPROVED 예약 확정이 일시 장애로 실패하면 상태를 유지하고 실패 이력을 남긴다")
     @Test
     void recoverStuckApprovals_transientFail_recordFailure() {
         //given
         RuntimeException exception = new CannotAcquireLockException("Could not acquire lock.");
         Payment approvedPayment = approvedPayment(10L, 1L, 1L, "payment-key");
-        when(paymentRepository.findRecoverable(
-                eq(PaymentStatus.APPROVED), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
+        when(paymentRepository.findRecoverableApproved(
+                eq(ReservationStatus.PAYMENT_PENDING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(approvedPayment));
         doThrow(exception).when(paymentReservationFinalizer).finalizeApprovedPayment(10L);
 
@@ -251,8 +314,8 @@ class PaymentRecoveryServiceTest {
     void recoverStuckApprovals_finalizeReservation() {
         //given
         Payment approvedPayment = approvedPayment(10L, 1L, 1L, "payment-key");
-        when(paymentRepository.findRecoverable(
-                eq(PaymentStatus.APPROVED), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
+        when(paymentRepository.findRecoverableApproved(
+                eq(ReservationStatus.PAYMENT_PENDING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(approvedPayment));
 
         //when
@@ -272,8 +335,8 @@ class PaymentRecoveryServiceTest {
         //given
         RuntimeException finalizeException = new IllegalStateException("Reservation hold has expired.");
         Payment approvedPayment = approvedPayment(10L, 1L, 1L, "payment-key");
-        when(paymentRepository.findRecoverable(
-                eq(PaymentStatus.APPROVED), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
+        when(paymentRepository.findRecoverableApproved(
+                eq(ReservationStatus.PAYMENT_PENDING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(approvedPayment));
         doThrow(finalizeException).when(paymentReservationFinalizer).finalizeApprovedPayment(10L);
         when(paymentGateway.cancel("payment-key", "Approved payment recovery compensation."))
@@ -300,8 +363,8 @@ class PaymentRecoveryServiceTest {
         RuntimeException finalizeException = new IllegalStateException("Reservation hold has expired.");
         RuntimeException gatewayException = new IllegalStateException("Toss cancel failed.");
         Payment approvedPayment = approvedPayment(10L, 1L, 1L, "payment-key");
-        when(paymentRepository.findRecoverable(
-                eq(PaymentStatus.APPROVED), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
+        when(paymentRepository.findRecoverableApproved(
+                eq(ReservationStatus.PAYMENT_PENDING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(approvedPayment));
         doThrow(finalizeException).when(paymentReservationFinalizer).finalizeApprovedPayment(10L);
         doThrow(gatewayException).when(paymentGateway).cancel("payment-key", "Approved payment recovery compensation.");

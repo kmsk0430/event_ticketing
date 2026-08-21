@@ -1,5 +1,7 @@
 package com.eventticketing.domain.payment;
 
+import com.eventticketing.domain.reservation.Reservation;
+import com.eventticketing.domain.reservation.ReservationStatus;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,6 +13,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -69,6 +72,37 @@ class PaymentRepositoryTest {
         assertThat(ids).doesNotContain(approved);
     }
 
+    @DisplayName("승인 복구 조회는 정상 완료 100건이 앞에 있어도 PAYMENT_PENDING 결제를 선택한다")
+    @Test
+    void findRecoverableApproved_excludesFinalizedBeforeBatchLimit() {
+        List<Long> finalized = new ArrayList<>();
+        for (int index = 0; index < 100; index++) {
+            Long reservationId = reservation(true);
+            finalized.add(approved("normal-" + index, reservationId, NOW.minusMinutes(10), null, false));
+        }
+        Long pendingReservationId = reservation(false);
+        Long stuck = approved("stuck", pendingReservationId, NOW.minusMinutes(5), null, false);
+
+        List<Long> ids = paymentRepository.findRecoverableApproved(
+                        ReservationStatus.PAYMENT_PENDING,
+                        AGE_CUTOFF,
+                        NOW,
+                        PageRequest.of(0, 100))
+                .stream().map(Payment::getId).toList();
+
+        assertThat(ids).contains(stuck);
+        assertThat(ids).doesNotContainAnyElementsOf(finalized);
+
+        List<Long> adminTargetIds = paymentRepository.findApprovedRecoveryTargets(
+                        ReservationStatus.PAYMENT_PENDING,
+                        AGE_CUTOFF,
+                        PageRequest.of(0, 100))
+                .stream().map(Payment::getId).toList();
+
+        assertThat(adminTargetIds).contains(stuck);
+        assertThat(adminTargetIds).doesNotContainAnyElementsOf(finalized);
+    }
+
     private Long confirming(String key, LocalDateTime updatedAt, LocalDateTime nextRecoveryAt, boolean manualReview) {
         Payment payment = ready(key);
         payment.confirming("key-" + key);
@@ -80,6 +114,29 @@ class PaymentRepositoryTest {
         payment.confirming("key-" + key);
         payment.approve("key-" + key);
         return persist(payment, updatedAt, nextRecoveryAt, manualReview);
+    }
+
+    private Long approved(
+            String key,
+            Long reservationId,
+            LocalDateTime updatedAt,
+            LocalDateTime nextRecoveryAt,
+            boolean manualReview
+    ) {
+        Payment payment = Payment.ready(1L, reservationId, PREFIX + key, 10000L, PaymentProvider.TOSS);
+        payment.confirming("key-" + key);
+        payment.approve("key-" + key);
+        return persist(payment, updatedAt, nextRecoveryAt, manualReview);
+    }
+
+    private Long reservation(boolean finalized) {
+        Reservation reservation = Reservation.hold(1L, 1L, 1L);
+        reservation.paymentPending();
+        if (finalized) {
+            reservation.confirmPaid();
+        }
+        entityManager.persistAndFlush(reservation);
+        return reservation.getId();
     }
 
     private Long canceling(String key, LocalDateTime updatedAt, LocalDateTime nextRecoveryAt, boolean manualReview) {
