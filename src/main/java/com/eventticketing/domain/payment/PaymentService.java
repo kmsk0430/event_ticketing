@@ -3,6 +3,7 @@ package com.eventticketing.domain.payment;
 import com.eventticketing.domain.payment.gateway.PaymentConfirmResult;
 import com.eventticketing.domain.payment.gateway.PaymentGateway;
 import com.eventticketing.domain.payment.gateway.PaymentLookupResult;
+import com.eventticketing.domain.payment.gateway.PaymentGatewayUncertainException;
 import com.eventticketing.domain.payment.failure.PaymentFailureType;
 import com.eventticketing.domain.reservation.Reservation;
 import com.eventticketing.domain.reservation.ReservationRepository;
@@ -139,6 +140,10 @@ public class PaymentService {
 
         try {
             paymentGateway.cancel(operation.paymentKey(), REFUND_CANCEL_REASON);
+        } catch (PaymentGatewayUncertainException exception) {
+            paymentTransactionService.recordFailure(
+                    operation.paymentId(), PaymentFailureType.GATEWAY_UNCERTAIN, exception);
+            return PaymentRefundOutcome.pendingRecovery(operation.payment());
         } catch (RuntimeException exception) {
             paymentTransactionService.markCancelFailed(operation.paymentId());
             paymentTransactionService.recordFailure(operation.paymentId(), PaymentFailureType.CANCEL_FAILED, exception);
@@ -251,7 +256,9 @@ public class PaymentService {
             lookupResult = paymentGateway.getPayment(operation.paymentKey());
         } catch (RuntimeException lookupException) {
             originalException.addSuppressed(lookupException);
-            return null;
+            paymentTransactionService.recordFailure(
+                    operation.paymentId(), PaymentFailureType.GATEWAY_UNCERTAIN, originalException);
+            return PaymentConfirmOutcome.pendingRecovery(operation.payment());
         }
 
         if (lookupResult.isApproved()) {
@@ -271,9 +278,12 @@ public class PaymentService {
                     PaymentFailureType.CONFIRM_FAILED,
                     originalException
             );
+            throw originalException;
         }
 
-        return null;
+        paymentTransactionService.recordFailure(
+                operation.paymentId(), PaymentFailureType.GATEWAY_UNCERTAIN, originalException);
+        return PaymentConfirmOutcome.pendingRecovery(operation.payment());
     }
 
     private void validateLookupResult(PaymentConfirmOperation operation, PaymentLookupResult result) {
@@ -311,6 +321,11 @@ public class PaymentService {
         paymentTransactionService.markCanceling(paymentId, PaymentCancellationType.FULFILLMENT_COMPENSATION);
         try {
             paymentGateway.cancel(paymentKey, FULFILLMENT_CANCEL_REASON);
+        } catch (PaymentGatewayUncertainException exception) {
+            paymentTransactionService.recordFailure(
+                    paymentId, PaymentFailureType.GATEWAY_UNCERTAIN, exception);
+            originalException.addSuppressed(exception);
+            return;
         } catch (RuntimeException exception) {
             paymentTransactionService.markCancelFailed(paymentId);
             paymentTransactionService.recordFailure(paymentId, PaymentFailureType.CANCEL_FAILED, exception);

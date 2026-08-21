@@ -17,6 +17,8 @@ import com.eventticketing.domain.scheduleseat.ScheduleSeatRepository;
 import com.eventticketing.domain.scheduleseat.ScheduleSeatStatus;
 import com.eventticketing.dto.reservation.ReservationHoldRequest;
 import com.eventticketing.dto.reservation.ReservationResponse;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,6 +64,9 @@ class ReservationServiceTest {
 
     @Autowired
     private PaymentRepository paymentRepository;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     @DisplayName("좌석 선점에 성공한다")
     @Test
@@ -139,7 +144,7 @@ class ReservationServiceTest {
 
         assertThatThrownBy(() -> reservationService.cancel(member.getId(), holdResponse.id()))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Only hold or payment pending reservation can be canceled.");
+                .hasMessage("Only hold reservation can be canceled.");
     }
 
     @DisplayName("확정 전 선점(HOLD) 상태인 예약도 취소할 수 있다")
@@ -160,6 +165,37 @@ class ReservationServiceTest {
 
         assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.CANCELED);
         assertThat(canceledSeat.getStatus()).isEqualTo(ScheduleSeatStatus.AVAILABLE);
+    }
+
+    @DisplayName("결제 승인 처리 중인 PAYMENT_PENDING 예약은 일반 취소할 수 없다")
+    @Test
+    void cancel_paymentPendingReservation_failWithoutReleasingSeat() {
+        Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
+        EventSchedule schedule = eventScheduleRepository.save(createSchedule());
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));
+        ReservationResponse holdResponse = reservationConcurrencyExperimentService.holdWithConditionalUpdate(
+                member.getId(),
+                createHoldRequest(schedule.getId(), scheduleSeat.getId())
+        );
+        Reservation reservation = reservationRepository.findById(holdResponse.id()).orElseThrow();
+        Payment payment = paymentRepository.save(Payment.ready(
+                member.getId(), reservation.getId(), "order-pending", 10000L, PaymentProvider.TOSS));
+        payment.confirming("payment-key");
+        reservation.paymentPending();
+
+        assertThatThrownBy(() -> reservationService.cancel(member.getId(), reservation.getId()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Only hold reservation can be canceled.");
+
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(reservationRepository.findById(reservation.getId()).orElseThrow().getStatus())
+                .isEqualTo(ReservationStatus.PAYMENT_PENDING);
+        assertThat(paymentRepository.findById(payment.getId()).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.CONFIRMING);
+        assertThat(scheduleSeatRepository.findById(scheduleSeat.getId()).orElseThrow().getStatus())
+                .isEqualTo(ScheduleSeatStatus.HOLD);
     }
 
     @DisplayName("다른 회원의 예약 취소는 실패한다")
@@ -194,7 +230,7 @@ class ReservationServiceTest {
 
         assertThatThrownBy(() -> reservationService.cancel(member.getId(), holdResponse.id()))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Only hold or payment pending reservation can be canceled.");
+                .hasMessage("Only hold reservation can be canceled.");
     }
 
     @DisplayName("내 예약 목록 조회에 성공한다")

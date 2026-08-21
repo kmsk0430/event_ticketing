@@ -470,7 +470,8 @@ Redis hold key 삭제
 
 ### 12.2 사용자의 결제 전 예약 취소
 
-결제 전에 `HOLD` 또는 `PAYMENT_PENDING` 예약을 취소하는 API다.
+결제 승인 요청 전 `HOLD` 예약만 취소하는 API다. `PAYMENT_PENDING`은 PG 승인 결과가 아직
+불명확할 수 있으므로 일반 예약 취소 API에서 409로 거절한다.
 
 ```http
 PATCH /reservations/{reservationId}/cancel
@@ -485,7 +486,9 @@ Payment READY → CANCELED
 Redis hold key 삭제
 ```
 
-이미 결제 완료된 `RESERVED` 예약은 이 API로 취소하지 않고 환불 API를 사용한다.
+`PAYMENT_PENDING`은 결제 복구가 상태를 먼저 종결하도록 두고, 결제 완료된 `RESERVED` 예약은 이
+API로 취소하지 않고 환불 API를 사용한다. 예약 확정 실패에 따른 내부 보상 취소만 별도 도메인 전이로
+`PAYMENT_PENDING` 예약과 좌석을 정리할 수 있다.
 
 ### 12.3 Toss 승인 실패가 명확한 경우
 

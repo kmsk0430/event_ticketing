@@ -12,6 +12,7 @@ import com.eventticketing.domain.payment.failure.PaymentFailureRepository;
 import com.eventticketing.domain.payment.failure.PaymentFailureType;
 import com.eventticketing.domain.payment.gateway.PaymentGateway;
 import com.eventticketing.domain.payment.gateway.PaymentLookupResult;
+import com.eventticketing.domain.payment.gateway.PaymentGatewayUncertainException;
 import com.eventticketing.domain.reservation.ReservationStatus;
 import com.eventticketing.dto.payment.PaymentFailureResponse;
 import com.eventticketing.dto.payment.PaymentRecoveryTargetResponse;
@@ -96,12 +97,23 @@ public class PaymentRecoveryService {
                 }
 
                 // 승인 여부 불명확: 상태를 유지하고 백오프 후 재시도한다.
+                paymentTransactionService.recordFailure(
+                        payment.getId(),
+                        PaymentFailureType.GATEWAY_UNCERTAIN,
+                        new PaymentGatewayUncertainException(
+                                "Payment gateway lookup status is uncertain: " + lookupResult.status(), null)
+                );
                 scheduleBackoff(payment);
                 failed++;
             } catch (RuntimeException exception) {
                 log.warn("Failed to recover confirming payment {} (reservation {}).",
                         payment.getId(), payment.getReservationId(), exception);
-                recordRecoveryFailure(payment, exception);
+                if (exception instanceof PaymentGatewayUncertainException) {
+                    paymentTransactionService.recordFailure(
+                            payment.getId(), PaymentFailureType.GATEWAY_UNCERTAIN, exception);
+                } else {
+                    recordRecoveryFailure(payment, exception);
+                }
                 scheduleBackoff(payment);
                 failed++;
             }
@@ -206,7 +218,10 @@ public class PaymentRecoveryService {
         try {
             paymentGateway.cancel(payment.getPaymentKey(), RECOVERY_CANCEL_REASON);
         } catch (RuntimeException exception) {
-            paymentTransactionService.recordFailure(payment.getId(), PaymentFailureType.CANCEL_FAILED, exception);
+            PaymentFailureType failureType = exception instanceof PaymentGatewayUncertainException
+                    ? PaymentFailureType.GATEWAY_UNCERTAIN
+                    : PaymentFailureType.CANCEL_FAILED;
+            paymentTransactionService.recordFailure(payment.getId(), failureType, exception);
             throw exception;
         }
 

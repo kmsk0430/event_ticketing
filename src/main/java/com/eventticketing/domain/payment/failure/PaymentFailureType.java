@@ -10,6 +10,9 @@ public enum PaymentFailureType {
     // PG 취소 요청 실패.
     CANCEL_FAILED,
 
+    // PG timeout/연결 단절로 호출 결과를 확정할 수 없음.
+    GATEWAY_UNCERTAIN,
+
     // 복구 작업 중 조회, 상태 전이, 로컬 후처리 실패.
     RECOVERY_FAILED
 }

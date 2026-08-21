@@ -7,6 +7,7 @@ import com.eventticketing.domain.payment.gateway.PaymentGateway;
 import com.eventticketing.domain.payment.gateway.PaymentGatewayStatus;
 import com.eventticketing.domain.payment.gateway.PaymentLookupResult;
 import com.eventticketing.domain.payment.gateway.PaymentMethodDetails;
+import com.eventticketing.domain.payment.gateway.PaymentGatewayUncertainException;
 import com.eventticketing.domain.reservation.Reservation;
 import com.eventticketing.domain.reservation.ReservationDisplayResolver;
 import com.eventticketing.domain.reservation.ReservationRepository;
@@ -302,21 +303,30 @@ class PaymentServiceTest {
     @Test
     void confirm_gatewayFail_lookupFail_keepConfirming() {
         //given
-        RuntimeException gatewayException = new IllegalStateException("Toss confirm timeout.");
-        RuntimeException lookupException = new IllegalStateException("Toss lookup timeout.");
+        PaymentGatewayUncertainException gatewayException = new PaymentGatewayUncertainException(
+                "Toss confirm result is uncertain.", new IllegalStateException("read timeout"));
+        PaymentGatewayUncertainException lookupException = new PaymentGatewayUncertainException(
+                "Toss lookup result is uncertain.", new IllegalStateException("read timeout"));
+        Payment confirmingPayment = readyPayment(10L, 1L, 1L, "order-1", 10000L);
+        confirmingPayment.confirming("payment-key");
         when(paymentTransactionService.startConfirm(1L, new PaymentConfirmRequest("payment-key", "order-1", 10000L)))
-                .thenReturn(new PaymentConfirmOperation(10L, 1L, 1L, "order-1", "payment-key", 10000L));
+                .thenReturn(new PaymentConfirmOperation(
+                        10L, 1L, 1L, "order-1", "payment-key", 10000L, confirmingPayment, true));
         doThrow(gatewayException).when(paymentGateway).confirm("payment-key", "order-1", 10000L);
         doThrow(lookupException).when(paymentGateway).getPayment("payment-key");
 
-        //when then
-        assertThatThrownBy(() -> paymentService.confirm(
+        //when
+        PaymentConfirmOutcome outcome = paymentService.confirm(
                 1L,
                 new PaymentConfirmRequest("payment-key", "order-1", 10000L)
-        ))
-                .isSameAs(gatewayException)
-                .satisfies(exception -> assertThat(exception.getSuppressed()).contains(lookupException));
+        );
 
+        //then
+        assertThat(outcome.reservationFinalized()).isFalse();
+        assertThat(outcome.payment().status()).isEqualTo(PaymentStatus.CONFIRMING);
+        assertThat(gatewayException.getSuppressed()).contains(lookupException);
+        verify(paymentTransactionService).recordFailure(
+                10L, PaymentFailureType.GATEWAY_UNCERTAIN, gatewayException);
         verify(paymentReservationFinalizer, never()).releaseConfirmFailed(any());
     }
 
@@ -350,6 +360,34 @@ class PaymentServiceTest {
         assertThat(meterRegistry.counter("payment.compensation", "trigger", "confirm").count()).isEqualTo(1);
         verify(paymentGateway).cancel("payment-key", "Reservation confirmation failed.");
         verify(paymentReservationFinalizer).finalizeFulfillmentCompensation(10L);
+    }
+
+    @DisplayName("보상 취소 timeout은 CANCEL_FAILED로 확정하지 않고 CANCELING 복구로 넘긴다")
+    @Test
+    void confirm_compensationTimeout_keepsCanceling() {
+        Payment approvedPayment = approvedPayment(10L, 1L, 1L, "order-1", 10000L, "payment-key");
+        RuntimeException fulfillmentException = new IllegalStateException("Reservation confirmation failed.");
+        PaymentGatewayUncertainException timeout = new PaymentGatewayUncertainException(
+                "Toss cancel result is uncertain.", new IllegalStateException("read timeout"));
+        PaymentConfirmRequest request = new PaymentConfirmRequest("payment-key", "order-1", 10000L);
+        when(paymentTransactionService.startConfirm(1L, request))
+                .thenReturn(new PaymentConfirmOperation(10L, 1L, 1L, "order-1", "payment-key", 10000L));
+        when(paymentGateway.confirm("payment-key", "order-1", 10000L))
+                .thenReturn(new PaymentConfirmResult("payment-key", "order-1", 10000L));
+        when(paymentTransactionService.markApproved(10L, "payment-key", null)).thenReturn(approvedPayment);
+        doThrow(fulfillmentException).when(paymentReservationFinalizer).finalizeApprovedPayment(10L);
+        doThrow(timeout).when(paymentGateway).cancel("payment-key", "Reservation confirmation failed.");
+
+        assertThatThrownBy(() -> paymentService.confirm(1L, request))
+                .isSameAs(fulfillmentException)
+                .satisfies(exception -> assertThat(exception.getSuppressed()).contains(timeout));
+
+        verify(paymentTransactionService).markCanceling(
+                10L, PaymentCancellationType.FULFILLMENT_COMPENSATION);
+        verify(paymentTransactionService, never()).markCancelFailed(10L);
+        verify(paymentTransactionService).recordFailure(
+                10L, PaymentFailureType.GATEWAY_UNCERTAIN, timeout);
+        verify(paymentReservationFinalizer, never()).finalizeFulfillmentCompensation(any());
     }
 
     @DisplayName("예약 확정이 일시적 DB 오류로 실패하면 보상 취소하지 않고 APPROVED로 남겨 복구 잡에 넘긴다")
@@ -504,6 +542,27 @@ class PaymentServiceTest {
 
         verify(paymentTransactionService).markCancelFailed(10L);
         verify(paymentTransactionService).recordFailure(10L, PaymentFailureType.CANCEL_FAILED, gatewayException);
+        verify(paymentReservationFinalizer, never()).finalizeRefund(any());
+    }
+
+    @DisplayName("PG 취소 timeout은 결과 불명확 이력을 남기고 CANCELING 복구로 넘긴다")
+    @Test
+    void refund_gatewayTimeout_keepsCanceling() {
+        Payment cancelingPayment = approvedPayment(10L, 1L, 1L, "order-1", 10000L, "payment-key");
+        cancelingPayment.canceling(PaymentCancellationType.USER_REFUND);
+        PaymentGatewayUncertainException timeout = new PaymentGatewayUncertainException(
+                "Toss cancel result is uncertain.", new IllegalStateException("read timeout"));
+        when(paymentTransactionService.startRefund(1L, 1L))
+                .thenReturn(new PaymentRefundOperation(10L, "payment-key", cancelingPayment, true));
+        doThrow(timeout).when(paymentGateway).cancel("payment-key", "Customer requested refund.");
+
+        PaymentRefundOutcome outcome = paymentService.refund(1L, 1L);
+
+        assertThat(outcome.refundFinalized()).isFalse();
+        assertThat(outcome.payment().status()).isEqualTo(PaymentStatus.CANCELING);
+        verify(paymentTransactionService, never()).markCancelFailed(10L);
+        verify(paymentTransactionService).recordFailure(
+                10L, PaymentFailureType.GATEWAY_UNCERTAIN, timeout);
         verify(paymentReservationFinalizer, never()).finalizeRefund(any());
     }
 

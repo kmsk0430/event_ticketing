@@ -81,7 +81,7 @@ public class PaymentReservationFinalizer {
                 .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
         if (reservation.getStatus() == ReservationStatus.HOLD
                 || reservation.getStatus() == ReservationStatus.PAYMENT_PENDING) {
-            reservation.cancel();
+            reservation.cancelAfterPaymentFailure();
             releaseSeatAndHoldKey(reservation);
             return payment;
         }
