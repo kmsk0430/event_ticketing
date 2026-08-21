@@ -55,6 +55,9 @@ class ReservationServiceRedisTest {
     private ReservationDisplayResolver reservationDisplayResolver;
 
     @Mock
+    private ReservationHoldKeyManager reservationHoldKeyManager;
+
+    @Mock
     private ValueOperations<String, String> valueOperations;
 
     private ReservationService reservationService;
@@ -66,7 +69,8 @@ class ReservationServiceRedisTest {
                 scheduleSeatRepository,
                 redisTemplate,
                 paymentRepository,
-                reservationDisplayResolver
+                reservationDisplayResolver,
+                reservationHoldKeyManager
         );
     }
 
@@ -172,7 +176,7 @@ class ReservationServiceRedisTest {
         //then
         assertThat(response.status()).isEqualTo(ReservationStatus.RESERVED);
         assertThat(scheduleSeat.getStatus()).isEqualTo(ScheduleSeatStatus.RESERVED);
-        verify(redisTemplate).delete("event-ticketing:schedule:1:schedule-seat:1:hold");
+        verify(reservationHoldKeyManager).deleteAfterCommit(1L, 1L);
     }
 
     @DisplayName("Redis 방식 예약 취소에 성공한다")
@@ -206,7 +210,7 @@ class ReservationServiceRedisTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Reservation not found.");
 
-        verify(redisTemplate, never()).delete("event-ticketing:schedule:1:schedule-seat:1:hold");
+        verify(reservationHoldKeyManager, never()).deleteAfterCommit(1L, 1L);
     }
 
     private void givenRedisHoldAcquired(Long memberId, Long scheduleSeatId) {

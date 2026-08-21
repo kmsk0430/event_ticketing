@@ -33,6 +33,7 @@ public class ReservationService {
     private final StringRedisTemplate redisTemplate;
     private final PaymentRepository paymentRepository;
     private final ReservationDisplayResolver reservationDisplayResolver;
+    private final ReservationHoldKeyManager reservationHoldKeyManager;
 
     public ReservationResponse holdWithRedis(Long memberId, ReservationHoldRequest request) {
         String holdKey = holdKey(request.scheduleId(), request.scheduleSeatId());
@@ -120,7 +121,10 @@ public class ReservationService {
         ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
                 .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
         scheduleSeat.reserve();
-        redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
+        reservationHoldKeyManager.deleteAfterCommit(
+                reservation.getScheduleId(),
+                reservation.getScheduleSeatId()
+        );
     }
 
     private String holdKey(Long scheduleId, Long scheduleSeatId) {
