@@ -100,6 +100,12 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
             Pageable pageable
     );
 
+    // 자동 복구에서 이탈해 사람 개입을 기다리는 결제. 구조적으로 소수라 별도 인덱스 없이 조회한다.
+    Page<Payment> findAllByManualReviewRequiredTrue(Pageable pageable);
+
+    // 운영 조회 전용 단건 읽기. findById는 상태 전이용 비관적 락이 걸려 있어 조회에 쓰지 않는다.
+    Optional<Payment> findOneById(Long id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Payment> findById(Long id);
 

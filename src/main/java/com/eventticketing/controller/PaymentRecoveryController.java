@@ -5,6 +5,7 @@ import com.eventticketing.domain.payment.PaymentStatus;
 import com.eventticketing.domain.payment.recovery.PaymentRecoveryResult;
 import com.eventticketing.domain.payment.recovery.PaymentRecoveryService;
 import com.eventticketing.dto.payment.PaymentFailureResponse;
+import com.eventticketing.dto.payment.PaymentGatewayComparisonResponse;
 import com.eventticketing.dto.payment.PaymentRecoveryTargetResponse;
 import com.eventticketing.global.response.ApiResponse;
 import com.eventticketing.global.response.PageResponse;
@@ -90,5 +91,22 @@ public class PaymentRecoveryController {
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
     ) {
         return ApiResponse.ok(paymentRecoveryService.getFailures(resolved, pageable));
+    }
+
+    @GetMapping("/manual-reviews")
+    public ApiResponse<PageResponse<PaymentRecoveryTargetResponse>> getManualReviews(
+            @PageableDefault(size = 20, sort = "updatedAt", direction = Sort.Direction.ASC) Pageable pageable
+    ) {
+        return ApiResponse.ok(paymentRecoveryService.getManualReviewPayments(pageable));
+    }
+
+    /**
+     * 수동 검토 대상(manualReviewRequired 또는 CANCEL_FAILED) 결제 한 건의 로컬 상태와 PG 조회
+     * 결과를 대조한다. 조회 전용이라 상태를 바꾸지 않으며, PG 조회 실패도 오류가 아니라
+     * {@code lookupOutcome}으로 응답해 로컬 상태는 항상 확인할 수 있다.
+     */
+    @GetMapping("/{paymentId}/gateway-comparison")
+    public ApiResponse<PaymentGatewayComparisonResponse> compareWithGateway(@PathVariable Long paymentId) {
+        return ApiResponse.ok(paymentRecoveryService.compareWithGateway(paymentId));
     }
 }
