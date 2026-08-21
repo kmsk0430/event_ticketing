@@ -7,6 +7,9 @@ import com.eventticketing.core.payment.PaymentStatus;
 import com.eventticketing.core.payment.failure.PaymentFailureType;
 import com.eventticketing.core.payment.recovery.PaymentRecoveryResult;
 import com.eventticketing.core.payment.recovery.PaymentRecoveryService;
+import com.eventticketing.admin.dto.payment.PaymentManualActionResponse;
+import com.eventticketing.admin.dto.payment.PaymentManualActionResponse.ManualActionOutcome;
+import com.eventticketing.admin.service.PaymentManualActionService;
 import com.eventticketing.admin.service.PaymentRecoveryQueryService;
 import com.eventticketing.core.payment.gateway.PaymentGatewayStatus;
 import com.eventticketing.core.reservation.ReservationStatus;
@@ -25,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -53,6 +57,9 @@ class PaymentRecoveryControllerTest {
 
     @MockitoBean
     private PaymentRecoveryQueryService paymentRecoveryQueryService;
+
+    @MockitoBean
+    private PaymentManualActionService paymentManualActionService;
 
     @MockitoBean
     private AdminAuditService adminAuditService;
@@ -278,6 +285,75 @@ class PaymentRecoveryControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(
                         "Only manual review required or CANCEL_FAILED payment can be compared with gateway."));
+    }
+
+    @DisplayName("CONFIRMING 수동 동기화를 실행하고 처리 전 상태와 결과를 감사 로그로 남긴다")
+    @Test
+    void syncConfirming_success() throws Exception {
+        when(paymentManualActionService.syncConfirming(10L)).thenReturn(new PaymentManualActionResponse(
+                10L, "sync-confirming", PaymentStatus.CONFIRMING, PaymentStatus.APPROVED,
+                ReservationStatus.RESERVED, ManualActionOutcome.COMPLETED));
+
+        mockMvc.perform(post("/admin/payments/recovery/10/sync-confirming"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.beforePaymentStatus").value("CONFIRMING"))
+                .andExpect(jsonPath("$.data.afterPaymentStatus").value("APPROVED"))
+                .andExpect(jsonPath("$.data.outcome").value("COMPLETED"));
+
+        verify(adminAuditService).recordPaymentRecovery(
+                1L, "paymentId=10,action=sync-confirming,before=CONFIRMING,after=APPROVED,outcome=COMPLETED");
+    }
+
+    @DisplayName("예약 확정 재시도를 실행하고 감사 로그를 남긴다")
+    @Test
+    void retryFinalize_success() throws Exception {
+        when(paymentManualActionService.retryFinalize(10L)).thenReturn(new PaymentManualActionResponse(
+                10L, "retry-finalize", PaymentStatus.APPROVED, PaymentStatus.APPROVED,
+                ReservationStatus.RESERVED, ManualActionOutcome.COMPLETED));
+
+        mockMvc.perform(post("/admin/payments/recovery/10/retry-finalize"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.outcome").value("COMPLETED"))
+                .andExpect(jsonPath("$.data.reservationStatus").value("RESERVED"));
+
+        verify(adminAuditService).recordPaymentRecovery(
+                1L, "paymentId=10,action=retry-finalize,before=APPROVED,after=APPROVED,outcome=COMPLETED");
+    }
+
+    @DisplayName("수동 환불을 실행하고 사유를 포함한 감사 로그를 남긴다")
+    @Test
+    void manualRefund_success() throws Exception {
+        when(paymentManualActionService.manualRefund(10L)).thenReturn(new PaymentManualActionResponse(
+                10L, "manual-refund", PaymentStatus.APPROVED, PaymentStatus.CANCELED,
+                ReservationStatus.CANCELED, ManualActionOutcome.COMPLETED));
+
+        mockMvc.perform(post("/admin/payments/recovery/10/manual-refund")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"reason": "좌석 중복 배정으로 확정 불가"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.afterPaymentStatus").value("CANCELED"))
+                .andExpect(jsonPath("$.data.outcome").value("COMPLETED"));
+
+        verify(adminAuditService).recordPaymentRecovery(
+                1L,
+                "paymentId=10,action=manual-refund,before=APPROVED,after=CANCELED,outcome=COMPLETED"
+                        + ",reason=좌석 중복 배정으로 확정 불가");
+    }
+
+    @DisplayName("사유 없는 수동 환불 요청은 거절한다")
+    @Test
+    void manualRefund_blankReason_badRequest() throws Exception {
+        mockMvc.perform(post("/admin/payments/recovery/10/manual-refund")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"reason": "  "}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Manual refund reason is required."));
+
+        verifyNoInteractions(paymentManualActionService);
     }
 
     @DisplayName("기존 일반 사용자 복구 경로는 찾을 수 없음으로 응답한다")

@@ -66,6 +66,7 @@
 - `manualReviewRequired` 결제 목록 조회와 단건 PG/로컬 상태 대조(조회 전용)
 - `admin`/`user`/`core` 행위자 패키지 분리와 ArchUnit 경계 테스트
 - 관리자 생성 API `/admin/**` 경로 통일과 복구 수동 실행 전체 `PAYMENT_RECOVERY_EXECUTE` 적용
+- 수동 검토 결제의 관리자 수동 개입 3종(PG 동기화·확정 재시도·최종 수동 환불)과 감사 로그
 - 승인·복구·보상 취소·수동 검토 메트릭
 - k6 좌석 선점 부하 테스트 스크립트
 - Prometheus·Grafana 로컬 모니터링 구성
@@ -74,10 +75,9 @@
 
 ## 다음 구현 순서
 
-1. 관리자 예약 확정 재시도·PG 상태 동기화·최종 수동 환불
-2. 반복 복구 실패와 장기 수동 검토 대상 Prometheus 알림 규칙
-3. `PaymentLedgerEntry` 승인·환불 원장과 중복 기록 방지
-4. 기간·이벤트·회차·결제 수단별 매출 집계
-5. 로컬 결제와 Toss 결제의 단건 PG 대사
-6. prod profile과 Flyway 또는 Liquibase 마이그레이션 도입
-7. 관리자 회차 좌석 구역별·개별 가격 관리
+1. 반복 복구 실패와 장기 수동 검토 대상 Prometheus 알림 규칙
+2. `PaymentLedgerEntry` 승인·환불 원장과 중복 기록 방지
+3. 기간·이벤트·회차·결제 수단별 매출 집계
+4. 로컬 결제와 Toss 결제의 단건 PG 대사
+5. prod profile과 Flyway 또는 Liquibase 마이그레이션 도입
+6. 관리자 회차 좌석 구역별·개별 가격 관리
