@@ -40,23 +40,33 @@ Spring Boot 기반 이벤트 티켓 예매 API 프로젝트입니다.
 
 ```text
 src/main/java/com/eventticketing
-  controller
-  domain
+  admin
+    controller
+    service
+    dto
+  user
+    controller
+    service
+    dto
+  core
     auth
+    admin
     event
     member
     payment
     reservation
     scheduleseat
     venue
-  dto
   global
 ```
 
-- `controller`: HTTP API 엔드포인트
-- `domain`: 도메인 엔티티, 서비스, 저장소
-- `dto`: 요청/응답 DTO
+- `admin`: 관리자 진입점 (컨트롤러, 관리자 전용 서비스, DTO)
+- `user`: 사용자 진입점 (컨트롤러, 사용자 유스케이스 서비스, DTO)
+- `core`: 공유 커널 — 엔티티, 저장소, 상태 전이·정합성 로직, 스케줄러, 외부 PG 클라이언트
 - `global`: 공통 응답, 예외 처리, 보안/JPA 설정
+
+`admin`과 `user`는 서로 의존하지 않고 둘 다 `core`에만 의존한다. `core`는 어느 행위자도 모른다.
+이 경계는 `ActorBoundaryArchTest`(ArchUnit)가 빌드에서 강제한다.
 
 ## Domain Overview
 

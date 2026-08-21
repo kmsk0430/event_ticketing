@@ -1,45 +1,46 @@
 package com.eventticketing.docs;
 
-import com.eventticketing.controller.AuthController;
-import com.eventticketing.controller.EventController;
-import com.eventticketing.controller.MemberController;
-import com.eventticketing.controller.PaymentController;
-import com.eventticketing.controller.ReservationController;
-import com.eventticketing.controller.ScheduleSeatController;
-import com.eventticketing.domain.auth.AuthService;
-import com.eventticketing.domain.event.EventService;
-import com.eventticketing.domain.member.MemberService;
-import com.eventticketing.domain.member.MemberStatus;
-import com.eventticketing.domain.payment.PaymentConfirmOutcome;
-import com.eventticketing.domain.payment.PaymentProvider;
-import com.eventticketing.domain.payment.PaymentQueryService;
-import com.eventticketing.domain.payment.PaymentRefundOutcome;
-import com.eventticketing.domain.payment.PaymentService;
-import com.eventticketing.domain.payment.PaymentStatus;
-import com.eventticketing.domain.reservation.ReservationService;
-import com.eventticketing.domain.reservation.ReservationConcurrencyExperimentService;
-import com.eventticketing.domain.reservation.ReservationStatus;
-import com.eventticketing.domain.scheduleseat.ScheduleSeatService;
-import com.eventticketing.domain.scheduleseat.ScheduleSeatStatus;
-import com.eventticketing.domain.venue.VenueSeatType;
-import com.eventticketing.dto.auth.AuthToken;
-import com.eventticketing.dto.auth.LoginRequest;
-import com.eventticketing.dto.auth.TokenReissueRequest;
-import com.eventticketing.dto.event.EventResponse;
-import com.eventticketing.dto.event.EventScheduleResponse;
-import com.eventticketing.dto.member.MemberCreateRequest;
-import com.eventticketing.dto.member.MemberResponse;
-import com.eventticketing.dto.member.MemberUpdateRequest;
-import com.eventticketing.dto.payment.PaymentConfirmRequest;
-import com.eventticketing.dto.payment.PaymentReadyRequest;
-import com.eventticketing.dto.payment.PaymentReadyResponse;
-import com.eventticketing.dto.payment.PaymentRefundRequest;
-import com.eventticketing.dto.payment.PaymentResponse;
-import com.eventticketing.dto.payment.PaymentSummaryResponse;
-import com.eventticketing.dto.reservation.ReservationHoldRequest;
-import com.eventticketing.dto.reservation.ReservationResponse;
-import com.eventticketing.dto.reservation.ReservationSummaryResponse;
-import com.eventticketing.dto.scheduleseat.ScheduleSeatResponse;
+import com.eventticketing.user.controller.EventController;
+import com.eventticketing.user.service.EventQueryService;
+import com.eventticketing.user.service.ScheduleSeatQueryService;
+import com.eventticketing.user.controller.ScheduleSeatController;
+
+import com.eventticketing.user.controller.AuthController;
+import com.eventticketing.user.controller.MemberController;
+import com.eventticketing.user.controller.PaymentController;
+import com.eventticketing.user.controller.ReservationController;
+import com.eventticketing.core.auth.AuthService;
+import com.eventticketing.user.service.MemberService;
+import com.eventticketing.core.member.MemberStatus;
+import com.eventticketing.user.service.PaymentConfirmOutcome;
+import com.eventticketing.core.payment.PaymentProvider;
+import com.eventticketing.user.service.PaymentQueryService;
+import com.eventticketing.user.service.PaymentRefundOutcome;
+import com.eventticketing.user.service.PaymentService;
+import com.eventticketing.core.payment.PaymentStatus;
+import com.eventticketing.user.service.ReservationService;
+import com.eventticketing.user.service.ReservationConcurrencyExperimentService;
+import com.eventticketing.core.reservation.ReservationStatus;
+import com.eventticketing.core.scheduleseat.ScheduleSeatStatus;
+import com.eventticketing.core.venue.VenueSeatType;
+import com.eventticketing.core.auth.dto.AuthToken;
+import com.eventticketing.core.auth.dto.LoginRequest;
+import com.eventticketing.core.auth.dto.TokenReissueRequest;
+import com.eventticketing.user.dto.event.EventResponse;
+import com.eventticketing.user.dto.event.EventScheduleResponse;
+import com.eventticketing.user.dto.member.MemberCreateRequest;
+import com.eventticketing.user.dto.member.MemberResponse;
+import com.eventticketing.user.dto.member.MemberUpdateRequest;
+import com.eventticketing.core.payment.PaymentConfirmRequest;
+import com.eventticketing.user.dto.payment.PaymentReadyRequest;
+import com.eventticketing.user.dto.payment.PaymentReadyResponse;
+import com.eventticketing.user.dto.payment.PaymentRefundRequest;
+import com.eventticketing.user.dto.payment.PaymentResponse;
+import com.eventticketing.user.dto.payment.PaymentSummaryResponse;
+import com.eventticketing.user.dto.reservation.ReservationHoldRequest;
+import com.eventticketing.user.dto.reservation.ReservationResponse;
+import com.eventticketing.user.dto.reservation.ReservationSummaryResponse;
+import com.eventticketing.user.dto.scheduleseat.ScheduleSeatResponse;
 import com.eventticketing.global.config.security.jwt.JwtAuthenticationFilter;
 import com.eventticketing.global.exception.AuthException;
 import com.eventticketing.global.config.security.jwt.JwtProperties;
@@ -106,10 +107,10 @@ class FrontendApiDocumentationTest {
     private MemberService memberService;
 
     @MockitoBean
-    private EventService eventService;
+    private EventQueryService eventService;
 
     @MockitoBean
-    private ScheduleSeatService scheduleSeatService;
+    private ScheduleSeatQueryService scheduleSeatService;
 
     @MockitoBean
     private ReservationService reservationService;

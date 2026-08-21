@@ -1,10 +1,10 @@
 package com.eventticketing.global.config.security;
 
-import com.eventticketing.domain.member.AdminPermission;
-import com.eventticketing.domain.member.Member;
-import com.eventticketing.domain.member.MemberRepository;
-import com.eventticketing.domain.member.MemberRole;
-import com.eventticketing.domain.member.MemberStatus;
+import com.eventticketing.core.member.AdminPermission;
+import com.eventticketing.core.member.Member;
+import com.eventticketing.core.member.MemberRepository;
+import com.eventticketing.core.member.MemberRole;
+import com.eventticketing.core.member.MemberStatus;
 import com.eventticketing.global.config.security.jwt.JwtTokenProvider;
 import com.eventticketing.global.config.security.jwt.TokenRedisRepository;
 import org.junit.jupiter.api.DisplayName;

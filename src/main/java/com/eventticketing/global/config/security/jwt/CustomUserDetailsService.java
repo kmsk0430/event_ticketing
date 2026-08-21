@@ -1,8 +1,8 @@
 package com.eventticketing.global.config.security.jwt;
 
-import com.eventticketing.domain.member.Member;
-import com.eventticketing.domain.member.MemberRepository;
-import com.eventticketing.domain.member.MemberStatus;
+import com.eventticketing.core.member.Member;
+import com.eventticketing.core.member.MemberRepository;
+import com.eventticketing.core.member.MemberStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;

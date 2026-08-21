@@ -1,8 +1,8 @@
 package com.eventticketing.global.config.security.jwt;
 
-import com.eventticketing.domain.member.MemberRepository;
-import com.eventticketing.domain.member.MemberStatus;
-import com.eventticketing.domain.member.MemberRole;
+import com.eventticketing.core.member.MemberRepository;
+import com.eventticketing.core.member.MemberStatus;
+import com.eventticketing.core.member.MemberRole;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;

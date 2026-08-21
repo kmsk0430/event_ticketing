@@ -1,6 +1,6 @@
 package com.eventticketing.global.config.security.jwt;
 
-import com.eventticketing.domain.member.Member;
+import com.eventticketing.core.member.Member;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;

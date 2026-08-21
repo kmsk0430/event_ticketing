@@ -2,7 +2,7 @@ package com.eventticketing.global.config.security;
 
 import com.eventticketing.global.config.security.jwt.JwtAuthenticationFilter;
 import com.eventticketing.global.config.security.jwt.JwtProperties;
-import com.eventticketing.domain.member.AdminPermission;
+import com.eventticketing.core.member.AdminPermission;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

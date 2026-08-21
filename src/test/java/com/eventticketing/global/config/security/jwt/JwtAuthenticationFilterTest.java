@@ -1,9 +1,9 @@
 package com.eventticketing.global.config.security.jwt;
 
-import com.eventticketing.domain.member.AdminPermission;
-import com.eventticketing.domain.member.Member;
-import com.eventticketing.domain.member.MemberRepository;
-import com.eventticketing.domain.member.MemberRole;
+import com.eventticketing.core.member.AdminPermission;
+import com.eventticketing.core.member.Member;
+import com.eventticketing.core.member.MemberRepository;
+import com.eventticketing.core.member.MemberRole;
 import jakarta.servlet.ServletException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -149,7 +149,7 @@ class JwtAuthenticationFilterTest {
                 .password("encoded")
                 .name("tester")
                 .phoneNumber("01011111111")
-                .status(com.eventticketing.domain.member.MemberStatus.ACTIVE)
+                .status(com.eventticketing.core.member.MemberStatus.ACTIVE)
                 .role(role)
                 .permissions(permissions)
                 .tokenVersion(tokenVersion)
