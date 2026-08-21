@@ -188,6 +188,21 @@ public class PaymentTransactionService {
         paymentFailureRepository.save(PaymentFailure.unresolved(paymentId, type, exception));
     }
 
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean claimRecovery(
+            Long paymentId,
+            PaymentStatus expectedStatus,
+            String token,
+            Duration leaseDuration
+    ) {
+        Payment payment = findPaymentForUpdate(paymentId);
+        if (payment.getStatus() != expectedStatus) {
+            return false;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        return payment.claimRecovery(token, now.plus(leaseDuration), now);
+    }
+
     /**
      * 복구 1회 실패에 대한 재시도 제어(카운트 증가 + 백오프 예약, 한도 초과 시 자동 대상 이탈)를
      * 결제 레코드에 반영한다. 감사 이력(PaymentFailure) 기록은 별도 {@link #recordFailure}가 담당한다.
@@ -201,6 +216,23 @@ public class PaymentTransactionService {
         return payment.recordRecoveryFailure(maxAttempts, baseBackoff, maxBackoff, LocalDateTime.now());
     }
 
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean scheduleRecoveryBackoff(
+            Long paymentId,
+            String recoveryToken,
+            int maxAttempts,
+            Duration baseBackoff,
+            Duration maxBackoff
+    ) {
+        Payment payment = findPaymentForUpdate(paymentId);
+        payment.validateRecoveryClaim(recoveryToken);
+        boolean exited = payment.recordRecoveryFailure(
+                maxAttempts, baseBackoff, maxBackoff, LocalDateTime.now());
+        payment.releaseRecoveryClaim(recoveryToken);
+        return exited;
+    }
+
     /**
      * 복구가 성공적으로 마무리되면 재시도 제어 상태를 초기화하고, 해당 결제의 미해결 실패 이력을 종결 처리한다.
      */
@@ -208,6 +240,15 @@ public class PaymentTransactionService {
     public void registerRecoverySuccess(Long paymentId) {
         Payment payment = findPaymentForUpdate(paymentId);
         payment.resetRecovery();
+        paymentFailureRepository.markResolvedByPaymentId(paymentId);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void registerRecoverySuccess(Long paymentId, String recoveryToken) {
+        Payment payment = findPaymentForUpdate(paymentId);
+        payment.validateRecoveryClaim(recoveryToken);
+        payment.resetRecovery();
+        payment.releaseRecoveryClaim(recoveryToken);
         paymentFailureRepository.markResolvedByPaymentId(paymentId);
     }
 

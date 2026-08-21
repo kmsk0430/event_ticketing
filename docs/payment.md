@@ -316,16 +316,23 @@ CANCELING
 Payment.recoveryRetryCount    복구 시도 실패 누적
 Payment.nextRecoveryAt        다음 재시도 가능 시각(백오프). null이면 최초 나이 가드 대상
 Payment.manualReviewRequired  자동 재시도 한도 초과/판단 불가 → 자동 대상에서 제외, 사람 개입 대기
+Payment.recoveryToken         현재 복구 작업자 UUID. 외부 API에는 노출하지 않음
+Payment.recoveryLeaseUntil    선점 만료 시각. 만료 후 다른 작업자가 인계 가능
 ```
 
 스케줄러 선택 규칙 (`findRecoverable`):
 
 ```text
 - manualReviewRequired = true 는 제외
+- 유효한 recovery lease가 있으면 다른 작업자는 제외
 - 최초로 멈춘 건(nextRecoveryAt IS NULL): 나이 가드(updatedAt < ageCutoff)로만 집는다
   (진행 중인 정상 흐름을 오인해 건드리지 않기 위함)
 - 한 번 시도한 건: 백오프 시각(nextRecoveryAt <= now)이 지나야 다시 집는다
 ```
+
+대상을 조회한 각 작업자는 결제 행 비관적 잠금 안에서 30초 lease와 UUID token을 설정합니다. 같은 결제를
+동시에 고른 스케줄러·관리자 실행 중 하나만 claim에 성공합니다. 성공·백오프 갱신도 token 소유권을
+검증한 뒤 claim을 해제하며, 작업자가 종료되면 lease 만료 후 다른 실행이 인계합니다.
 
 실패/성공 처리:
 

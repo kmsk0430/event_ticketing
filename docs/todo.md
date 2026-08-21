@@ -101,13 +101,15 @@ CANCEL_FAILED는 PG 취소 호출 자체가 반복 실패한 상태라 자동 �
 - 취소 응답의 `paymentKey`·`orderId`·`totalAmount`·최종 `CANCELED` 상태 대조
 - 취소 timeout 후 PG 조회 (`CANCELED` 종결, `DONE` 동일 멱등키 재취소, 나머지 불명확 유지)
 - 일반 환불·보상 취소·복구 취소의 응답 검증 경로 통일
+- 복구 대상의 30초 lease + UUID token claim 및 성공/백오프 token 소유권 검증
+- 동시 claim 시 한 작업자만 성공하는 H2 DB 통합 테스트
+- MariaDB 11.4에서 동일 동시 claim 테스트 통과
 
 구현 필요:
 
 - Toss 취소 멱등성 검증 (자동 스케줄러·수동 복구·다중 인스턴스의 중복 실행 포함)
-- 복구 대상을 한 작업자만 처리하도록 claim/조건부 상태 전이 또는 잠금 정책 추가
 - 이미 취소된 결제 응답 처리 (Toss 실연동 영역)
-- 스케줄러와 수동 복구가 동시에 같은 결제를 처리하는 동시성 테스트
+- 실제 MariaDB에서 스케줄러와 수동 복구 동시 실행 검증
 - `CANCEL_FAILED` 자체를 다시 자동 취소하는 재구동 스케줄러
 - CONFIRMING/APPROVED의 `manualReviewRequired` 해제(재개) 운영 API
 

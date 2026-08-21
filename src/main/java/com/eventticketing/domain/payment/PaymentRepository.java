@@ -35,6 +35,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
             select p from Payment p
             where p.status = :status
               and p.manualReviewRequired = false
+              and (p.recoveryToken is null or p.recoveryLeaseUntil is null or p.recoveryLeaseUntil <= :now)
               and (
                     (p.nextRecoveryAt is null and p.updatedAt < :ageCutoff)
                     or (p.nextRecoveryAt is not null and p.nextRecoveryAt <= :now)
@@ -57,6 +58,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
             select p from Payment p
             where p.status = com.eventticketing.domain.payment.PaymentStatus.APPROVED
               and p.manualReviewRequired = false
+              and (p.recoveryToken is null or p.recoveryLeaseUntil is null or p.recoveryLeaseUntil <= :now)
               and exists (
                     select r.id from Reservation r
                     where r.id = p.reservationId
