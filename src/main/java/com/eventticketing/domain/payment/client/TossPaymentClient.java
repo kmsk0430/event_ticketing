@@ -10,6 +10,7 @@ import com.eventticketing.domain.payment.gateway.PaymentGatewayUncertainExceptio
 import com.eventticketing.dto.payment.TossCancelRequest;
 import com.eventticketing.dto.payment.TossConfirmRequest;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -30,19 +31,32 @@ public class TossPaymentClient implements PaymentGateway {
     private final RestClient restClient;
     private final String secretKey;
 
+    @Autowired
     public TossPaymentClient(
             RestClient.Builder restClientBuilder,
             @Value("${payment.toss.secret-key:}") String secretKey,
             @Value("${payment.toss.connect-timeout:3s}") Duration connectTimeout,
             @Value("${payment.toss.read-timeout:5s}") Duration readTimeout
     ) {
+        this(buildRestClient(restClientBuilder, connectTimeout, readTimeout), secretKey);
+    }
+
+    private static RestClient buildRestClient(
+            RestClient.Builder restClientBuilder,
+            Duration connectTimeout,
+            Duration readTimeout
+    ) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(connectTimeout);
         requestFactory.setReadTimeout(readTimeout);
-        this.restClient = restClientBuilder
+        return restClientBuilder
                 .baseUrl("https://api.tosspayments.com")
                 .requestFactory(requestFactory)
                 .build();
+    }
+
+    TossPaymentClient(RestClient restClient, String secretKey) {
+        this.restClient = restClient;
         this.secretKey = secretKey;
     }
 
@@ -123,14 +137,23 @@ public class TossPaymentClient implements PaymentGateway {
         TossCancelRequest request = new TossCancelRequest(cancelReason);
 
         try {
-            return restClient.post()
+            TossPaymentResponse response = restClient.post()
                     .uri("/v1/payments/{paymentKey}/cancel", paymentKey)
                     .contentType(MediaType.APPLICATION_JSON)
                     .header(HttpHeaders.AUTHORIZATION, authorizationHeader())
                     .header("Idempotency-Key", idempotencyKey)
                     .body(request)
                     .retrieve()
-                    .body(PaymentCancelResult.class);
+                    .body(TossPaymentResponse.class);
+            if (response == null) {
+                throw new IllegalStateException("Toss cancel response is empty.");
+            }
+            return new PaymentCancelResult(
+                    response.paymentKey(),
+                    response.orderId(),
+                    response.totalAmount(),
+                    parseStatus(response.status())
+            );
         } catch (ResourceAccessException exception) {
             throw uncertain("cancel", exception);
         }

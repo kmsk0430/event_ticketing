@@ -1,7 +1,6 @@
 package com.eventticketing.domain.payment;
 
 import com.eventticketing.domain.payment.gateway.PaymentConfirmResult;
-import com.eventticketing.domain.payment.gateway.PaymentCancelResult;
 import com.eventticketing.domain.payment.gateway.PaymentGateway;
 import com.eventticketing.domain.payment.gateway.PaymentLookupResult;
 import com.eventticketing.domain.payment.gateway.PaymentGatewayUncertainException;
@@ -40,6 +39,7 @@ public class PaymentService {
     private final ReservationRepository reservationRepository;
     private final PaymentReservationFinalizer paymentReservationFinalizer;
     private final PaymentGateway paymentGateway;
+    private final PaymentCancellationGatewayService paymentCancellationGatewayService;
     private final PaymentTransactionService paymentTransactionService;
     private final ScheduleSeatRepository scheduleSeatRepository;
     private final PaymentMetrics paymentMetrics;
@@ -167,12 +167,7 @@ public class PaymentService {
         }
 
         try {
-            PaymentCancelResult result = paymentGateway.cancel(
-                    operation.paymentKey(),
-                    REFUND_CANCEL_REASON,
-                    operation.payment().getCancellationIdempotencyKey()
-            );
-            validateCancelResult(operation.payment(), result);
+            paymentCancellationGatewayService.cancel(operation.payment(), REFUND_CANCEL_REASON);
         } catch (PaymentGatewayUncertainException exception) {
             paymentTransactionService.recordFailure(
                     operation.paymentId(), PaymentFailureType.GATEWAY_UNCERTAIN, exception);
@@ -349,12 +344,7 @@ public class PaymentService {
     private void cancelAfterFulfillmentFailed(Payment payment, RuntimeException originalException) {
         paymentMetrics.compensated("confirm");
         try {
-            PaymentCancelResult result = paymentGateway.cancel(
-                    payment.getPaymentKey(),
-                    FULFILLMENT_CANCEL_REASON,
-                    payment.getCancellationIdempotencyKey()
-            );
-            validateCancelResult(payment, result);
+            paymentCancellationGatewayService.cancel(payment, FULFILLMENT_CANCEL_REASON);
         } catch (PaymentGatewayUncertainException exception) {
             paymentTransactionService.recordFailure(
                     payment.getId(), PaymentFailureType.GATEWAY_UNCERTAIN, exception);
@@ -374,12 +364,4 @@ public class PaymentService {
         }
     }
 
-    private void validateCancelResult(Payment payment, PaymentCancelResult result) {
-        if (result == null
-                || !payment.getPaymentKey().equals(result.paymentKey())
-                || !payment.getOrderId().equals(result.orderId())
-                || !payment.getAmount().equals(result.totalAmount())) {
-            throw new IllegalStateException("Payment cancel result does not match.");
-        }
-    }
 }

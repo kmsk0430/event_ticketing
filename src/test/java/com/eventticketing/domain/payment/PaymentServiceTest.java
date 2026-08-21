@@ -61,6 +61,8 @@ class PaymentServiceTest {
     @Mock
     private PaymentGateway paymentGateway;
 
+    private PaymentCancellationGatewayService paymentCancellationGatewayService;
+
     @Mock
     private PaymentTransactionService paymentTransactionService;
 
@@ -78,11 +80,13 @@ class PaymentServiceTest {
     @BeforeEach
     void setUp() {
         meterRegistry = new SimpleMeterRegistry();
+        paymentCancellationGatewayService = new PaymentCancellationGatewayService(paymentGateway);
         paymentService = new PaymentService(
                 paymentRepository,
                 reservationRepository,
                 paymentReservationFinalizer,
                 paymentGateway,
+                paymentCancellationGatewayService,
                 paymentTransactionService,
                 scheduleSeatRepository,
                 new PaymentMetrics(meterRegistry)
@@ -443,6 +447,9 @@ class PaymentServiceTest {
         when(paymentTransactionService.markFulfillmentFailedAndCanceling(10L)).thenReturn(cancelingPayment);
         doThrow(timeout).when(paymentGateway)
                 .cancel(eq("payment-key"), eq("Reservation confirmation failed."), any());
+        when(paymentGateway.getPayment("payment-key"))
+                .thenReturn(new PaymentLookupResult(
+                        "payment-key", "order-1", 10000L, PaymentGatewayStatus.UNKNOWN));
 
         assertThatThrownBy(() -> paymentService.confirm(1L, request))
                 .isSameAs(fulfillmentException)
@@ -629,6 +636,9 @@ class PaymentServiceTest {
                 .thenReturn(new PaymentRefundOperation(10L, "payment-key", cancelingPayment, true));
         doThrow(timeout).when(paymentGateway)
                 .cancel(eq("payment-key"), eq("Customer requested refund."), any());
+        when(paymentGateway.getPayment("payment-key"))
+                .thenReturn(new PaymentLookupResult(
+                        "payment-key", "order-1", 10000L, PaymentGatewayStatus.UNKNOWN));
 
         PaymentRefundOutcome outcome = paymentService.refund(1L, 1L);
 
