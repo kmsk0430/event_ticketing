@@ -66,7 +66,7 @@
 - k6 좌석 선점 부하 테스트 스크립트
 - Prometheus·Grafana 로컬 모니터링 구성
 - 프론트엔드 연동용 REST Docs
-- local MariaDB, H2 test profile, 로컬 시드 스크립트
+- Docker 기반 local MariaDB·Redis, H2 test profile, 로컬 시드 스크립트
 
 ## 다음 구현 순서
 

@@ -106,6 +106,10 @@
 
 ### Docker·모니터링
 
+- `[로컬]` `docker compose -f docker-compose.db.yml up -d`로 MariaDB·Redis 기동 및 health 확인
+  — 로컬 완료 2026-08-21, MariaDB 11.4·Redis 8.10.1 healthy, Spring Boot 로그인 세션 저장 확인
+- `[로컬]` Redis AOF·named volume 재시작 데이터 유지 확인
+  — 로컬 완료 2026-08-21, 컨테이너 강제 재생성 후 테스트 값 유지·테스트 키 제거
 - `[로컬]` `docker compose -f docker-compose.monitoring.yml up -d`
 - `[로컬]` Prometheus target UP과 Grafana datasource 연결 확인
 - `[로컬]` Grafana dashboard 및 k6 실행 중 HTTP/JVM/Tomcat/HikariCP 지표 수집 확인
