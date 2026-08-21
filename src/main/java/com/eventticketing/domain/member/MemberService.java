@@ -3,8 +3,11 @@ package com.eventticketing.domain.member;
 import com.eventticketing.dto.member.MemberCreateRequest;
 import com.eventticketing.dto.member.MemberResponse;
 import com.eventticketing.dto.member.MemberUpdateRequest;
+import com.eventticketing.global.config.security.jwt.JwtProperties;
+import com.eventticketing.global.config.security.jwt.TokenRedisRepository;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -15,12 +18,14 @@ public class MemberService {
 
     private final MemberRepository memberRepository;
     private final PasswordEncoder passwordEncoder;
+    private final TokenRedisRepository tokenRedisRepository;
+    private final JwtProperties jwtProperties;
 
     public MemberResponse create(MemberCreateRequest request) {
 
         memberRepository.findByLoginId(request.loginId())
                 .ifPresent(member -> {
-                    throw new IllegalArgumentException("Login id already exists.");
+                    throw new IllegalStateException("Login id already exists.");
                 });
 
         Member member = Member.create(
@@ -29,7 +34,12 @@ public class MemberService {
                 request.name(),
                 request.phoneNumber()
         );
-        Member savedMember = memberRepository.save(member);
+        Member savedMember;
+        try {
+            savedMember = memberRepository.saveAndFlush(member);
+        } catch (DataIntegrityViolationException exception) {
+            throw new IllegalStateException("Login id already exists.", exception);
+        }
 
         return MemberResponse.from(savedMember);
     }
@@ -47,6 +57,7 @@ public class MemberService {
         Member member = memberRepository.findById(memberId)
                 .orElseThrow(() -> new IllegalArgumentException("Member not found."));
 
+        tokenRedisRepository.revokeMember(memberId, jwtProperties.accessTokenExpiration().toMillis());
         member.delete();
 
         return MemberResponse.from(member);

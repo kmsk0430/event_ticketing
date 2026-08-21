@@ -80,6 +80,22 @@ class AuthControllerTest {
         verify(authService).login(any(LoginRequest.class));
     }
 
+    @DisplayName("로그인 상태 유지를 선택하지 않으면 세션 쿠키를 발급한다")
+    @Test
+    void login_withoutRememberMe_issuesSessionCookie() throws Exception {
+        AuthToken token = new AuthToken("Bearer", "access-token", "refresh-token", 1000L, false);
+        when(authService.login(any(LoginRequest.class))).thenReturn(token);
+
+        mockMvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"loginId":"test1","password":"1111","rememberMe":false}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.SET_COOKIE,
+                        org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("Max-Age="))));
+    }
+
     @DisplayName("잘못된 인증 정보로 로그인에 실패한다")
     @Test
     void login_invalidCredential_fail() throws Exception {

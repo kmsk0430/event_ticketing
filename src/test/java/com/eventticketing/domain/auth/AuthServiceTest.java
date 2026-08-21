@@ -31,6 +31,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -88,11 +89,28 @@ class AuthServiceTest {
                 .containsExactly("ROLE_USER");
         assertThat(jwtTokenProvider.isAccessToken(token.accessToken())).isTrue();
         assertThat(jwtTokenProvider.isRefreshToken(token.refreshToken())).isTrue();
+        assertThat(token.rememberMe()).isFalse();
         verify(tokenRedisRepository).saveRefreshToken(
                 eq(1L),
+                anyString(),
                 eq(token.refreshToken()),
                 eq(JWT_PROPERTIES.refreshTokenExpiration().toMillis())
         );
+    }
+
+    @DisplayName("같은 회원의 로그인마다 독립된 기기 세션을 발급한다")
+    @Test
+    void login_multipleDevices_issueDifferentSessions() {
+        Member member = activeMember(1L, "test1", "1111");
+        when(memberRepository.findByLoginId("test1")).thenReturn(Optional.of(member));
+
+        AuthToken first = authService.login(new LoginRequest("test1", "1111", true));
+        AuthToken second = authService.login(new LoginRequest("test1", "1111", true));
+
+        assertThat(jwtTokenProvider.getSessionId(first.refreshToken()))
+                .isNotEqualTo(jwtTokenProvider.getSessionId(second.refreshToken()));
+        assertThat(first.rememberMe()).isTrue();
+        assertThat(second.rememberMe()).isTrue();
     }
 
     @DisplayName("역할 컬럼 추가 전에 생성된 회원은 사용자 역할로 토큰을 발급한다")
@@ -132,7 +150,8 @@ class AuthServiceTest {
         Member member = activeMember(1L, "test1", "1111");
         JwtToken issued = jwtTokenProvider.createToken(
                 member.getId(), member.getLoginId(), member.getRole(), member.getPermissions(), member.getTokenVersion());
-        when(tokenRedisRepository.matchesRefreshToken(1L, issued.refreshToken())).thenReturn(true);
+        String sessionId = jwtTokenProvider.getSessionId(issued.refreshToken());
+        when(tokenRedisRepository.matchesRefreshToken(1L, sessionId, issued.refreshToken())).thenReturn(true);
         when(memberRepository.findById(1L)).thenReturn(Optional.of(member));
 
         //when
@@ -142,8 +161,10 @@ class AuthServiceTest {
         assertThat(reissued.accessToken()).isNotBlank();
         assertThat(reissued.refreshToken()).isNotBlank();
         assertThat(jwtTokenProvider.getMemberId(reissued.accessToken())).isEqualTo(1L);
+        assertThat(jwtTokenProvider.getSessionId(reissued.refreshToken())).isEqualTo(sessionId);
         verify(tokenRedisRepository).saveRefreshToken(
                 eq(1L),
+                eq(sessionId),
                 eq(reissued.refreshToken()),
                 eq(JWT_PROPERTIES.refreshTokenExpiration().toMillis())
         );
@@ -176,7 +197,8 @@ class AuthServiceTest {
     void reissue_mismatchedRefreshToken_fail() {
         //given
         JwtToken issued = jwtTokenProvider.createToken(1L, "test1", MemberRole.USER, Set.of(), 0);
-        when(tokenRedisRepository.matchesRefreshToken(1L, issued.refreshToken())).thenReturn(false);
+        when(tokenRedisRepository.matchesRefreshToken(
+                1L, jwtTokenProvider.getSessionId(issued.refreshToken()), issued.refreshToken())).thenReturn(false);
 
         //when & then
         assertThatThrownBy(() -> authService.reissue(new TokenReissueRequest(issued.refreshToken())))
@@ -195,7 +217,7 @@ class AuthServiceTest {
         authService.logout(principal, accessToken);
 
         //then
-        verify(tokenRedisRepository).deleteRefreshToken(1L);
+        verify(tokenRedisRepository).deleteRefreshToken(1L, jwtTokenProvider.getSessionId(accessToken));
         verify(tokenRedisRepository).blacklistAccessToken(eq(accessToken), anyLong());
     }
 

@@ -17,6 +17,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.UUID;
+
 @Service
 @RequiredArgsConstructor
 public class AuthService {
@@ -37,10 +39,13 @@ public class AuthService {
             throw new AuthException("Invalid login id or password.");
         }
 
+        String sessionId = UUID.randomUUID().toString();
         JwtToken token = jwtTokenProvider.createToken(
-                member.getId(), member.getLoginId(), member.getRole(), member.getPermissions(), member.getTokenVersion());
+                member.getId(), member.getLoginId(), member.getRole(), member.getPermissions(), member.getTokenVersion(),
+                sessionId, request.rememberMe());
         tokenRedisRepository.saveRefreshToken(
                 member.getId(),
+                sessionId,
                 token.refreshToken(),
                 jwtProperties.refreshTokenExpiration().toMillis()
         );
@@ -57,7 +62,9 @@ public class AuthService {
         }
 
         Long memberId = jwtTokenProvider.getMemberId(refreshToken);
-        if (!tokenRedisRepository.matchesRefreshToken(memberId, refreshToken)) {
+        String sessionId = jwtTokenProvider.getSessionId(refreshToken);
+        if (tokenRedisRepository.isMemberRevoked(memberId)
+                || !tokenRedisRepository.matchesRefreshToken(memberId, sessionId, refreshToken)) {
             throw new AuthException("Invalid refresh token.");
         }
 
@@ -66,9 +73,11 @@ public class AuthService {
                 .orElseThrow(() -> new AuthException("Invalid refresh token."));
 
         JwtToken token = jwtTokenProvider.createToken(
-                member.getId(), member.getLoginId(), member.getRole(), member.getPermissions(), member.getTokenVersion());
+                member.getId(), member.getLoginId(), member.getRole(), member.getPermissions(), member.getTokenVersion(),
+                sessionId, jwtTokenProvider.isRememberMe(refreshToken));
         tokenRedisRepository.saveRefreshToken(
                 member.getId(),
+                sessionId,
                 token.refreshToken(),
                 jwtProperties.refreshTokenExpiration().toMillis()
         );
@@ -77,7 +86,7 @@ public class AuthService {
     }
 
     public void logout(MemberPrincipal principal, String accessToken) {
-        tokenRedisRepository.deleteRefreshToken(principal.memberId());
+        tokenRedisRepository.deleteRefreshToken(principal.memberId(), jwtTokenProvider.getSessionId(accessToken));
         tokenRedisRepository.blacklistAccessToken(accessToken, jwtTokenProvider.getRemainingMilliseconds(accessToken));
     }
 }

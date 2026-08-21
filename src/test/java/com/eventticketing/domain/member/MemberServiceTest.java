@@ -8,13 +8,17 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import com.eventticketing.global.config.security.jwt.TokenRedisRepository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.verify;
 
 @ActiveProfiles("test")
 @Transactional
@@ -29,6 +33,9 @@ public class MemberServiceTest {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    @MockitoBean
+    private TokenRedisRepository tokenRedisRepository;
 
     @DisplayName("회원 생성에 성공한다")
     @Test
@@ -56,7 +63,7 @@ public class MemberServiceTest {
 
     }
 
-    @DisplayName("중복 이메일이면 회원 생성에 실패한다")
+    @DisplayName("중복 로그인 아이디이면 회원 생성에 실패한다")
     @Test
     void memberCreate_fail() {
         //given
@@ -71,10 +78,20 @@ public class MemberServiceTest {
         memberService.create(request);
 
         //then
-        Optional<Member> member = memberRepository.findById(1000L);
+        assertThatThrownBy(() -> memberService.create(request))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Login id already exists.");
 
-        assertThat(member).isEmpty();
+    }
 
+    @DisplayName("DB unique 제약이 중복 로그인 아이디 저장을 차단한다")
+    @Test
+    void memberCreate_databaseUniqueConstraint() {
+        memberRepository.saveAndFlush(Member.create("database-unique", "encoded", "one", "01011111111"));
+
+        assertThatThrownBy(() -> memberRepository.saveAndFlush(
+                Member.create("database-unique", "encoded", "two", "01022222222")))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @DisplayName("회원 수정에 성공한다")
@@ -144,6 +161,7 @@ public class MemberServiceTest {
         assertThat(member.getStatus()).isEqualTo(MemberStatus.DELETED);
         assertThat(response.id()).isEqualTo(created.id());
         assertThat(response.status()).isEqualTo(MemberStatus.DELETED);
+        verify(tokenRedisRepository).revokeMember(created.id(), 1_800_000L);
     }
 
     @DisplayName("존재하지 않는 회원 삭제는 실패한다")

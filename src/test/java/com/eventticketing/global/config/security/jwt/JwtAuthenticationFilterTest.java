@@ -21,6 +21,8 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class JwtAuthenticationFilterTest {
@@ -65,6 +67,7 @@ class JwtAuthenticationFilterTest {
         assertThat(SecurityContextHolder.getContext().getAuthentication().getAuthorities())
                 .extracting("authority")
                 .containsExactly("ROLE_USER");
+        verify(memberRepository, never()).findById(1L);
     }
 
     @DisplayName("관리자 액세스 토큰이면 관리자 권한을 설정한다")
@@ -106,6 +109,22 @@ class JwtAuthenticationFilterTest {
 
         //then
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+    }
+
+    @DisplayName("탈퇴 처리된 회원의 모든 액세스 토큰은 인증하지 않는다")
+    @Test
+    void doFilter_revokedMember_doesNotSetAuthentication() throws ServletException, IOException {
+        String accessToken = jwtTokenProvider
+                .createToken(1L, "test1", MemberRole.USER, Set.of(), 0).accessToken();
+        when(tokenRedisRepository.isMemberRevoked(1L)).thenReturn(true);
+
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken);
+
+        filter.doFilter(request, new MockHttpServletResponse(), new MockFilterChain());
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        verify(memberRepository, never()).findById(1L);
     }
 
     @DisplayName("권한 변경 전 토큰 버전이면 인증 정보를 설정하지 않는다")

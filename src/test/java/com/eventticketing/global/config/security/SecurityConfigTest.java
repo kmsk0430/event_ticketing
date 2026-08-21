@@ -6,6 +6,7 @@ import com.eventticketing.domain.member.MemberRepository;
 import com.eventticketing.domain.member.MemberRole;
 import com.eventticketing.domain.member.MemberStatus;
 import com.eventticketing.global.config.security.jwt.JwtTokenProvider;
+import com.eventticketing.global.config.security.jwt.TokenRedisRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,6 +48,9 @@ class SecurityConfigTest {
 
     @MockitoBean
     private MemberRepository memberRepository;
+
+    @MockitoBean
+    private TokenRedisRepository tokenRedisRepository;
 
     @DisplayName("프론트엔드 origin의 CORS preflight는 인증 없이 통과한다")
     @Test

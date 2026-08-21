@@ -1,112 +1,148 @@
-# Manual Verification
+# Verification Guide
 
-이 문서는 사람이 직접 실행하거나 눈으로 확인해야 하는 항목을 정리한다.
-기능 구현 TODO는 `docs/todo.md`에서 관리한다.
+이 문서는 구현 완료 여부가 아니라 검증 방법과 실행 주체를 관리한다.
+기능 구현 순서는 `docs/todo.md`, 결제 정책과 상태 전이는 `docs/payment.md`에서 관리한다.
 
-## 코드 리뷰/분석
+## 표시 기준
 
-- 결제/예약 상태 전이 리뷰
-- `CANCELING` 복구가 `PaymentCancellationType` 기준으로 올바르게 분기되는지 확인
-- `CANCEL_FAILED`를 자동 재시도하지 않는 현재 정책이 화면/운영 흐름과 충돌하지 않는지 확인
-- 테스트가 보장하지 못하는 크래시 구간 확인
+- `[자동]`: 테스트 코드, 정적 분석, 빌드로 반복 검증한다. Codex가 실행할 수 있다.
+- `[로컬]`: Docker, 실제 Redis/MariaDB, 실행 중인 애플리케이션이나 브라우저 자동화로 검증한다.
+  Codex가 로컬 환경에서 실행할 수 있다.
+- `[외부]`: Toss 같은 외부 서비스의 테스트 환경과 네트워크가 필요하다. 환경이 준비되면 Codex가
+  가능한 범위까지 실행한다.
+- `[사용자]`: 실제 기기 경험, 본인 인증, 운영 판단처럼 사용자가 직접 확인해야 한다.
+- `[티어 H · 직접 검토]`: 자동·로컬 검증이 성공해도 인증, 권한, 결제, 환불, 데이터 정합성 또는
+  동시성 영향이 크므로 사용자가 diff와 결과를 직접 확인한다.
 
-## 로컬 실행 검증
+검증을 완료할 때는 항목을 삭제하지 않고 끝에 `완료 YYYY-MM-DD`와 실행 결과 또는 근거를 남긴다.
 
-- 회원 가입/로그인/토큰 재발급/로그아웃
-- 이벤트/회차/좌석 생성과 조회
-- Redis 기반 좌석 선점
-- 예약 HOLD 만료
-- 결제 전 예약 취소
-- 결제 후 환불 API
-- `CANCELING` 복구 수동 API
-- 결제 승인 중 예약 `PAYMENT_PENDING` 전환
-- `CONFIRMING` 장기 체류 결제 Toss 조회 기반 복구
-- `APPROVED` 장기 체류 복구 스케줄러
-- REST Docs 페이지 확인
+## 자동 검증
 
-## Toss 실연동 검증
+### 인증·회원
 
-화면 결제 플로우가 연결된 뒤 직접 확인한다.
+- `[자동][티어 H · 직접 검토]` 회원 가입·로그인·토큰 재발급·로그아웃 성공/실패 API 테스트
+- `[자동][티어 H · 직접 검토]` 로그인마다 서로 다른 `sessionId`가 발급되는지 확인
+  — 자동 완료 2026-08-21, `AuthServiceTest`
+- `[자동][티어 H · 직접 검토]` 현재 기기 로그아웃이 해당 refresh 세션과 access token만 폐기하는지 확인
+  — 자동 완료 2026-08-21, `AuthServiceTest`·`TokenRedisRepositoryTest`
+- `[자동][티어 H · 직접 검토]` 회원 탈퇴가 모든 refresh 세션을 삭제하고 회원 단위 access token 차단을
+  등록하는지 확인 — 자동 완료 2026-08-21, `MemberServiceTest`·`TokenRedisRepositoryTest`
+- `[자동][티어 H · 직접 검토]` 탈퇴 회원 access token이 인증되지 않는지 확인
+  — 자동 완료 2026-08-21, `JwtAuthenticationFilterTest`
+- `[자동][티어 H · 직접 검토]` 일반 사용자는 회원 DB를 조회하지 않고, 관리자는 DB의 `ACTIVE`·역할·
+  `tokenVersion`을 확인하는지 검증 — 자동 완료 2026-08-21, `JwtAuthenticationFilterTest`·`SecurityConfigTest`
+- `[자동][티어 H · 직접 검토]` 관리자 권한 변경 전 access token이 즉시 거부되는지 확인
+- `[자동]` 로그인 상태 유지 미선택 쿠키에는 `Max-Age`가 없고 선택 쿠키에는 30일 `Max-Age`가 있는지 확인
+  — 자동 완료 2026-08-21, `AuthControllerTest`
+- `[자동][티어 H · 직접 검토]` `member.login_id` DB unique 제약과 중복 가입 409 응답 확인
+  — 자동 완료 2026-08-21, `MemberServiceTest`
 
-- `/payments/toss/ready` 응답의 `clientKey`, `orderId`, `amount` 확인
-- Toss 테스트 결제창에서 결제 성공
-- successUrl에서 받은 `paymentKey`, `orderId`, `amount`로 `/payments/toss/confirm` 호출
-- 결제 `APPROVED` 전환 확인
-- 승인 처리 중 예약 `PAYMENT_PENDING` 전환 확인
-- 예약 `RESERVED` 전환 확인
-- 좌석 `RESERVED` 전환 확인
-- 확정까지 끝난 경우 confirm 응답이 `200`인지 확인
-- 확정이 미뤄진 경우(일시적 DB 오류) confirm 응답이 `202`이고, 결제는 `APPROVED`·예약은
-  `PAYMENT_PENDING`으로 남는지 확인
-- `202` 이후 예약 상세 폴링으로 `RESERVED` 전환이 되는지 확인 (자동 복구 동작)
-- `202`를 받은 화면이 실패로 처리하거나 재결제를 유도하지 않는지 확인
-- Toss confirm 응답 금액 필드 매핑 확인
-- Toss confirm 응답의 `method`, `card`, `easyPay`, `receipt`, `approvedAt` 필드 매핑 확인
-- 결제 상세/목록 응답의 카드사·매입사 표시명 매핑 확인
-- Toss 결제 조회 응답의 `status`, `orderId`, `totalAmount` 필드 매핑 확인
-- Toss cancel 응답 금액 필드 매핑 확인
-- 결제 후 환불 E2E 확인
+### 예약·결제·복구
 
-### Toss 조회 기반 `CONFIRMING` 복구 확인
+- `[자동][티어 H · 직접 검토]` 결제/예약 상태 전이와 허용되지 않은 상태 전이 거부
+- `[자동][티어 H · 직접 검토]` `CANCELING` 복구가 `PaymentCancellationType`에 따라 분기되는지 확인
+- `[자동][티어 H · 직접 검토]` 승인·환불·취소 재요청 멱등성 확인
+- `[자동][티어 H · 직접 검토]` PG timeout과 결과 불명확 시 상태를 성급하게 실패로 종결하지 않는지 확인
+- `[자동][티어 H · 직접 검토]` 복구 백오프·상한·`manualReviewRequired` 대상 이탈 확인
+- `[자동][티어 H · 직접 검토]` 복구 성공 시 미해결 `payment_failure`가 종결되는지 확인
+- `[자동][티어 H · 직접 검토]` 복구 lease/token 소유권과 동시 claim 단일 작업자 성공 확인
+- `[자동]` 복구 대상 응답의 `recoveryRetryCount`·`manualReviewRequired`·`nextRecoveryAt` 확인
+- `[자동]` REST Docs 생성과 API 요청·응답 예시 확인
 
-화면 결제 플로우가 연결된 뒤 직접 확인한다. mock 테스트는 상태 분기만 검증하므로, 실제 Toss 응답 매핑과
-운영에서 사람이 판단해야 하는 결과 불명확 상황은 여기서 확인한다.
+### 품질·문서
 
-- Toss 조회 API `GET /v1/payments/{paymentKey}` 응답이 `PaymentLookupResult`에 올바르게 매핑되는지 확인
-- 조회 응답 `status=DONE`이면 결제 `APPROVED`, 예약 `RESERVED`, 좌석 `RESERVED`로 복구되는지 확인
-- 조회 응답 `status=ABORTED`, `EXPIRED`, `CANCELED`이면 결제 `CONFIRM_FAILED`, 예약 `HOLD`로 복원되는지 확인
-- 충분히 오래 지난 `CONFIRMING`에서 조회 결과가 `NOT_FOUND`일 때 결제 `CONFIRM_FAILED`, 예약 `HOLD`로 복원되는지 확인
-- Toss 조회 자체가 네트워크 오류/5xx로 실패하면 결제 `CONFIRMING`, 예약 `PAYMENT_PENDING`이 유지되고 다음 복구 실행으로 이월되는지 확인
-- `DONE` 응답의 `paymentKey`, `orderId`, `totalAmount`가 로컬 결제 정보와 다를 때 자동 확정하지 않고 실패로 격리되는지 확인
-- 위 복구 케이스에서 `payment_failure` 이력이 기대한 타입으로 남는지 확인
+- `[자동]` 백엔드 전체 테스트와 `git diff --check`
+  — 자동 완료 2026-08-21, Gradle 전체 테스트 성공·diff 오류 없음
+- `[자동]` 프론트엔드 타입 검사·린트·단위 테스트·프로덕션 빌드
+  — 자동 완료 2026-08-21, typecheck·lint·38개 테스트·Next.js build 성공
+- `[자동]` `README.md`, `docs/payment.md`, REST Docs와 실제 API 계약의 정적 대조
+- `[자동][티어 H · 직접 검토]` 테스트가 보장하지 못하는 트랜잭션·Redis·DB·외부 호출 크래시 구간 분석
 
-### 복구 재시도 제어(백오프·상한) 확인
+## 로컬 통합 검증
 
-`Payment` 단위 테스트가 상한/이탈 로직을, `PaymentRepositoryTest`(@DataJpaTest)가 `findRecoverable`의
-나이 가드·백오프·manualReview 제외·상태 필터를 검증한다. 아래는 테스트가 못 잡는 실제 시간 기반 동작과
-스케줄러 연동을 로컬에서 눈으로 확인하는 항목이다.
+### 인증·회원
 
-- 복구가 반복 실패하면 `recoveryRetryCount`가 증가하고 `nextRecoveryAt`이 지수적으로 뒤로 밀리는지 확인
-- `nextRecoveryAt`이 지나기 전에는 스케줄러가 같은 건을 다시 집지 않는지 확인
-- 재시도 상한 도달 시 `CANCELING`은 `CANCEL_FAILED`로, `CONFIRMING`/`APPROVED`는 `manualReviewRequired=true`로 이탈하는지 확인
-- `manualReviewRequired=true` 건이 이후 복구 스케줄러 대상에서 제외되는지 확인
-- 복구가 성공하면 해당 결제의 미해결 `payment_failure`가 `resolved=true`로 종결되는지 확인
-- 복구 대상 조회 API 응답에 `recoveryRetryCount`/`manualReviewRequired`/`nextRecoveryAt`이 노출되는지 확인
+- `[로컬][티어 H · 직접 검토]` 실제 Redis와 두 개의 독립 쿠키 세션으로 같은 계정에 동시 로그인
+  — 로컬 완료 2026-08-21, 서로 다른 세션 2개 저장 확인
+- `[로컬][티어 H · 직접 검토]` 두 세션이 각각 refresh token을 독립적으로 재발급하는지 확인
+  — 로컬 완료 2026-08-21, 두 요청 모두 200·세션 수 2 유지
+- `[로컬][티어 H · 직접 검토]` 한 세션 로그아웃 후 다른 세션의 access·refresh 인증이 유지되는지 확인
+  — 로컬 완료 2026-08-21, 로그아웃 세션 401·다른 세션 200·Redis 세션 수 1
+- `[로컬][티어 H · 직접 검토]` 회원 탈퇴 직후 모든 세션의 기존 access·refresh token이 거부되는지 확인
+  — 로컬 완료 2026-08-21, Redis 세션 0·회원 차단 키 생성·다른 기기 access/refresh 모두 401
+- `[로컬]` 브라우저 컨텍스트 재생성 후 로그인 상태 유지 선택/미선택 쿠키 동작 확인
+- `[로컬][티어 H · 직접 검토]` 실제 MariaDB에서 동일 `loginId` 동시 가입 시 한 건만 성공하고 나머지가
+  409인지 확인 — 로컬 완료 2026-08-21, 동시 응답 200/409·DB 최종 행 1개
+- `[로컬][티어 H · 직접 검토]` MariaDB `member.login_id` unique 인덱스 적용 여부와 기존 중복 데이터 확인
+  (`scripts/migrate-local-member-login-id-unique.sql` 적용 후 확인)
+  — 로컬 완료 2026-08-21, 기존 중복 0건·`uk_member_login_id` BTREE UNIQUE 확인
 
-### 결제 취소 멱등성·중복 실행 확인
+### 예약·좌석
 
-- 같은 결제의 일반 환불·자동 복구·수동 복구가 겹쳐도 Toss 취소 요청이 저장된 동일 멱등키를 사용하는지 확인
-- 이미 취소된 Toss 결제를 다시 조회/취소할 때 로컬 상태가 `CANCELED`로 안전하게 종결되는지 확인
-- 애플리케이션 다중 인스턴스에서 같은 `CANCELING` 결제를 동시에 복구해도 한 lease 소유자만 처리하는지 확인
-- 실제 MariaDB에서 자동 스케줄러와 관리자 수동 복구가 동시에 실행될 때 중복 종결이나 상태 역전이 없는지 확인
+- `[로컬]` 이벤트·회차·좌석 생성과 조회
+- `[로컬][티어 H · 직접 검토]` Redis 기반 좌석 선점과 DB 상태의 정합성 확인
+- `[로컬][티어 H · 직접 검토]` 예약 HOLD 만료와 Redis 선점 키 해제 확인
+- `[로컬][티어 H · 직접 검토]` 결제 전 예약 취소와 좌석 해제 확인
 
-### DB timeout 확인
+### 결제·복구
 
-- local MariaDB 신규 연결의 `@@innodb_lock_wait_timeout`이 3초인지 확인
-- Hikari 연결 획득이 5초 안에 실패로 반환되는지 확인
-- 행 잠금 경합과 장기 쿼리가 각각 JPA lock 3초, query 5초 상한 안에서 종료되는지 확인
-- timeout 이후 복구 lease가 해제되거나 만료되어 다음 작업자가 재처리할 수 있는지 확인
+- `[로컬][티어 H · 직접 검토]` mock PG 기반 결제 승인 중 `PAYMENT_PENDING` 전환과 최종 확정
+- `[로컬][티어 H · 직접 검토]` `CONFIRMING`·`APPROVED`·`CANCELING` 자동/수동 복구
+- `[로컬][티어 H · 직접 검토]` 반복 실패 시 `recoveryRetryCount`와 `nextRecoveryAt`의 실제 시간 변화
+- `[로컬][티어 H · 직접 검토]` 백오프 이전 대상 제외와 상한 도달 후 자동 복구 대상 이탈
+- `[로컬][티어 H · 직접 검토]` 자동 스케줄러와 관리자 수동 복구 동시 실행 시 중복 종결·상태 역전 방지
+- `[로컬][티어 H · 직접 검토]` 다중 애플리케이션 인스턴스에서 동일 복구 대상의 단일 lease 소유자 처리
+- `[로컬][티어 H · 직접 검토]` 일반 환불·자동 복구·수동 복구가 겹쳐도 같은 취소 멱등키를 사용하는지 확인
 
-## 동시성/부하 테스트
+### DB timeout·동시성·부하
 
-- Redis 기반 선점 k6 테스트
-- 조건부 업데이트 기반 선점 k6 테스트
-- 비관적 락 기반 선점 k6 테스트
-- 같은 조건에서 요청 수, 동시 사용자 수, 평균 응답 시간, p95/p99, 성공률, 실패 사유 비교
-- 환불 중복 요청이 중복 PG 취소로 이어지지 않는지 확인
+- `[로컬][티어 H · 직접 검토]` MariaDB 신규 연결의 `@@innodb_lock_wait_timeout=3` 확인
+- `[로컬][티어 H · 직접 검토]` Hikari 연결 획득이 5초 안에 실패하는지 확인
+- `[로컬][티어 H · 직접 검토]` 행 잠금과 장기 쿼리가 JPA lock 3초·query 5초 상한 안에서 종료되는지 확인
+- `[로컬][티어 H · 직접 검토]` timeout 이후 lease 만료/해제로 다음 작업자가 인계하는지 확인
+- `[로컬][티어 H · 직접 검토]` Redis·조건부 업데이트·비관적 락 좌석 선점 k6 테스트
+- `[로컬]` 동일 조건의 요청 수·동시 사용자·평균·p95/p99·성공률·실패 사유 비교
+- `[로컬][티어 H · 직접 검토]` 환불 중복 요청이 중복 PG 취소로 이어지지 않는지 mock PG 호출 수 확인
 
-## Docker/모니터링 검증
+### Docker·모니터링
 
-- Docker Desktop 설치
-- `docker compose -f docker-compose.monitoring.yml up -d`
-- Prometheus target UP 확인
-- Grafana datasource 연결 확인
-- Grafana dashboard 표시 확인
-- k6 테스트 중 HTTP/JVM/Tomcat/HikariCP 지표 확인
+- `[로컬]` `docker compose -f docker-compose.monitoring.yml up -d`
+- `[로컬]` Prometheus target UP과 Grafana datasource 연결 확인
+- `[로컬]` Grafana dashboard 및 k6 실행 중 HTTP/JVM/Tomcat/HikariCP 지표 수집 확인
+- `[사용자]` Docker Desktop 설치와 로컬 GUI 권한 승인
 
-## 문서 확인
+## 외부 Toss 실연동 검증
 
-- `README.md` 실행 방법 확인
-- `docs/payment.md`와 실제 결제 흐름 일치 여부 확인
-- REST Docs 생성 결과 확인
-- 프론트엔드에서 필요한 API 요청/응답 예시 확인
+화면 결제 플로우와 Toss 테스트 환경이 준비된 뒤 실행한다. mock 테스트는 로컬 상태 분기를 보장하지만
+실제 Toss 응답 필드, 결제창 동작, 결과 불명확 상황까지 보장하지 않는다.
+
+### 정상 결제·환불
+
+- `[외부][티어 H · 직접 검토]` ready 응답의 `clientKey`·`orderId`·`amount`와 결제창 표시 값 대조
+- `[외부][사용자][티어 H · 직접 검토]` Toss 테스트 결제창 결제 승인
+- `[외부][티어 H · 직접 검토]` success URL의 `paymentKey`·`orderId`·`amount`로 confirm 호출
+- `[외부][티어 H · 직접 검토]` 결제 `APPROVED`, 예약·좌석 `RESERVED`, confirm `200` 종결
+- `[외부][티어 H · 직접 검토]` 일시적 DB 오류 시 confirm `202`, `APPROVED + PAYMENT_PENDING` 유지 후 자동 복구
+- `[외부][티어 H · 직접 검토]` `202` 화면이 실패나 재결제를 유도하지 않고 예약 상태를 폴링하는지 확인
+- `[외부][티어 H · 직접 검토]` confirm/조회/cancel 응답의 금액·상태·카드·간편결제·영수증·승인시각 매핑
+- `[외부][사용자][티어 H · 직접 검토]` 결제 후 환불 E2E와 사용자 화면 확인
+
+### 조회 기반 복구·취소 멱등성
+
+- `[외부][티어 H · 직접 검토]` Toss 조회 `DONE`이면 승인·예약·좌석을 정상 확정
+- `[외부][티어 H · 직접 검토]` `ABORTED`·`EXPIRED`·`CANCELED`·충분히 오래된 `NOT_FOUND`의 실패 종결
+- `[외부][티어 H · 직접 검토]` 조회 네트워크 오류/5xx에서 상태 유지와 다음 복구 이월
+- `[외부][티어 H · 직접 검토]` `paymentKey`·`orderId`·`totalAmount` 불일치 시 자동 확정 금지와 실패 격리
+- `[외부][티어 H · 직접 검토]` 이미 취소된 결제 재조회/재취소 시 로컬 `CANCELED` 안전 종결
+- `[외부][티어 H · 직접 검토]` 자동·수동·다중 인스턴스 중복 취소가 Toss에서 동일 멱등 요청으로 처리되는지 확인
+- `[외부]` 각 복구 결과의 `payment_failure` 타입과 해결 여부 확인
+
+## 사용자 직접 확인
+
+- `[사용자][티어 H · 직접 검토]` 인증·권한·결제·환불·동시성 변경 diff와 자동/로컬 검증 결과 검토
+- `[사용자]` 실제 개인 PC와 공용 PC에서 로그인 상태 유지 선택의 사용성 확인
+- `[사용자]` 실제 PC·모바일 앱 간 다중 기기 로그인 경험 확인
+- `[사용자]` 브라우저 완전 종료·세션 복원 설정별 쿠키 체감 동작 확인
+- `[사용자]` Toss가 요구하는 본인 인증·결제수단 입력과 결제/환불 화면 최종 확인
+- `[사용자][티어 H · 직접 검토]` `CANCEL_FAILED` 자동 재시도 금지와 수동 재개 정책이 운영 흐름에 맞는지 결정
+- `[사용자][티어 H · 직접 검토]` PG와 로컬 상태가 불일치하거나 결과가 불명확한 결제의 최종 운영 판단

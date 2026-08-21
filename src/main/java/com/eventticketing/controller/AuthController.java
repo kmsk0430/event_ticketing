@@ -37,7 +37,7 @@ public class AuthController {
             HttpServletResponse response
     ) {
         AuthToken token = authService.login(request);
-        addRefreshTokenCookie(response, token.refreshToken());
+        addRefreshTokenCookie(response, token.refreshToken(), token.rememberMe());
 
         return ApiResponse.ok(token.toResponse());
     }
@@ -48,7 +48,7 @@ public class AuthController {
             HttpServletResponse response
     ) {
         AuthToken token = authService.reissue(new TokenReissueRequest(refreshToken));
-        addRefreshTokenCookie(response, token.refreshToken());
+        addRefreshTokenCookie(response, token.refreshToken(), token.rememberMe());
 
         return ApiResponse.ok(token.toResponse());
     }
@@ -73,18 +73,20 @@ public class AuthController {
         return authorization.substring(BEARER_PREFIX.length());
     }
 
-    private void addRefreshTokenCookie(HttpServletResponse response, String refreshToken) {
+    private void addRefreshTokenCookie(HttpServletResponse response, String refreshToken, boolean rememberMe) {
         JwtProperties.RefreshTokenCookie cookieProperties = jwtProperties.refreshTokenCookie();
 
-        ResponseCookie cookie = ResponseCookie.from(cookieProperties.name(), refreshToken)
+        ResponseCookie.ResponseCookieBuilder cookieBuilder = ResponseCookie.from(cookieProperties.name(), refreshToken)
                 .httpOnly(true)
                 .secure(cookieProperties.secure())
                 .sameSite(cookieProperties.sameSite())
-                .path(cookieProperties.path())
-                .maxAge(jwtProperties.refreshTokenExpiration())
-                .build();
+                .path(cookieProperties.path());
 
-        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+        if (rememberMe) {
+            cookieBuilder.maxAge(jwtProperties.refreshTokenExpiration());
+        }
+
+        response.addHeader(HttpHeaders.SET_COOKIE, cookieBuilder.build().toString());
     }
 
     private void expireRefreshTokenCookie(HttpServletResponse response) {

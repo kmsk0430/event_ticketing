@@ -6,11 +6,17 @@ public record AuthToken(
         String grantType,
         String accessToken,
         String refreshToken,
-        long accessTokenExpiresIn
+        long accessTokenExpiresIn,
+        boolean rememberMe
 ) {
 
+    public AuthToken(String grantType, String accessToken, String refreshToken, long accessTokenExpiresIn) {
+        this(grantType, accessToken, refreshToken, accessTokenExpiresIn, true);
+    }
+
     public static AuthToken from(JwtToken token) {
-        return new AuthToken("Bearer", token.accessToken(), token.refreshToken(), token.accessTokenExpiresIn());
+        return new AuthToken(
+                "Bearer", token.accessToken(), token.refreshToken(), token.accessTokenExpiresIn(), token.rememberMe());
     }
 
     public TokenResponse toResponse() {

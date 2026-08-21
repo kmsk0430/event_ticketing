@@ -7,6 +7,7 @@ import com.eventticketing.dto.member.MemberResponse;
 import com.eventticketing.dto.member.MemberUpdateRequest;
 import com.eventticketing.global.config.security.jwt.JwtAuthenticationFilter;
 import com.eventticketing.global.config.security.jwt.MemberPrincipal;
+import com.eventticketing.global.config.security.jwt.JwtProperties;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -14,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.http.MediaType;
+import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -29,6 +31,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 
 @WebMvcTest(MemberController.class)
 @AutoConfigureMockMvc(addFilters = false)
@@ -39,6 +42,9 @@ class MemberControllerTest {
 
     @MockitoBean
     private JwtAuthenticationFilter jwtAuthenticationFilter;
+
+    @MockitoBean
+    private JwtProperties jwtProperties;
 
     @Autowired
     private MockMvc mockMvc;
@@ -108,12 +114,16 @@ class MemberControllerTest {
         SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
         when(memberService.delete(1L))
                 .thenReturn(new MemberResponse(1L, "test1", "tester", "01011111111", MemberStatus.DELETED));
+        when(jwtProperties.refreshTokenCookie())
+                .thenReturn(new JwtProperties.RefreshTokenCookie("refreshToken", "/api/auth", false, "Lax"));
 
         //when then
         mockMvc.perform(delete("/members/me"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value(1L))
-                .andExpect(jsonPath("$.data.status").value("DELETED"));
+                .andExpect(jsonPath("$.data.status").value("DELETED"))
+                .andExpect(header().string(HttpHeaders.SET_COOKIE,
+                        org.hamcrest.Matchers.containsString("Max-Age=0")));
 
         verify(memberService).delete(1L);
     }

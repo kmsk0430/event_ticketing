@@ -18,6 +18,7 @@ import java.util.Date;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 @Component
 public class JwtTokenProvider {
@@ -27,6 +28,8 @@ public class JwtTokenProvider {
     private static final String PERMISSIONS_CLAIM = "permissions";
     private static final String TOKEN_VERSION_CLAIM = "tokenVersion";
     private static final String TOKEN_TYPE_CLAIM = "tokenType";
+    private static final String SESSION_ID_CLAIM = "sessionId";
+    private static final String REMEMBER_ME_CLAIM = "rememberMe";
     private static final String ACCESS_TOKEN_TYPE = "access";
     private static final String REFRESH_TOKEN_TYPE = "refresh";
 
@@ -45,23 +48,38 @@ public class JwtTokenProvider {
             Set<AdminPermission> permissions,
             long tokenVersion
     ) {
+        return createToken(memberId, loginId, role, permissions, tokenVersion, UUID.randomUUID().toString(), false);
+    }
+
+    public JwtToken createToken(
+            Long memberId,
+            String loginId,
+            MemberRole role,
+            Set<AdminPermission> permissions,
+            long tokenVersion,
+            String sessionId,
+            boolean rememberMe
+    ) {
         Instant now = Instant.now();
         Instant accessTokenExpiresAt = now.plus(jwtProperties.accessTokenExpiration());
 
         String accessToken = createToken(
-                memberId, loginId, role, permissions, tokenVersion, ACCESS_TOKEN_TYPE, now, accessTokenExpiresAt);
+                memberId, loginId, role, permissions, tokenVersion, sessionId, rememberMe,
+                ACCESS_TOKEN_TYPE, now, accessTokenExpiresAt);
         String refreshToken = createToken(
                 memberId,
                 loginId,
                 role,
                 permissions,
                 tokenVersion,
+                sessionId,
+                rememberMe,
                 REFRESH_TOKEN_TYPE,
                 now,
                 now.plus(jwtProperties.refreshTokenExpiration())
         );
 
-        return new JwtToken(accessToken, refreshToken, accessTokenExpiresAt.toEpochMilli());
+        return new JwtToken(accessToken, refreshToken, accessTokenExpiresAt.toEpochMilli(), rememberMe);
     }
 
     public Authentication getAuthentication(String token) {
@@ -94,6 +112,18 @@ public class JwtTokenProvider {
 
     public long getTokenVersion(String token) {
         return parseClaims(token).get(TOKEN_VERSION_CLAIM, Long.class);
+    }
+
+    public MemberRole getRole(String token) {
+        return MemberRole.valueOf(parseClaims(token).get(ROLE_CLAIM, String.class));
+    }
+
+    public String getSessionId(String token) {
+        return parseClaims(token).get(SESSION_ID_CLAIM, String.class);
+    }
+
+    public boolean isRememberMe(String token) {
+        return Boolean.TRUE.equals(parseClaims(token).get(REMEMBER_ME_CLAIM, Boolean.class));
     }
 
     public long getRemainingMilliseconds(String token) {
@@ -131,6 +161,8 @@ public class JwtTokenProvider {
             MemberRole role,
             Set<AdminPermission> permissions,
             long tokenVersion,
+            String sessionId,
+            boolean rememberMe,
             String tokenType,
             Instant issuedAt,
             Instant expiresAt
@@ -141,6 +173,8 @@ public class JwtTokenProvider {
                 .claim(ROLE_CLAIM, role.name())
                 .claim(PERMISSIONS_CLAIM, permissions.stream().map(Enum::name).sorted().toList())
                 .claim(TOKEN_VERSION_CLAIM, tokenVersion)
+                .claim(SESSION_ID_CLAIM, sessionId)
+                .claim(REMEMBER_ME_CLAIM, rememberMe)
                 .claim(TOKEN_TYPE_CLAIM, tokenType)
                 .issuedAt(Date.from(issuedAt))
                 .expiration(Date.from(expiresAt))
