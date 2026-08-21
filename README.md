@@ -70,14 +70,14 @@ src/main/java/com/eventticketing
 
 ## Local Requirements
 
-로컬 기본 프로필은 MariaDB와 Redis를 사용합니다. MariaDB는 Docker Compose로 실행합니다.
+로컬 기본 프로필은 MariaDB와 Redis를 사용하며 둘 다 Docker Compose로 실행합니다.
 
 ```text
 MariaDB: jdbc:mariadb://localhost:3306/event_ticketing
 Redis:   localhost:6379
 ```
 
-MariaDB 실행:
+MariaDB와 Redis 실행:
 
 ```bash
 docker compose -f docker-compose.db.yml up -d
@@ -98,9 +98,10 @@ docker-compose.db.yml
 ```
 
 local 프로필은 `ddl-auto: update`라 앱을 재시작해도 데이터가 유지됩니다.
+Redis는 AOF와 Docker named volume을 사용해 컨테이너 재시작 후에도 데이터를 유지합니다.
 
 테스트 프로필은 H2 in-memory DB를 사용하며, 테스트 종료 시 스키마를 정리합니다.
-자동화 테스트는 MariaDB 컨테이너 없이도 실행됩니다.
+자동화 테스트는 MariaDB·Redis 컨테이너 없이도 실행됩니다.
 
 ## Seed Data
 
