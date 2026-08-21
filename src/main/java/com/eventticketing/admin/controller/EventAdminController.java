@@ -18,12 +18,12 @@ public class EventAdminController {
 
     private final EventAdminService eventAdminService;
 
-    @PostMapping("/events")
+    @PostMapping("/admin/events")
     public ApiResponse<EventResponse> create(@RequestBody @Valid EventCreateRequest request) {
         return ApiResponse.ok(eventAdminService.create(request));
     }
 
-    @PostMapping("/event-schedules")
+    @PostMapping("/admin/event-schedules")
     public ApiResponse<EventScheduleResponse> createSchedule(
             @RequestBody @Valid EventScheduleCreateRequest request
     ) {

@@ -44,7 +44,7 @@ class ScheduleSeatAdminControllerTest {
                         ScheduleSeatStatus.AVAILABLE));
 
         //when then
-        mockMvc.perform(post("/schedule-seats")
+        mockMvc.perform(post("/admin/schedule-seats")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -72,7 +72,7 @@ class ScheduleSeatAdminControllerTest {
                 .thenThrow(new RuntimeException("database connection failed"));
 
         //when & then
-        mockMvc.perform(post("/schedule-seats")
+        mockMvc.perform(post("/admin/schedule-seats")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {

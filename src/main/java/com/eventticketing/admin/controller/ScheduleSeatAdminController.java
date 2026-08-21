@@ -16,7 +16,7 @@ public class ScheduleSeatAdminController {
 
     private final ScheduleSeatAdminService scheduleSeatAdminService;
 
-    @PostMapping("/schedule-seats")
+    @PostMapping("/admin/schedule-seats")
     public ApiResponse<ScheduleSeatResponse> create(@RequestBody @Valid ScheduleSeatCreateRequest request) {
         return ApiResponse.ok(scheduleSeatAdminService.create(request));
     }

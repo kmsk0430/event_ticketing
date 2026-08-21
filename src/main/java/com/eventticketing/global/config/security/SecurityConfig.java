@@ -60,16 +60,21 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/admin/members/*/permissions").hasAuthority(AdminPermission.ADMIN_ACCOUNT_UPDATE.name())
                         .requestMatchers(HttpMethod.GET, "/admin/members", "/admin/members/**")
                         .hasAuthority(AdminPermission.ADMIN_ACCOUNT_VIEW.name())
-                        .requestMatchers(HttpMethod.POST, "/admin/payments/recovery/cancelations")
+                        // 수동 실행 계열(resume-cancel, 향후 수동 개입 API 포함)을 개별 나열하지 않고
+                        // 경로 전체에 EXECUTE를 걸어 새 POST 추가 시 matcher 누락이 생기지 않게 한다.
+                        .requestMatchers(HttpMethod.POST, "/admin/payments/recovery/**")
                         .hasAuthority(AdminPermission.PAYMENT_RECOVERY_EXECUTE.name())
                         .requestMatchers(HttpMethod.GET, "/admin/payments/recovery/**")
                         .hasAuthority(AdminPermission.PAYMENT_RECOVERY_VIEW.name())
-                        .requestMatchers(HttpMethod.POST, "/venues").hasAuthority(AdminPermission.VENUE_MANAGE.name())
-                        .requestMatchers(HttpMethod.POST, "/venues/*/seats", "/venues/*/seats/bulk")
+                        .requestMatchers(HttpMethod.POST, "/admin/venues").hasAuthority(AdminPermission.VENUE_MANAGE.name())
+                        .requestMatchers(HttpMethod.POST, "/admin/venues/*/seats", "/admin/venues/*/seats/bulk")
                         .hasAuthority(AdminPermission.SEAT_MANAGE.name())
-                        .requestMatchers(HttpMethod.POST, "/schedule-seats").hasAuthority(AdminPermission.SEAT_MANAGE.name())
-                        .requestMatchers(HttpMethod.POST, "/events").hasAuthority(AdminPermission.EVENT_MANAGE.name())
-                        .requestMatchers(HttpMethod.POST, "/event-schedules").hasAuthority(AdminPermission.SCHEDULE_MANAGE.name())
+                        .requestMatchers(HttpMethod.POST, "/admin/schedule-seats").hasAuthority(AdminPermission.SEAT_MANAGE.name())
+                        .requestMatchers(HttpMethod.POST, "/admin/events").hasAuthority(AdminPermission.EVENT_MANAGE.name())
+                        .requestMatchers(HttpMethod.POST, "/admin/event-schedules").hasAuthority(AdminPermission.SCHEDULE_MANAGE.name())
+                        // 위 세부 권한 matcher에 걸리지 않은 나머지 /admin/** 경로의 기본 규칙.
+                        // (matcher는 첫 매칭만 적용된다) GET /admin/venues/*/seats처럼
+                        // 세부 권한이 없는 운영 조회는 관리자 역할만 요구한다.
                         .requestMatchers("/admin/**").hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .anyRequest().authenticated()
                 )

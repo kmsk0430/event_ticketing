@@ -23,12 +23,12 @@ public class VenueAdminController {
 
     private final VenueAdminService venueService;
 
-    @PostMapping("/venues")
+    @PostMapping("/admin/venues")
     public ApiResponse<VenueResponse> create(@RequestBody @Valid VenueCreateRequest request) {
         return ApiResponse.ok(venueService.create(request));
     }
 
-    @PostMapping("/venues/{venueId}/seats")
+    @PostMapping("/admin/venues/{venueId}/seats")
     public ApiResponse<VenueSeatResponse> createSeat(
             @PathVariable Long venueId,
             @RequestBody @Valid VenueSeatCreateRequest request
@@ -36,7 +36,7 @@ public class VenueAdminController {
         return ApiResponse.ok(venueService.createSeat(venueId, request));
     }
 
-    @PostMapping("/venues/{venueId}/seats/bulk")
+    @PostMapping("/admin/venues/{venueId}/seats/bulk")
     public ApiResponse<List<VenueSeatResponse>> createSeats(
             @PathVariable Long venueId,
             @RequestBody @Valid VenueSeatBulkCreateRequest request
@@ -44,7 +44,7 @@ public class VenueAdminController {
         return ApiResponse.ok(venueService.createSeats(venueId, request));
     }
 
-    @GetMapping("/venues/{venueId}/seats")
+    @GetMapping("/admin/venues/{venueId}/seats")
     public ApiResponse<List<VenueSeatResponse>> getSeats(@PathVariable Long venueId) {
         return ApiResponse.ok(venueService.getSeats(venueId));
     }

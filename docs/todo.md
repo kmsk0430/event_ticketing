@@ -65,6 +65,7 @@
 - 결제 복구 대상·실패 이력 관리자 조회와 실행 감사 로그
 - `manualReviewRequired` 결제 목록 조회와 단건 PG/로컬 상태 대조(조회 전용)
 - `admin`/`user`/`core` 행위자 패키지 분리와 ArchUnit 경계 테스트
+- 관리자 생성 API `/admin/**` 경로 통일과 복구 수동 실행 전체 `PAYMENT_RECOVERY_EXECUTE` 적용
 - 승인·복구·보상 취소·수동 검토 메트릭
 - k6 좌석 선점 부하 테스트 스크립트
 - Prometheus·Grafana 로컬 모니터링 구성

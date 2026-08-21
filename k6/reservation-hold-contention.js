@@ -57,12 +57,14 @@ const holdUnexpected = new Rate('hold_unexpected');
 const warmUpUnexpected = new Rate('warm_up_unexpected');
 
 export function setup() {
-  const setupMember = createMember('setup');
-  const venueId = createVenue(setupMember.accessToken);
-  createVenueSeat(setupMember.accessToken, venueId);
-  const eventId = createEvent(setupMember.accessToken, venueId);
-  const scheduleId = createEventSchedule(setupMember.accessToken, eventId);
-  const scheduleSeatId = getFirstScheduleSeat(setupMember.accessToken, scheduleId);
+  // 공연장/이벤트/좌석 생성은 관리자 API(/admin/**)라 관리자 계정이 필요하다.
+  // 최초 SUPER_ADMIN 등록 절차는 docs/admin-authorization.md 참조.
+  const adminToken = adminLogin();
+  const venueId = createVenue(adminToken);
+  createVenueSeat(adminToken, venueId);
+  const eventId = createEvent(adminToken, venueId);
+  const scheduleId = createEventSchedule(adminToken, eventId);
+  const scheduleSeatId = getFirstScheduleSeat(adminToken, scheduleId);
   const members = createMembers();
 
   return {
@@ -174,7 +176,7 @@ function waitUntilWarmUpSlot(fireAt) {
 
 function createVenue(accessToken) {
   const response = http.post(
-    `${BASE_URL}/venues`,
+    `${BASE_URL}/admin/venues`,
     JSON.stringify({ name: `K6-VENUE-${RUN_ID}`, address: 'k6' }),
     {
       headers: {
@@ -198,7 +200,7 @@ function createVenue(accessToken) {
 
 function createVenueSeat(accessToken, venueId) {
   const response = http.post(
-    `${BASE_URL}/venues/${venueId}/seats`,
+    `${BASE_URL}/admin/venues/${venueId}/seats`,
     JSON.stringify({
       section: 'A',
       rowName: '1',
@@ -222,7 +224,7 @@ function createVenueSeat(accessToken, venueId) {
 
 function createEvent(accessToken, venueId) {
   const response = http.post(
-    `${BASE_URL}/events`,
+    `${BASE_URL}/admin/events`,
     JSON.stringify({ venueId, title: `K6-EVENT-${RUN_ID}` }),
     {
       headers: {
@@ -248,7 +250,7 @@ function createEventSchedule(accessToken, eventId) {
   const startsAt = new Date(Date.now() + 60 * 60 * 1000);
   const endsAt = new Date(startsAt.getTime() + 2 * 60 * 60 * 1000);
   const response = http.post(
-    `${BASE_URL}/event-schedules`,
+    `${BASE_URL}/admin/event-schedules`,
     JSON.stringify({
       eventId,
       startsAt: startsAt.toISOString().slice(0, 19),
@@ -333,6 +335,15 @@ function createMember(index) {
     id: body.data.id,
     accessToken: login(loginId, password),
   };
+}
+
+function adminLogin() {
+  const loginId = __ENV.ADMIN_LOGIN_ID;
+  const password = __ENV.ADMIN_PASSWORD;
+  if (!loginId || !password) {
+    throw new Error('setup에는 관리자 계정이 필요하다. ADMIN_LOGIN_ID/ADMIN_PASSWORD 환경변수를 넘긴다.');
+  }
+  return login(loginId, password);
 }
 
 function login(loginId, password) {

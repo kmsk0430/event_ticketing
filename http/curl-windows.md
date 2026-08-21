@@ -33,35 +33,35 @@ curl.exe -X POST "http://localhost:8080/api/auth/logout" `
 ## Venue
 
 ```powershell
-curl.exe -X POST "http://localhost:8080/api/venues" `
+curl.exe -X POST "http://localhost:8080/api/admin/venues" `
   -H "Content-Type: application/json" `
   -H "Authorization: Bearer <ACCESS_TOKEN>" `
   -d '{ "name": "Concert Hall A", "address": "Seoul" }'
 ```
 
 ```powershell
-curl.exe -X POST "http://localhost:8080/api/venues/1/seats" `
+curl.exe -X POST "http://localhost:8080/api/admin/venues/1/seats" `
   -H "Content-Type: application/json" `
   -H "Authorization: Bearer <ACCESS_TOKEN>" `
   -d '{ "section": "A", "rowName": "1", "seatNumber": "1", "x": 100, "y": 80, "seatType": "NORMAL" }'
 ```
 
 ```powershell
-curl.exe -X POST "http://localhost:8080/api/venues/1/seats/bulk" `
+curl.exe -X POST "http://localhost:8080/api/admin/venues/1/seats/bulk" `
   -H "Content-Type: application/json" `
   -H "Authorization: Bearer <ACCESS_TOKEN>" `
   -d '{ "section": "A", "rowName": "1", "startNumber": 1, "endNumber": 20, "startX": 100, "startY": 80, "gapX": 28, "seatType": "NORMAL" }'
 ```
 
 ```powershell
-curl.exe -X GET "http://localhost:8080/api/venues/1/seats" `
+curl.exe -X GET "http://localhost:8080/api/admin/venues/1/seats" `
   -H "Authorization: Bearer <ACCESS_TOKEN>"
 ```
 
 ## Event
 
 ```powershell
-curl.exe -X POST "http://localhost:8080/api/events" `
+curl.exe -X POST "http://localhost:8080/api/admin/events" `
   -H "Content-Type: application/json" `
   -H "Authorization: Bearer <ACCESS_TOKEN>" `
   -d '{ "venueId": 1, "title": "Spring Concert" }'
@@ -76,7 +76,7 @@ curl.exe -X GET "http://localhost:8080/api/events/1"
 ```
 
 ```powershell
-curl.exe -X POST "http://localhost:8080/api/event-schedules" `
+curl.exe -X POST "http://localhost:8080/api/admin/event-schedules" `
   -H "Content-Type: application/json" `
   -H "Authorization: Bearer <ACCESS_TOKEN>" `
   -d '{ "eventId": 1, "startsAt": "2026-06-20T19:00:00", "endsAt": "2026-06-20T21:00:00", "defaultPrice": 10000 }'
@@ -102,7 +102,7 @@ curl.exe -X GET "http://localhost:8080/api/event-schedules/1/seats" `
 수동 생성이 필요할 때:
 
 ```powershell
-curl.exe -X POST "http://localhost:8080/api/schedule-seats" `
+curl.exe -X POST "http://localhost:8080/api/admin/schedule-seats" `
   -H "Content-Type: application/json" `
   -H "Authorization: Bearer <ACCESS_TOKEN>" `
   -d '{ "scheduleId": 1, "venueSeatId": 1, "price": 10000 }'

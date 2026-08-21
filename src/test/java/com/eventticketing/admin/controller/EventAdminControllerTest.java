@@ -45,7 +45,7 @@ class EventAdminControllerTest {
                 .thenReturn(new EventResponse(1L, 10L, "Spring Concert"));
 
         //when then
-        mockMvc.perform(post("/events")
+        mockMvc.perform(post("/admin/events")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -71,7 +71,7 @@ class EventAdminControllerTest {
                 .thenReturn(new EventScheduleResponse(1L, 10L, startsAt, endsAt));
 
         //when then
-        mockMvc.perform(post("/event-schedules")
+        mockMvc.perform(post("/admin/event-schedules")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {

@@ -49,7 +49,7 @@ class VenueAdminControllerTest {
                 .thenReturn(new VenueResponse(1L, "Concert Hall A", "Seoul"));
 
         //when then
-        mockMvc.perform(post("/venues")
+        mockMvc.perform(post("/admin/venues")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -73,7 +73,7 @@ class VenueAdminControllerTest {
                 .thenReturn(new VenueSeatResponse(1L, 1L, "A", "1", "1", 100, 80, VenueSeatType.NORMAL, true));
 
         //when then
-        mockMvc.perform(post("/venues/1/seats")
+        mockMvc.perform(post("/admin/venues/1/seats")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -105,7 +105,7 @@ class VenueAdminControllerTest {
                 ));
 
         //when then
-        mockMvc.perform(post("/venues/1/seats/bulk")
+        mockMvc.perform(post("/admin/venues/1/seats/bulk")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -137,7 +137,7 @@ class VenueAdminControllerTest {
                 ));
 
         //when then
-        mockMvc.perform(get("/venues/1/seats"))
+        mockMvc.perform(get("/admin/venues/1/seats"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].id").value(1L))
                 .andExpect(jsonPath("$.data[1].seatNumber").value("2"));
