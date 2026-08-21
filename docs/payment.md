@@ -131,9 +131,10 @@ Toss confirm 요청 중 프로세스가 종료되거나 결과가 불명확하�
 `CONFIRMING` 복구 스케줄러가 Toss 결제 조회로 실제 승인 여부를 확인합니다.
 
 Toss HTTP 호출은 연결 3초, 응답 읽기 5초의 상한을 둡니다. timeout이나 연결 단절은 명시적 실패가
-아니라 `GATEWAY_UNCERTAIN`으로 기록합니다. confirm과 조회가 모두 불명확하면 `CONFIRMING`, 취소
-응답이 불명확하면 `CANCELING`을 유지하고 202 또는 복구 스케줄러로 넘깁니다. timeout만으로
-`CONFIRM_FAILED`나 `CANCEL_FAILED`를 확정하지 않습니다.
+아니라 PG 조회로 실제 결과를 대조합니다. 취소 조회가 `CANCELED`면 로컬 후처리를 계속하고, 아직
+`DONE`이면 최초 요청과 같은 멱등키로 취소 결과를 다시 받습니다. 조회까지 불명확하면 `CANCELING`을
+유지하고 202 또는 복구 스케줄러로 넘깁니다. timeout만으로 `CONFIRM_FAILED`나 `CANCEL_FAILED`를
+확정하지 않습니다.
 
 동일한 `memberId + orderId + paymentKey + amount`로 confirm이 재호출되면 PG 승인을 중복 호출하지
 않습니다. 이미 `APPROVED`면 예약 확정만 멱등하게 재개하고, `CONFIRMING`이면 PG 조회에서 `DONE`이
@@ -254,6 +255,11 @@ CANCEL_FAILED         -> 자동 재취소하지 않고 수동 검토 오류
 Toss 취소가 성공한 뒤에만 예약 REFUNDED + 좌석 AVAILABLE로 전환한다.
 Toss 취소가 실패하면 CANCEL_FAILED와 실패 이력을 남기고 좌석/예약은 그대로 둔다. (돈을 돌려주지 못했으면 좌석도 풀지 않는다)
 ```
+
+취소 API의 HTTP 성공만으로 로컬 환불을 확정하지 않습니다. 반환된 Payment 객체의
+`paymentKey`·`orderId`·`totalAmount`가 로컬 결제와 일치하고 최종 상태가 전액 취소인 `CANCELED`일
+때만 후처리합니다. `PARTIAL_CANCELED` 등 다른 상태는 전액 환불 완료로 인정하지 않습니다. 이 검증은
+일반 환불, 예약 확정 실패 보상 취소, 복구 취소가 모두 같은 경로를 사용합니다.
 
 `CANCELING`은 PG 취소 진행 상태일 뿐 취소 목적을 설명하지 못합니다. 사용자 환불과 예약 확정 실패 보상 취소는
 로컬 후처리가 다르므로 `Payment.cancellationType`으로 목적을 구분합니다.

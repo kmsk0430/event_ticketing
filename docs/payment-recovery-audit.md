@@ -157,6 +157,9 @@ private void validateRecoveryTargetStatus(PaymentStatus status) {
 
 ### A2. PG 취소에 고정 멱등키 없음 (H)
 
+> 구현 갱신(2026-08-21): 결제별 고정 `cancellationIdempotencyKey` 저장과 Toss
+> `Idempotency-Key` 전달이 구현되어 이 항목은 해결됐다.
+
 `TossPaymentClient.cancel()`이 붙이는 헤더는 `Authorization` 하나뿐이다.
 
 ```java
@@ -169,6 +172,9 @@ return restClient.post()
 
 ### A3. 취소 응답을 검증하지 않음 (H)
 
+> 구현 갱신(2026-08-21): 일반 환불·보상 취소·복구 취소의 공통 경로에서 식별 정보와 금액 및
+> 최종 `CANCELED` 상태를 대조하도록 구현되어 이 항목은 해결됐다.
+
 승인과 조회는 `paymentKey`·`orderId`·금액을 검증한다(`validateGatewayResult`, `validateLookupResult`). **취소만 반환값을 버린다.**
 
 ```java
@@ -178,6 +184,9 @@ paymentGateway.cancel(operation.paymentKey(), REFUND_CANCEL_REASON);   // 반환
 `PaymentCancelResult`는 `paymentKey`, `orderId`, `totalAmount`를 갖고 있는데도 아무 데서도 대조하지 않는다. 최종 PG 상태 필드는 아예 없다. 응답이 다른 주문을 가리켜도 로컬 결제를 `CANCELED`로 만든다.
 
 ### A4. 취소 timeout을 확정 실패로 처리 (H) — 부분 수정
+
+> 구현 갱신(2026-08-21): timeout 후 PG 조회를 수행하고, `CANCELED`면 로컬 종결,
+> `DONE`이면 동일 멱등키 재취소, 그 외에는 `GATEWAY_UNCERTAIN`을 유지하도록 구현되어 해결됐다.
 
 수정 상태(2026-08-20): PG timeout/연결 단절을 `GATEWAY_UNCERTAIN`으로 구분하고 사용자 환불·보상
 취소·복구 취소에서 `CANCEL_FAILED`로 확정하지 않도록 바꿨다. 결제는 `CANCELING`을 유지하며 실패

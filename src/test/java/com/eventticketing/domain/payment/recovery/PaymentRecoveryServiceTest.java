@@ -3,6 +3,7 @@ package com.eventticketing.domain.payment.recovery;
 import com.eventticketing.domain.payment.Payment;
 import com.eventticketing.domain.payment.PaymentMetrics;
 import com.eventticketing.domain.payment.PaymentCancellationType;
+import com.eventticketing.domain.payment.PaymentCancellationGatewayService;
 import com.eventticketing.domain.payment.PaymentProvider;
 import com.eventticketing.domain.payment.PaymentRepository;
 import com.eventticketing.domain.payment.PaymentStatus;
@@ -16,6 +17,7 @@ import com.eventticketing.domain.payment.gateway.PaymentLookupResult;
 import com.eventticketing.domain.payment.gateway.PaymentGatewayUncertainException;
 import com.eventticketing.domain.payment.PaymentReservationFinalizer;
 import com.eventticketing.domain.reservation.ReservationStatus;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -47,6 +49,8 @@ class PaymentRecoveryServiceTest {
     @Mock
     private PaymentGateway paymentGateway;
 
+    private PaymentCancellationGatewayService paymentCancellationGatewayService;
+
     @Mock
     private PaymentReservationFinalizer paymentReservationFinalizer;
 
@@ -61,6 +65,13 @@ class PaymentRecoveryServiceTest {
 
     @InjectMocks
     private PaymentRecoveryService paymentRecoveryService;
+
+    @BeforeEach
+    void setUpCancellationGatewayService() {
+        paymentCancellationGatewayService = new PaymentCancellationGatewayService(paymentGateway);
+        ReflectionTestUtils.setField(
+                paymentRecoveryService, "paymentCancellationGatewayService", paymentCancellationGatewayService);
+    }
 
     @DisplayName("CANCELING에 멈춘 결제는 멱등 재취소 후 결제/예약/좌석을 한 번에 마무리한다")
     @Test
@@ -158,6 +169,9 @@ class PaymentRecoveryServiceTest {
                 .thenReturn(List.of(cancelingPayment));
         doThrow(timeout).when(paymentGateway)
                 .cancel(eq("payment-key"), eq("Payment cancellation recovery."), any());
+        when(paymentGateway.getPayment("payment-key"))
+                .thenReturn(new PaymentLookupResult(
+                        "payment-key", "order-1", 10000L, PaymentGatewayStatus.UNKNOWN));
 
         PaymentRecoveryResult result = paymentRecoveryService.recoverStuckCancelations(Duration.ZERO);
 

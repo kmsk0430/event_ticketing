@@ -16,6 +16,10 @@ public record PaymentLookupResult(
         return status == PaymentGatewayStatus.DONE;
     }
 
+    public boolean isCanceled() {
+        return status == PaymentGatewayStatus.CANCELED;
+    }
+
     public boolean isFailedOrNotFound() {
         return isFailed() || status == PaymentGatewayStatus.NOT_FOUND;
     }

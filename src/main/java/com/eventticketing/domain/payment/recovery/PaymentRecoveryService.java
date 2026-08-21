@@ -4,6 +4,7 @@ import com.eventticketing.domain.payment.Payment;
 import com.eventticketing.domain.payment.PaymentCancellationType;
 import com.eventticketing.domain.payment.PaymentFailureClassifier;
 import com.eventticketing.domain.payment.PaymentMetrics;
+import com.eventticketing.domain.payment.PaymentCancellationGatewayService;
 import com.eventticketing.domain.payment.PaymentRepository;
 import com.eventticketing.domain.payment.PaymentReservationFinalizer;
 import com.eventticketing.domain.payment.PaymentTransactionService;
@@ -11,7 +12,6 @@ import com.eventticketing.domain.payment.PaymentStatus;
 import com.eventticketing.domain.payment.failure.PaymentFailureRepository;
 import com.eventticketing.domain.payment.failure.PaymentFailureType;
 import com.eventticketing.domain.payment.gateway.PaymentGateway;
-import com.eventticketing.domain.payment.gateway.PaymentCancelResult;
 import com.eventticketing.domain.payment.gateway.PaymentLookupResult;
 import com.eventticketing.domain.payment.gateway.PaymentGatewayUncertainException;
 import com.eventticketing.domain.reservation.ReservationStatus;
@@ -61,6 +61,7 @@ public class PaymentRecoveryService {
 
     private final PaymentRepository paymentRepository;
     private final PaymentGateway paymentGateway;
+    private final PaymentCancellationGatewayService paymentCancellationGatewayService;
     private final PaymentReservationFinalizer paymentReservationFinalizer;
     private final PaymentTransactionService paymentTransactionService;
     private final PaymentFailureRepository paymentFailureRepository;
@@ -260,12 +261,7 @@ public class PaymentRecoveryService {
 
     private void recoverCancelation(Payment payment) {
         try {
-            PaymentCancelResult result = paymentGateway.cancel(
-                    payment.getPaymentKey(),
-                    RECOVERY_CANCEL_REASON,
-                    payment.getCancellationIdempotencyKey()
-            );
-            validateCancelResult(payment, result);
+            paymentCancellationGatewayService.cancel(payment, RECOVERY_CANCEL_REASON);
         } catch (RuntimeException exception) {
             PaymentFailureType failureType = exception instanceof PaymentGatewayUncertainException
                     ? PaymentFailureType.GATEWAY_UNCERTAIN
@@ -322,12 +318,8 @@ public class PaymentRecoveryService {
                 .markFulfillmentFailedAndCanceling(payment.getId());
         paymentTransactionService.recordFailure(payment.getId(), PaymentFailureType.FULFILLMENT_FAILED, cause);
         try {
-            PaymentCancelResult result = paymentGateway.cancel(
-                    cancelingPayment.getPaymentKey(),
-                    APPROVED_COMPENSATION_CANCEL_REASON,
-                    cancelingPayment.getCancellationIdempotencyKey()
-            );
-            validateCancelResult(cancelingPayment, result);
+            paymentCancellationGatewayService.cancel(
+                    cancelingPayment, APPROVED_COMPENSATION_CANCEL_REASON);
         } catch (RuntimeException exception) {
             recordCancelFailure(payment, exception);
             throw exception;
@@ -346,15 +338,6 @@ public class PaymentRecoveryService {
                 || !payment.getOrderId().equals(result.orderId())
                 || !payment.getAmount().equals(result.amount())) {
             throw new IllegalStateException("Payment lookup result does not match.");
-        }
-    }
-
-    private void validateCancelResult(Payment payment, PaymentCancelResult result) {
-        if (result == null
-                || !payment.getPaymentKey().equals(result.paymentKey())
-                || !payment.getOrderId().equals(result.orderId())
-                || !payment.getAmount().equals(result.totalAmount())) {
-            throw new IllegalStateException("Payment cancel result does not match.");
         }
     }
 
