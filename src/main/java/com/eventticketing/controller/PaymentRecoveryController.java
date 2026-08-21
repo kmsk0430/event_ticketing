@@ -17,6 +17,7 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -51,6 +52,20 @@ public class PaymentRecoveryController {
                 principal.memberId(),
                 "minAgeSeconds=%d,scanned=%d,recovered=%d,failed=%d".formatted(
                         minAgeSeconds, result.scanned(), result.recovered(), result.failed())
+        );
+        return ApiResponse.ok(result);
+    }
+
+    @PostMapping("/{paymentId}/resume-cancel")
+    public ApiResponse<PaymentRecoveryResult> resumeCancelFailed(
+            @AuthenticationPrincipal MemberPrincipal principal,
+            @PathVariable Long paymentId
+    ) {
+        PaymentRecoveryResult result = paymentRecoveryService.resumeCancelFailed(paymentId);
+        adminAuditService.recordPaymentRecovery(
+                principal.memberId(),
+                "paymentId=%d,action=resume-cancel,recovered=%d,failed=%d".formatted(
+                        paymentId, result.recovered(), result.failed())
         );
         return ApiResponse.ok(result);
     }

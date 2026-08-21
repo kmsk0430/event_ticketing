@@ -21,6 +21,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.Objects;
+import java.util.UUID;
 
 @Entity
 @Getter
@@ -59,6 +60,10 @@ public class Payment extends BaseEntity {
 
     @Enumerated(EnumType.STRING)
     private PaymentCancellationType cancellationType;
+
+    // 동일한 PG 취소 작업의 최초 호출·timeout 복구·수동 재시도가 공유하는 고정 멱등키.
+    @Column(length = 36)
+    private String cancellationIdempotencyKey;
 
     private String method;
 
@@ -173,6 +178,9 @@ public class Payment extends BaseEntity {
             throw new IllegalArgumentException("Payment cancellation type is required.");
         }
         this.cancellationType = cancellationType;
+        if (this.cancellationIdempotencyKey == null) {
+            this.cancellationIdempotencyKey = UUID.randomUUID().toString();
+        }
         this.status = PaymentStatus.CANCELING;
     }
 

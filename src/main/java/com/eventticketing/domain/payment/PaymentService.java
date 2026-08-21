@@ -1,6 +1,7 @@
 package com.eventticketing.domain.payment;
 
 import com.eventticketing.domain.payment.gateway.PaymentConfirmResult;
+import com.eventticketing.domain.payment.gateway.PaymentCancelResult;
 import com.eventticketing.domain.payment.gateway.PaymentGateway;
 import com.eventticketing.domain.payment.gateway.PaymentLookupResult;
 import com.eventticketing.domain.payment.gateway.PaymentGatewayUncertainException;
@@ -139,7 +140,12 @@ public class PaymentService {
         }
 
         try {
-            paymentGateway.cancel(operation.paymentKey(), REFUND_CANCEL_REASON);
+            PaymentCancelResult result = paymentGateway.cancel(
+                    operation.paymentKey(),
+                    REFUND_CANCEL_REASON,
+                    operation.payment().getCancellationIdempotencyKey()
+            );
+            validateCancelResult(operation.payment(), result);
         } catch (PaymentGatewayUncertainException exception) {
             paymentTransactionService.recordFailure(
                     operation.paymentId(), PaymentFailureType.GATEWAY_UNCERTAIN, exception);
@@ -186,10 +192,11 @@ public class PaymentService {
                 return PaymentConfirmOutcome.pendingRecovery(approvedPayment);
             }
 
-            paymentTransactionService.markFulfillmentFailed(operation.paymentId());
+            Payment cancelingPayment = paymentTransactionService
+                    .markFulfillmentFailedAndCanceling(operation.paymentId());
             paymentTransactionService.recordFailure(
                     operation.paymentId(), PaymentFailureType.FULFILLMENT_FAILED, exception);
-            cancelAfterFulfillmentFailed(operation.paymentId(), operation.paymentKey(), exception);
+            cancelAfterFulfillmentFailed(cancelingPayment, exception);
             throw exception;
         }
 
@@ -312,31 +319,40 @@ public class PaymentService {
         }
     }
 
-    private void cancelAfterFulfillmentFailed(
-            Long paymentId,
-            String paymentKey,
-            RuntimeException originalException
-    ) {
+    private void cancelAfterFulfillmentFailed(Payment payment, RuntimeException originalException) {
         paymentMetrics.compensated("confirm");
-        paymentTransactionService.markCanceling(paymentId, PaymentCancellationType.FULFILLMENT_COMPENSATION);
         try {
-            paymentGateway.cancel(paymentKey, FULFILLMENT_CANCEL_REASON);
+            PaymentCancelResult result = paymentGateway.cancel(
+                    payment.getPaymentKey(),
+                    FULFILLMENT_CANCEL_REASON,
+                    payment.getCancellationIdempotencyKey()
+            );
+            validateCancelResult(payment, result);
         } catch (PaymentGatewayUncertainException exception) {
             paymentTransactionService.recordFailure(
-                    paymentId, PaymentFailureType.GATEWAY_UNCERTAIN, exception);
+                    payment.getId(), PaymentFailureType.GATEWAY_UNCERTAIN, exception);
             originalException.addSuppressed(exception);
             return;
         } catch (RuntimeException exception) {
-            paymentTransactionService.markCancelFailed(paymentId);
-            paymentTransactionService.recordFailure(paymentId, PaymentFailureType.CANCEL_FAILED, exception);
+            paymentTransactionService.markCancelFailed(payment.getId());
+            paymentTransactionService.recordFailure(payment.getId(), PaymentFailureType.CANCEL_FAILED, exception);
             originalException.addSuppressed(exception);
             return;
         }
 
         try {
-            finalizeFulfillmentCompensationWithRetry(paymentId);
+            finalizeFulfillmentCompensationWithRetry(payment.getId());
         } catch (RuntimeException exception) {
             originalException.addSuppressed(exception);
+        }
+    }
+
+    private void validateCancelResult(Payment payment, PaymentCancelResult result) {
+        if (result == null
+                || !payment.getPaymentKey().equals(result.paymentKey())
+                || !payment.getOrderId().equals(result.orderId())
+                || !payment.getAmount().equals(result.totalAmount())) {
+            throw new IllegalStateException("Payment cancel result does not match.");
         }
     }
 }

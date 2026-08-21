@@ -82,6 +82,22 @@ class PaymentRecoveryControllerTest {
         );
     }
 
+    @DisplayName("CANCEL_FAILED 한 건을 관리자 명령으로 재개한다")
+    @Test
+    void resumeCancelFailed_success() throws Exception {
+        when(paymentRecoveryService.resumeCancelFailed(10L))
+                .thenReturn(new PaymentRecoveryResult(1, 1, 0));
+
+        mockMvc.perform(post("/admin/payments/recovery/10/resume-cancel"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.recovered").value(1))
+                .andExpect(jsonPath("$.data.failed").value(0));
+
+        verify(paymentRecoveryService).resumeCancelFailed(10L);
+        verify(adminAuditService).recordPaymentRecovery(
+                1L, "paymentId=10,action=resume-cancel,recovered=1,failed=0");
+    }
+
     @DisplayName("음수 기준 시간으로 수동 복구를 실행할 수 없다")
     @Test
     void recoverCancelations_negativeMinAge_fail() throws Exception {

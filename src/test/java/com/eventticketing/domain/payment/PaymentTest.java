@@ -101,6 +101,20 @@ class PaymentTest {
         assertThat(payment.isManualReviewRequired()).isFalse();
     }
 
+    @DisplayName("동일한 취소 작업은 CANCEL_FAILED 재개 후에도 최초 멱등키를 유지한다")
+    @Test
+    void canceling_reentryKeepsIdempotencyKey() {
+        Payment payment = approvedPayment();
+
+        payment.canceling(PaymentCancellationType.USER_REFUND);
+        String firstKey = payment.getCancellationIdempotencyKey();
+        payment.cancelFail();
+        payment.canceling(PaymentCancellationType.USER_REFUND);
+
+        assertThat(firstKey).isNotBlank();
+        assertThat(payment.getCancellationIdempotencyKey()).isEqualTo(firstKey);
+    }
+
     private Payment cancelingPayment() {
         Payment payment = approvedPayment();
         payment.canceling(PaymentCancellationType.USER_REFUND);
