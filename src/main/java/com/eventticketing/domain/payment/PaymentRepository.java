@@ -18,8 +18,6 @@ import java.util.Optional;
 @Repository
 public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
-    boolean existsByReservationIdAndStatusIn(Long reservationId, Collection<PaymentStatus> statuses);
-
     List<Payment> findAllByReservationIdAndStatusIn(Long reservationId, Collection<PaymentStatus> statuses);
 
     Page<Payment> findAllByMemberId(Long memberId, Pageable pageable);

@@ -614,7 +614,9 @@ PG 취소 실패
 
 ### 결제 준비 중복 요청
 
-같은 예약에 이미 진행 중인 Payment가 있으면 백엔드는 `Payment already exists.`로 새 ready 요청을 거절한다. 기존 READY 결제를 찾아 재사용하는 흐름은 현재 없다.
+같은 예약에 `READY` Payment가 있으면 백엔드는 기존 `paymentId`, `orderId`, 금액을 그대로 반환한다.
+이미 `CONFIRMING` 이상으로 진행된 결제가 있거나 기존 `READY`의 금액·회원·PG가 현재 checkout과
+다르면 새 ready 요청을 거절한다.
 
 ### success 이후 쿼리 갱신
 

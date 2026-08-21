@@ -94,10 +94,15 @@ POST /payments/toss/ready
 
 ```text
 Reservation HOLD 검증
-중복 결제 검증
-Payment READY 생성
+동일 예약의 기존 활성 결제 조회
+기존 READY가 있으면 paymentId/orderId/amount 재사용
+없으면 Payment READY 생성
 Toss 결제창에 필요한 clientKey/orderId/amount 반환
 ```
+
+네트워크에서 최초 응답만 유실된 경우 동일 요청은 기존 `READY` 결제를 200으로 다시 반환합니다.
+기존 결제가 `CONFIRMING` 이상으로 진행됐거나, 기존 `READY`의 회원·금액·PG가 현재 checkout과
+다르면 재사용하지 않고 오류로 처리합니다. 예약 행 비관적 잠금으로 동시 ready 요청의 중복 생성도 막습니다.
 
 ## Confirm
 
