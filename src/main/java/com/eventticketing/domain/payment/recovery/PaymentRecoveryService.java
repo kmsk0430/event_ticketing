@@ -14,8 +14,15 @@ import com.eventticketing.domain.payment.failure.PaymentFailureType;
 import com.eventticketing.domain.payment.gateway.PaymentGateway;
 import com.eventticketing.domain.payment.gateway.PaymentLookupResult;
 import com.eventticketing.domain.payment.gateway.PaymentGatewayUncertainException;
+import com.eventticketing.domain.payment.gateway.PaymentGatewayStatus;
+import com.eventticketing.domain.reservation.Reservation;
+import com.eventticketing.domain.reservation.ReservationRepository;
 import com.eventticketing.domain.reservation.ReservationStatus;
 import com.eventticketing.dto.payment.PaymentFailureResponse;
+import com.eventticketing.dto.payment.PaymentGatewayComparisonResponse;
+import com.eventticketing.dto.payment.PaymentGatewayComparisonResponse.GatewayComparison;
+import com.eventticketing.dto.payment.PaymentGatewayComparisonResponse.GatewayLookupOutcome;
+import com.eventticketing.dto.payment.PaymentGatewayComparisonResponse.GatewaySnapshot;
 import com.eventticketing.dto.payment.PaymentRecoveryTargetResponse;
 import com.eventticketing.global.response.PageResponse;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -62,6 +70,7 @@ public class PaymentRecoveryService {
     private static final Duration RECOVERY_LEASE_DURATION = Duration.ofSeconds(30);
 
     private final PaymentRepository paymentRepository;
+    private final ReservationRepository reservationRepository;
     private final PaymentGateway paymentGateway;
     private final PaymentCancellationGatewayService paymentCancellationGatewayService;
     private final PaymentReservationFinalizer paymentReservationFinalizer;
@@ -252,6 +261,89 @@ public class PaymentRecoveryService {
                 ? paymentRepository.findApprovedRecoveryTargets(ReservationStatus.PAYMENT_PENDING, cutoff, pageable)
                 : paymentRepository.findAllByStatusAndUpdatedAtBeforeOrderByUpdatedAtAsc(status, cutoff, pageable);
         return PageResponse.from(payments.map(PaymentRecoveryTargetResponse::from));
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<PaymentRecoveryTargetResponse> getManualReviewPayments(Pageable pageable) {
+        return PageResponse.from(paymentRepository.findAllByManualReviewRequiredTrue(pageable)
+                .map(PaymentRecoveryTargetResponse::from));
+    }
+
+    /**
+     * 자동 복구에서 이탈한 결제(manualReviewRequired)와 CANCEL_FAILED 결제의 로컬 상태를
+     * PG 조회 결과와 대조한다. 조회 전용이며 결제·예약 상태를 바꾸지 않는다.
+     *
+     * <p>PG 조회(read timeout 5초) 동안 DB 커넥션을 점유하지 않도록 트랜잭션을 걸지 않고,
+     * 로컬 스냅샷을 먼저 읽은 뒤 PG를 호출한다. PG 조회가 실패해도 오류로 끝내지 않고
+     * {@code lookupOutcome}으로 구분해 로컬 상태는 항상 응답한다. 장애 상황 파악용 화면이
+     * PG 장애에 같이 죽으면 안 되기 때문이다.
+     */
+    public PaymentGatewayComparisonResponse compareWithGateway(Long paymentId) {
+        Payment payment = paymentRepository.findOneById(paymentId)
+                .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
+        validateGatewayComparisonTarget(payment);
+
+        ReservationStatus reservationStatus = reservationRepository.findById(payment.getReservationId())
+                .map(Reservation::getStatus)
+                .orElse(null);
+        List<PaymentFailureResponse> unresolvedFailures = paymentFailureRepository
+                .findTop10ByPaymentIdAndResolvedFalseOrderByCreatedAtDesc(payment.getId())
+                .stream()
+                .map(PaymentFailureResponse::from)
+                .toList();
+
+        return buildComparison(payment, reservationStatus, unresolvedFailures);
+    }
+
+    private PaymentGatewayComparisonResponse buildComparison(
+            Payment payment,
+            ReservationStatus reservationStatus,
+            List<PaymentFailureResponse> unresolvedFailures
+    ) {
+        PaymentRecoveryTargetResponse local = PaymentRecoveryTargetResponse.from(payment);
+
+        if (payment.getPaymentKey() == null || payment.getPaymentKey().isBlank()) {
+            return new PaymentGatewayComparisonResponse(
+                    local, reservationStatus, unresolvedFailures,
+                    GatewayLookupOutcome.PAYMENT_KEY_MISSING, null, null);
+        }
+
+        PaymentLookupResult lookupResult;
+        try {
+            lookupResult = paymentGateway.getPayment(payment.getPaymentKey());
+        } catch (RuntimeException exception) {
+            log.warn("Failed to look up payment {} (reservation {}) from gateway for comparison.",
+                    payment.getId(), payment.getReservationId(), exception);
+            return new PaymentGatewayComparisonResponse(
+                    local, reservationStatus, unresolvedFailures,
+                    GatewayLookupOutcome.LOOKUP_UNCERTAIN, null, null);
+        }
+
+        if (lookupResult.status() == PaymentGatewayStatus.NOT_FOUND) {
+            return new PaymentGatewayComparisonResponse(
+                    local, reservationStatus, unresolvedFailures,
+                    GatewayLookupOutcome.NOT_FOUND, GatewaySnapshot.from(lookupResult), null);
+        }
+
+        GatewayComparison comparison = new GatewayComparison(
+                Objects.equals(payment.getPaymentKey(), lookupResult.paymentKey()),
+                Objects.equals(payment.getOrderId(), lookupResult.orderId()),
+                Objects.equals(payment.getAmount(), lookupResult.amount())
+        );
+        return new PaymentGatewayComparisonResponse(
+                local, reservationStatus, unresolvedFailures,
+                GatewayLookupOutcome.FOUND, GatewaySnapshot.from(lookupResult), comparison);
+    }
+
+    /**
+     * 정상 진행 중인 결제를 운영자가 습관적으로 PG 대조하는 것을 막는다. 대조가 필요한 상태는
+     * 사람 개입 대기(manualReviewRequired)와 PG 확인 후 재개가 전제인 CANCEL_FAILED 두 가지다.
+     */
+    private void validateGatewayComparisonTarget(Payment payment) {
+        if (!payment.isManualReviewRequired() && payment.getStatus() != PaymentStatus.CANCEL_FAILED) {
+            throw new IllegalArgumentException(
+                    "Only manual review required or CANCEL_FAILED payment can be compared with gateway.");
+        }
     }
 
     @Transactional(readOnly = true)

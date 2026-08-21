@@ -103,6 +103,19 @@ class PaymentRepositoryTest {
         assertThat(adminTargetIds).doesNotContainAnyElementsOf(finalized);
     }
 
+    @DisplayName("수동 검토 목록 조회는 manualReviewRequired 결제만 선택한다")
+    @Test
+    void findAllByManualReviewRequiredTrue_selectsOnlyManualReview() {
+        Long manualReview = approved("mr1", NOW.minusMinutes(5), null, true);
+        Long autoRecovery = approved("mr2", NOW.minusMinutes(5), null, false);
+
+        List<Long> ids = paymentRepository.findAllByManualReviewRequiredTrue(PageRequest.of(0, 1000))
+                .stream().map(Payment::getId).toList();
+
+        assertThat(ids).contains(manualReview);
+        assertThat(ids).doesNotContain(autoRecovery);
+    }
+
     private Long confirming(String key, LocalDateTime updatedAt, LocalDateTime nextRecoveryAt, boolean manualReview) {
         Payment payment = ready(key);
         payment.confirming("key-" + key);

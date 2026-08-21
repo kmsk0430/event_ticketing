@@ -7,7 +7,13 @@ import com.eventticketing.domain.payment.PaymentStatus;
 import com.eventticketing.domain.payment.failure.PaymentFailureType;
 import com.eventticketing.domain.payment.recovery.PaymentRecoveryResult;
 import com.eventticketing.domain.payment.recovery.PaymentRecoveryService;
+import com.eventticketing.domain.payment.gateway.PaymentGatewayStatus;
+import com.eventticketing.domain.reservation.ReservationStatus;
 import com.eventticketing.dto.payment.PaymentFailureResponse;
+import com.eventticketing.dto.payment.PaymentGatewayComparisonResponse;
+import com.eventticketing.dto.payment.PaymentGatewayComparisonResponse.GatewayComparison;
+import com.eventticketing.dto.payment.PaymentGatewayComparisonResponse.GatewayLookupOutcome;
+import com.eventticketing.dto.payment.PaymentGatewayComparisonResponse.GatewaySnapshot;
 import com.eventticketing.dto.payment.PaymentRecoveryTargetResponse;
 import com.eventticketing.global.config.security.jwt.JwtAuthenticationFilter;
 import com.eventticketing.global.config.security.jwt.MemberPrincipal;
@@ -181,6 +187,93 @@ class PaymentRecoveryControllerTest {
                 .andExpect(jsonPath("$.data.totalElements").value(1));
 
         verify(paymentRecoveryService).getFailures(eq(false), any());
+    }
+
+    @DisplayName("수동 검토 대기 결제 목록을 조회한다")
+    @Test
+    void getManualReviews_success() throws Exception {
+        //given
+        PaymentRecoveryTargetResponse target = new PaymentRecoveryTargetResponse(
+                10L,
+                1L,
+                2L,
+                "order-1",
+                "payment-key",
+                10000L,
+                PaymentStatus.APPROVED,
+                PaymentProvider.TOSS,
+                null,
+                5,
+                true,
+                null,
+                LocalDateTime.of(2026, 8, 21, 10, 0)
+        );
+        when(paymentRecoveryService.getManualReviewPayments(any()))
+                .thenReturn(new PageResponse<>(List.of(target), 0, 20, 1, 1, false));
+
+        //when then
+        mockMvc.perform(get("/admin/payments/recovery/manual-reviews"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].paymentId").value(10L))
+                .andExpect(jsonPath("$.data.content[0].manualReviewRequired").value(true))
+                .andExpect(jsonPath("$.data.content[0].recoveryRetryCount").value(5))
+                .andExpect(jsonPath("$.data.totalElements").value(1));
+
+        verify(paymentRecoveryService).getManualReviewPayments(any());
+    }
+
+    @DisplayName("수동 검토 결제의 PG/로컬 상태 대조 결과를 조회한다")
+    @Test
+    void compareWithGateway_success() throws Exception {
+        //given
+        PaymentRecoveryTargetResponse local = new PaymentRecoveryTargetResponse(
+                10L,
+                1L,
+                2L,
+                "order-1",
+                "payment-key",
+                10000L,
+                PaymentStatus.APPROVED,
+                PaymentProvider.TOSS,
+                null,
+                5,
+                true,
+                null,
+                LocalDateTime.of(2026, 8, 21, 10, 0)
+        );
+        PaymentGatewayComparisonResponse response = new PaymentGatewayComparisonResponse(
+                local,
+                ReservationStatus.PAYMENT_PENDING,
+                List.of(),
+                GatewayLookupOutcome.FOUND,
+                new GatewaySnapshot(PaymentGatewayStatus.DONE, "payment-key", "order-1", 10000L, null),
+                new GatewayComparison(true, true, false)
+        );
+        when(paymentRecoveryService.compareWithGateway(10L)).thenReturn(response);
+
+        //when then
+        mockMvc.perform(get("/admin/payments/recovery/10/gateway-comparison"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.payment.paymentId").value(10L))
+                .andExpect(jsonPath("$.data.reservationStatus").value("PAYMENT_PENDING"))
+                .andExpect(jsonPath("$.data.lookupOutcome").value("FOUND"))
+                .andExpect(jsonPath("$.data.gateway.status").value("DONE"))
+                .andExpect(jsonPath("$.data.comparison.amountMatches").value(false));
+
+        verify(paymentRecoveryService).compareWithGateway(10L);
+    }
+
+    @DisplayName("수동 검토 대상이 아닌 결제의 PG 대조 요청은 잘못된 요청으로 응답한다")
+    @Test
+    void compareWithGateway_invalidTarget_badRequest() throws Exception {
+        when(paymentRecoveryService.compareWithGateway(10L))
+                .thenThrow(new IllegalArgumentException(
+                        "Only manual review required or CANCEL_FAILED payment can be compared with gateway."));
+
+        mockMvc.perform(get("/admin/payments/recovery/10/gateway-comparison"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(
+                        "Only manual review required or CANCEL_FAILED payment can be compared with gateway."));
     }
 
     @DisplayName("기존 일반 사용자 복구 경로는 찾을 수 없음으로 응답한다")
