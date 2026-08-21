@@ -141,7 +141,8 @@ class FrontendApiDocumentationTest {
                         .content("""
                                 {
                                   "loginId": "test1",
-                                  "password": "password1234"
+                                  "password": "password1234",
+                                  "rememberMe": true
                                 }
                                 """))
                 .andExpect(status().isOk())
@@ -424,7 +425,8 @@ class FrontendApiDocumentationTest {
                         .content("""
                                 {
                                   "loginId": "test1",
-                                  "password": "wrong-password"
+                                  "password": "wrong-password",
+                                  "rememberMe": false
                                 }
                                 """))
                 .andExpect(status().isUnauthorized())

@@ -2,6 +2,7 @@ package com.eventticketing.global.config.security.jwt;
 
 import com.eventticketing.domain.member.MemberRepository;
 import com.eventticketing.domain.member.MemberStatus;
+import com.eventticketing.domain.member.MemberRole;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -38,7 +39,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             try {
                 if (jwtTokenProvider.validateToken(token) && jwtTokenProvider.isAccessToken(token)
                         && !tokenRedisRepository.isBlacklisted(token)
-                        && hasCurrentMemberVersion(token)) {
+                        && isCurrentMemberAllowed(token)) {
                     Authentication authentication = jwtTokenProvider.getAuthentication(token);
                     SecurityContextHolder.getContext().setAuthentication(authentication);
                 }
@@ -50,11 +51,21 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    private boolean hasCurrentMemberVersion(String token) {
+    private boolean isCurrentMemberAllowed(String token) {
         Long memberId = jwtTokenProvider.getMemberId(token);
+        if (tokenRedisRepository.isMemberRevoked(memberId)) {
+            return false;
+        }
+
+        MemberRole role = jwtTokenProvider.getRole(token);
+        if (role == MemberRole.USER) {
+            return true;
+        }
+
         long tokenVersion = jwtTokenProvider.getTokenVersion(token);
         return memberRepository.findById(memberId)
                 .filter(member -> member.getStatus() == MemberStatus.ACTIVE)
+                .filter(member -> member.getRole() == role)
                 .filter(member -> member.getTokenVersion() == tokenVersion)
                 .isPresent();
     }

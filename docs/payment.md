@@ -462,7 +462,7 @@ GET  /admin/payments/recovery/targets?status=&minAgeSeconds=  장기 체류 결�
 GET  /admin/payments/recovery/failures?resolved=  실패 이력 목록 (ADMIN)
 ```
 
-## Implementation Status and Roadmap
+## Implementation Status
 
 ### 구현 완료
 
@@ -480,17 +480,16 @@ GET  /admin/payments/recovery/failures?resolved=  실패 이력 목록 (ADMIN)
 - Toss connect 3초/read 5초, local DB lock 3초, JPA query 5초, Hikari 획득 5초 상한
 - 승인·복구·보상 취소·수동 검토 메트릭
 
-### 남은 구현
+### 남아 있는 운영 설계
 
-1. `manualReviewRequired` 대상 전용 필터와 장기 체류 조회
-2. 로컬 Payment/Reservation/ScheduleSeat 상태와 Toss 상태 비교 조회
-3. `CONFIRMING`·`APPROVED` 수동 검토 건의 PG 상태 동기화와 예약 확정 재개
-4. 자동 복구로 종결할 수 없는 결제의 관리자 최종 수동 환불
-5. 수동 환불 사유 필수화와 처리 전 상태·결과를 포함한 감사 로그 보강
-6. 관리자 작업 중복 실행·멱등성 테스트
-7. `payment_manual_review_total`·`payment_compensation_total` Prometheus 알림 규칙
-8. 승인·환불 append-only 원장과 기간·이벤트·회차·결제 수단별 매출 집계
-9. 로컬 결제와 Toss 결제의 단건 상태·orderId·금액 대사
+- `manualReviewRequired` 결제는 운영자가 PG와 로컬 상태를 비교한 뒤 상태 동기화, 예약 확정 재개,
+  최종 수동 환불 중 허용된 유스케이스로만 처리한다.
+- 수동 환불에는 사유와 처리 전 상태·결과를 감사 로그로 남기고 중복 실행에도 멱등성을 보장한다.
+- 자동 복구에서 이탈한 결제와 보상 취소는 Prometheus 알림 대상으로 연결한다.
+- 매출은 현재 `Payment.status`가 아니라 승인·환불 append-only 원장을 기준으로 집계하고,
+  로컬 결제와 Toss 결제의 단건 대사를 지원한다.
+
+구현 우선순위와 다음 작업의 단일 기준은 `docs/todo.md`의 **다음 구현 순서**를 따른다.
 
 `CANCEL_FAILED` 자동 재구동은 구현 대상이 아니다. PG 취소 호출이 반복 실패한 상태이므로 운영자가
 Toss 상태를 확인한 뒤 저장된 동일 멱등키로 수동 재개한다. Toss 실결제 응답, 이미 취소된 결제,

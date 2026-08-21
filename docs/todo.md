@@ -13,6 +13,11 @@
 - `USER`/`ADMIN`/`SUPER_ADMIN` 역할과 관리자 세부 권한
 - JWT 역할·세부 권한·`tokenVersion` 반영
 - 권한 변경과 회원 탈퇴 후 기존 access token 차단
+- 기기별 refresh 세션을 통한 다중 기기 로그인
+- 선택형 로그인 상태 유지(세션 쿠키/30일 영속 쿠키)
+- 현재 기기 로그아웃과 회원 탈퇴 시 전체 기기 세션 폐기
+- 일반 사용자는 Redis 탈퇴 차단, 관리자는 DB 상태·역할·`tokenVersion` 확인
+- `member.login_id` DB unique 제약과 중복 가입 409 응답
 - 관리자 계정 생성·목록·권한 변경과 감사 로그
 - `/admin/**` 및 도메인별 관리자 API 권한 분리
 
@@ -65,13 +70,12 @@
 
 ## 다음 구현 순서
 
-1. 회원 탈퇴 refresh token·access token 폐기와 `member.login_id` DB unique 제약
-2. 예약 확정 시 Redis 선점 키 삭제를 DB 커밋 이후로 이동
-3. `manualReviewRequired` 결제 전용 관리자 조회와 PG/로컬 상태 비교
-4. 관리자 예약 확정 재시도·PG 상태 동기화·최종 수동 환불
-5. 반복 복구 실패와 장기 수동 검토 대상 Prometheus 알림 규칙
-6. `PaymentLedgerEntry` 승인·환불 원장과 중복 기록 방지
-7. 기간·이벤트·회차·결제 수단별 매출 집계
-8. 로컬 결제와 Toss 결제의 단건 PG 대사
-9. prod profile과 Flyway 또는 Liquibase 마이그레이션 도입
-10. 관리자 회차 좌석 구역별·개별 가격 관리
+1. 예약 확정 시 Redis 선점 키 삭제를 DB 커밋 이후로 이동
+2. `manualReviewRequired` 결제 전용 관리자 조회와 PG/로컬 상태 비교
+3. 관리자 예약 확정 재시도·PG 상태 동기화·최종 수동 환불
+4. 반복 복구 실패와 장기 수동 검토 대상 Prometheus 알림 규칙
+5. `PaymentLedgerEntry` 승인·환불 원장과 중복 기록 방지
+6. 기간·이벤트·회차·결제 수단별 매출 집계
+7. 로컬 결제와 Toss 결제의 단건 PG 대사
+8. prod profile과 Flyway 또는 Liquibase 마이그레이션 도입
+9. 관리자 회차 좌석 구역별·개별 가격 관리
