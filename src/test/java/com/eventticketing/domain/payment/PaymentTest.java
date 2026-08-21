@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class PaymentTest {
 
@@ -113,6 +114,31 @@ class PaymentTest {
 
         assertThat(firstKey).isNotBlank();
         assertThat(payment.getCancellationIdempotencyKey()).isEqualTo(firstKey);
+    }
+
+    @DisplayName("활성 복구 lease는 다른 작업자의 claim을 막고 만료 후 인계를 허용한다")
+    @Test
+    void recoveryClaim_activeLeaseBlocksAndExpiredLeaseAllowsTakeover() {
+        Payment payment = cancelingPayment();
+
+        assertThat(payment.claimRecovery("worker-1", NOW.plusSeconds(30), NOW)).isTrue();
+        assertThat(payment.claimRecovery("worker-2", NOW.plusSeconds(40), NOW.plusSeconds(1))).isFalse();
+        assertThat(payment.claimRecovery("worker-2", NOW.plusSeconds(70), NOW.plusSeconds(31))).isTrue();
+        assertThat(payment.getRecoveryToken()).isEqualTo("worker-2");
+    }
+
+    @DisplayName("복구 claim은 현재 token 소유자만 해제할 수 있다")
+    @Test
+    void recoveryClaim_onlyOwnerCanRelease() {
+        Payment payment = cancelingPayment();
+        payment.claimRecovery("worker-1", NOW.plusSeconds(30), NOW);
+
+        assertThatThrownBy(() -> payment.releaseRecoveryClaim("worker-2"))
+                .isInstanceOf(IllegalStateException.class);
+
+        payment.releaseRecoveryClaim("worker-1");
+        assertThat(payment.getRecoveryToken()).isNull();
+        assertThat(payment.getRecoveryLeaseUntil()).isNull();
     }
 
     private Payment cancelingPayment() {

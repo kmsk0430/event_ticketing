@@ -34,8 +34,10 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -71,6 +73,8 @@ class PaymentRecoveryServiceTest {
         paymentCancellationGatewayService = new PaymentCancellationGatewayService(paymentGateway);
         ReflectionTestUtils.setField(
                 paymentRecoveryService, "paymentCancellationGatewayService", paymentCancellationGatewayService);
+        lenient().when(paymentTransactionService.claimRecovery(any(), any(), anyString(), any()))
+                .thenReturn(true);
     }
 
     @DisplayName("CANCELING에 멈춘 결제는 멱등 재취소 후 결제/예약/좌석을 한 번에 마무리한다")
@@ -93,6 +97,25 @@ class PaymentRecoveryServiceTest {
         assertThat(result.failed()).isZero();
         verify(paymentGateway).cancel(eq("payment-key"), eq("Payment cancellation recovery."), any());
         verify(paymentReservationFinalizer).finalizeRefund(10L);
+    }
+
+    @DisplayName("다른 작업자가 먼저 claim한 결제는 PG 취소와 로컬 후처리를 실행하지 않는다")
+    @Test
+    void recoverStuckCancelations_claimLost_skipsPayment() {
+        Payment cancelingPayment = cancelingPayment(
+                10L, 1L, 1L, "payment-key", PaymentCancellationType.USER_REFUND);
+        when(paymentRepository.findRecoverable(
+                eq(PaymentStatus.CANCELING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(cancelingPayment));
+        when(paymentTransactionService.claimRecovery(eq(10L), eq(PaymentStatus.CANCELING), anyString(), any()))
+                .thenReturn(false);
+
+        PaymentRecoveryResult result = paymentRecoveryService.recoverStuckCancelations(Duration.ZERO);
+
+        assertThat(result.scanned()).isZero();
+        assertThat(result.recovered()).isZero();
+        verify(paymentGateway, never()).cancel(any(), any(), any());
+        verify(paymentReservationFinalizer, never()).finalizeRefund(any());
     }
 
     @DisplayName("과거 FULFILLMENT_FAILED 결제는 CANCELING으로 편입해 보상 취소를 마무리한다")
@@ -341,7 +364,7 @@ class PaymentRecoveryServiceTest {
         verify(paymentTransactionService).recordFailure(
                 eq(10L), eq(PaymentFailureType.GATEWAY_UNCERTAIN), any(PaymentGatewayUncertainException.class));
         verify(paymentTransactionService).scheduleRecoveryBackoff(
-                eq(10L), eq(5), any(Duration.class), any(Duration.class));
+                eq(10L), anyString(), eq(5), any(Duration.class), any(Duration.class));
     }
 
     @DisplayName("APPROVED 예약 확정이 일시 장애로 실패하면 상태를 유지하고 실패 이력을 남긴다")

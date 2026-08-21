@@ -90,6 +90,11 @@ public class Payment extends BaseEntity {
     // 다음 복구 재시도 가능 시각(백오프). null이면 아직 재시도 예약이 없다(최초 나이 가드 대상).
     private LocalDateTime nextRecoveryAt;
 
+    @Column(length = 36)
+    private String recoveryToken;
+
+    private LocalDateTime recoveryLeaseUntil;
+
     // 자동 재시도 한도 초과 또는 자동 판단 불가로 사람 개입이 필요한 상태. 복구 스케줄러 대상에서 제외한다.
     @Column(nullable = false)
     private boolean manualReviewRequired;
@@ -227,6 +232,30 @@ public class Payment extends BaseEntity {
         this.recoveryRetryCount = 0;
         this.nextRecoveryAt = null;
         this.manualReviewRequired = false;
+    }
+
+    public boolean claimRecovery(String token, LocalDateTime leaseUntil, LocalDateTime now) {
+        if (this.manualReviewRequired
+                || (this.recoveryToken != null
+                && this.recoveryLeaseUntil != null
+                && this.recoveryLeaseUntil.isAfter(now))) {
+            return false;
+        }
+        this.recoveryToken = token;
+        this.recoveryLeaseUntil = leaseUntil;
+        return true;
+    }
+
+    public void validateRecoveryClaim(String token) {
+        if (!Objects.equals(this.recoveryToken, token)) {
+            throw new IllegalStateException("Payment recovery claim is not owned by this worker.");
+        }
+    }
+
+    public void releaseRecoveryClaim(String token) {
+        validateRecoveryClaim(token);
+        this.recoveryToken = null;
+        this.recoveryLeaseUntil = null;
     }
 
     private void exitAutoRecovery() {
