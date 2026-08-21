@@ -6,6 +6,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.ConnectionCallback;
+import org.springframework.core.env.Environment;
+import com.zaxxer.hikari.HikariDataSource;
+
+import javax.sql.DataSource;
 
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
@@ -31,9 +37,19 @@ class PaymentRecoveryClaimConcurrencyTest {
     @Autowired
     private PaymentTransactionService paymentTransactionService;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private DataSource dataSource;
+
+    @Autowired
+    private Environment environment;
+
     @DisplayName("두 복구 작업자가 같은 결제를 claim하면 한 작업자만 선점한다")
     @Test
     void concurrentClaim_onlyOneWorkerOwnsPayment() throws InterruptedException {
+        assertMariaDbLockTimeoutWhenApplicable();
         paymentRepository.deleteAllInBatch();
         Payment payment = Payment.ready(1L, 1L, "claim-order-1", 10000L, PaymentProvider.TOSS);
         payment.confirming("payment-key");
@@ -73,5 +89,20 @@ class PaymentRecoveryClaimConcurrencyTest {
 
         assertThat(claimed.get()).isEqualTo(1);
         assertThat(paymentRepository.findById(paymentId).orElseThrow().getRecoveryToken()).isNotBlank();
+    }
+
+    private void assertMariaDbLockTimeoutWhenApplicable() {
+        String databaseProduct = jdbcTemplate.execute((ConnectionCallback<String>) connection ->
+                connection.getMetaData().getDatabaseProductName());
+        if (databaseProduct != null && databaseProduct.contains("MariaDB")) {
+            Integer lockTimeout = jdbcTemplate.queryForObject(
+                    "select @@innodb_lock_wait_timeout", Integer.class);
+            assertThat(lockTimeout).isEqualTo(3);
+            assertThat(((HikariDataSource) dataSource).getConnectionTimeout()).isEqualTo(5000L);
+            assertThat(environment.getProperty(
+                    "spring.jpa.properties.jakarta.persistence.lock.timeout")).isEqualTo("3000");
+            assertThat(environment.getProperty(
+                    "spring.jpa.properties.jakarta.persistence.query.timeout")).isEqualTo("5000");
+        }
     }
 }

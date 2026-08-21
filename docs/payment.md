@@ -334,6 +334,10 @@ Payment.recoveryLeaseUntil    선점 만료 시각. 만료 후 다른 작업자�
 동시에 고른 스케줄러·관리자 실행 중 하나만 claim에 성공합니다. 성공·백오프 갱신도 token 소유권을
 검증한 뒤 claim을 해제하며, 작업자가 종료되면 lease 만료 후 다른 실행이 인계합니다.
 
+local MariaDB 연결은 세션별 `innodb_lock_wait_timeout=3초`, JPA 비관적 락 timeout 3초, 일반 query
+timeout 5초를 사용합니다. Hikari 풀 연결 획득도 5초로 제한합니다. 따라서 DB 잠금 한 번이 30초 복구
+lease를 소진하기 전에 실패해 즉시 재시도 또는 복구 잡으로 넘어갑니다.
+
 실패/성공 처리:
 
 ```text
@@ -457,6 +461,40 @@ POST /admin/payments/recovery/cancelations?minAgeSeconds=  CANCELING 복구 수�
 GET  /admin/payments/recovery/targets?status=&minAgeSeconds=  장기 체류 결제(CANCELING/APPROVED) 목록 (ADMIN)
 GET  /admin/payments/recovery/failures?resolved=  실패 이력 목록 (ADMIN)
 ```
+
+## Implementation Status and Roadmap
+
+### 구현 완료
+
+- 준비·승인·환불 재요청 멱등 처리와 결제별 고정 취소 멱등키
+- `CONFIRMING`·`APPROVED`·`CANCELING` 자동 복구와 관리자 수동 실행
+- 취소 응답의 `paymentKey`·`orderId`·`totalAmount`·최종 상태 대조
+- 취소 timeout 후 PG 조회: `CANCELED` 종결, `DONE` 동일 멱등키 재취소, 그 외 상태 유지
+- 예약 확정 transient 오류는 `APPROVED + PAYMENT_PENDING`으로 유지한 뒤 자동 복구
+- 영구 예약 확정 오류는 `FULFILLMENT_FAILED`와 보상 취소로 종결
+- 재시도 횟수·지수 백오프·상한과 `manualReviewRequired` 자동 대상 이탈
+- `CANCEL_FAILED`의 관리자 수동 재개와 관리자 작업 감사 로그
+- 복구 성공 시 미해결 `payment_failure` 종결
+- 30초 lease·UUID token 기반 복구 claim과 token 소유권 검증
+- H2와 MariaDB 11.4에서 동시 claim 시 단일 작업자 성공 검증
+- Toss connect 3초/read 5초, local DB lock 3초, JPA query 5초, Hikari 획득 5초 상한
+- 승인·복구·보상 취소·수동 검토 메트릭
+
+### 남은 구현
+
+1. `manualReviewRequired` 대상 전용 필터와 장기 체류 조회
+2. 로컬 Payment/Reservation/ScheduleSeat 상태와 Toss 상태 비교 조회
+3. `CONFIRMING`·`APPROVED` 수동 검토 건의 PG 상태 동기화와 예약 확정 재개
+4. 자동 복구로 종결할 수 없는 결제의 관리자 최종 수동 환불
+5. 수동 환불 사유 필수화와 처리 전 상태·결과를 포함한 감사 로그 보강
+6. 관리자 작업 중복 실행·멱등성 테스트
+7. `payment_manual_review_total`·`payment_compensation_total` Prometheus 알림 규칙
+8. 승인·환불 append-only 원장과 기간·이벤트·회차·결제 수단별 매출 집계
+9. 로컬 결제와 Toss 결제의 단건 상태·orderId·금액 대사
+
+`CANCEL_FAILED` 자동 재구동은 구현 대상이 아니다. PG 취소 호출이 반복 실패한 상태이므로 운영자가
+Toss 상태를 확인한 뒤 저장된 동일 멱등키로 수동 재개한다. Toss 실결제 응답, 이미 취소된 결제,
+스케줄러·수동 복구·다중 인스턴스 중복 실행은 `docs/manual-verification.md`에서 관리한다.
 
 ## Reservation Status During Payment
 

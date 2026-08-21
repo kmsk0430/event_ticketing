@@ -73,6 +73,20 @@
 - 복구가 성공하면 해당 결제의 미해결 `payment_failure`가 `resolved=true`로 종결되는지 확인
 - 복구 대상 조회 API 응답에 `recoveryRetryCount`/`manualReviewRequired`/`nextRecoveryAt`이 노출되는지 확인
 
+### 결제 취소 멱등성·중복 실행 확인
+
+- 같은 결제의 일반 환불·자동 복구·수동 복구가 겹쳐도 Toss 취소 요청이 저장된 동일 멱등키를 사용하는지 확인
+- 이미 취소된 Toss 결제를 다시 조회/취소할 때 로컬 상태가 `CANCELED`로 안전하게 종결되는지 확인
+- 애플리케이션 다중 인스턴스에서 같은 `CANCELING` 결제를 동시에 복구해도 한 lease 소유자만 처리하는지 확인
+- 실제 MariaDB에서 자동 스케줄러와 관리자 수동 복구가 동시에 실행될 때 중복 종결이나 상태 역전이 없는지 확인
+
+### DB timeout 확인
+
+- local MariaDB 신규 연결의 `@@innodb_lock_wait_timeout`이 3초인지 확인
+- Hikari 연결 획득이 5초 안에 실패로 반환되는지 확인
+- 행 잠금 경합과 장기 쿼리가 각각 JPA lock 3초, query 5초 상한 안에서 종료되는지 확인
+- timeout 이후 복구 lease가 해제되거나 만료되어 다음 작업자가 재처리할 수 있는지 확인
+
 ## 동시성/부하 테스트
 
 - Redis 기반 선점 k6 테스트
