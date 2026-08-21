@@ -1,6 +1,9 @@
 package com.eventticketing.admin.controller;
 
+import com.eventticketing.admin.dto.payment.PaymentManualActionResponse;
+import com.eventticketing.admin.dto.payment.PaymentManualRefundRequest;
 import com.eventticketing.admin.service.AdminAuditService;
+import com.eventticketing.admin.service.PaymentManualActionService;
 import com.eventticketing.admin.service.PaymentRecoveryQueryService;
 import com.eventticketing.core.payment.PaymentStatus;
 import com.eventticketing.core.payment.recovery.PaymentRecoveryResult;
@@ -11,6 +14,7 @@ import com.eventticketing.admin.dto.payment.PaymentRecoveryTargetResponse;
 import com.eventticketing.global.response.ApiResponse;
 import com.eventticketing.global.response.PageResponse;
 import com.eventticketing.global.config.security.jwt.MemberPrincipal;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
@@ -20,6 +24,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -42,6 +47,7 @@ public class PaymentRecoveryController {
     private final PaymentRecoveryService paymentRecoveryService;
     private final AdminAuditService adminAuditService;
     private final PaymentRecoveryQueryService paymentRecoveryQueryService;
+    private final PaymentManualActionService paymentManualActionService;
 
     @PostMapping("/cancelations")
     public ApiResponse<PaymentRecoveryResult> recoverCancelations(
@@ -93,6 +99,58 @@ public class PaymentRecoveryController {
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
     ) {
         return ApiResponse.ok(paymentRecoveryQueryService.getFailures(resolved, pageable));
+    }
+
+    /**
+     * 수동 검토 CONFIRMING 결제를 PG 조회 결과 기준으로 종결한다.
+     */
+    @PostMapping("/{paymentId}/sync-confirming")
+    public ApiResponse<PaymentManualActionResponse> syncConfirming(
+            @AuthenticationPrincipal MemberPrincipal principal,
+            @PathVariable Long paymentId
+    ) {
+        PaymentManualActionResponse result = paymentManualActionService.syncConfirming(paymentId);
+        adminAuditService.recordPaymentRecovery(principal.memberId(), manualActionDetails(result, null));
+        return ApiResponse.ok(result);
+    }
+
+    /**
+     * 수동 검토 APPROVED 결제의 예약 확정을 재시도한다.
+     */
+    @PostMapping("/{paymentId}/retry-finalize")
+    public ApiResponse<PaymentManualActionResponse> retryFinalize(
+            @AuthenticationPrincipal MemberPrincipal principal,
+            @PathVariable Long paymentId
+    ) {
+        PaymentManualActionResponse result = paymentManualActionService.retryFinalize(paymentId);
+        adminAuditService.recordPaymentRecovery(principal.memberId(), manualActionDetails(result, null));
+        return ApiResponse.ok(result);
+    }
+
+    /**
+     * 예약 확정이 불가능하다고 판단한 수동 검토 결제를 최종 수동 환불(보상 취소)로 종결한다.
+     * 사유는 필수이며 처리 전 상태·결과와 함께 감사 로그로 남는다.
+     */
+    @PostMapping("/{paymentId}/manual-refund")
+    public ApiResponse<PaymentManualActionResponse> manualRefund(
+            @AuthenticationPrincipal MemberPrincipal principal,
+            @PathVariable Long paymentId,
+            @RequestBody @Valid PaymentManualRefundRequest request
+    ) {
+        PaymentManualActionResponse result = paymentManualActionService.manualRefund(paymentId);
+        adminAuditService.recordPaymentRecovery(
+                principal.memberId(), manualActionDetails(result, request.reason()));
+        return ApiResponse.ok(result);
+    }
+
+    private String manualActionDetails(PaymentManualActionResponse result, String reason) {
+        String details = "paymentId=%d,action=%s,before=%s,after=%s,outcome=%s".formatted(
+                result.paymentId(),
+                result.action(),
+                result.beforePaymentStatus(),
+                result.afterPaymentStatus(),
+                result.outcome());
+        return reason == null ? details : details + ",reason=" + reason;
     }
 
     @GetMapping("/manual-reviews")

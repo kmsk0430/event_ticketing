@@ -472,6 +472,9 @@ RECOVERY_FAILED     복구 작업 중 조회/상태 전이/로컬 후처리 실�
 ```text
 POST /admin/payments/recovery/cancelations?minAgeSeconds=  CANCELING 복구 수동 트리거 (ADMIN)
 POST /admin/payments/recovery/{paymentId}/resume-cancel  CANCEL_FAILED 한 건을 동일 멱등키로 재개 (ADMIN)
+POST /admin/payments/recovery/{paymentId}/sync-confirming  수동 검토 CONFIRMING을 PG 조회 기준으로 종결 (ADMIN)
+POST /admin/payments/recovery/{paymentId}/retry-finalize  수동 검토 APPROVED의 예약 확정 재시도 (ADMIN)
+POST /admin/payments/recovery/{paymentId}/manual-refund  최종 수동 환불(보상 취소), 사유 필수 (ADMIN)
 GET  /admin/payments/recovery/targets?status=&minAgeSeconds=  장기 체류 결제(CANCELING/APPROVED) 목록 (ADMIN)
 GET  /admin/payments/recovery/failures?resolved=  실패 이력 목록 (ADMIN)
 GET  /admin/payments/recovery/manual-reviews  수동 검토 대기(manualReviewRequired) 결제 목록 (ADMIN)
@@ -482,8 +485,21 @@ PG/로컬 상태 대조는 수동 검토 대기(`manualReviewRequired`) 또는 `
 조회 전용 API다. 로컬 결제·예약 상태, 미해결 실패 이력과 PG 조회 결과(paymentKey/orderId/금액 일치
 여부)를 함께 반환하며, 어떤 상태도 바꾸지 않는다. PG 조회가 실패해도 오류로 끝내지 않고
 `lookupOutcome`(`FOUND`/`NOT_FOUND`/`LOOKUP_UNCERTAIN`/`PAYMENT_KEY_MISSING`)으로 구분해 로컬 상태는
-항상 보여준다. 처리 방향(상태 동기화·확정 재시도·수동 환불) 판단은 운영자에게 남기며, 허용
-액션 검증은 다음 단계인 수동 개입 API에서 다룬다.
+항상 보여준다. 처리 방향(상태 동기화·확정 재시도·수동 환불) 판단은 운영자에게 남긴다.
+
+수동 개입 3종은 대조 결과를 본 운영자가 결제를 종결하는 액션이다. 스케줄러 복구와 달리 백오프를
+걸지 않고, 실패하면 실패 이력만 남긴 채 수동 검토 상태를 유지해 운영자가 다음 액션을 고른다.
+
+- `sync-confirming`: 수동 검토 `CONFIRMING` 전용. PG `DONE`이면 승인·예약 확정까지, 승인
+  실패/없음이면 `CONFIRM_FAILED` 전환과 예약 HOLD 복원까지 종결한다. 조회가 불명확하면 아무
+  상태도 바꾸지 않고 `PG_UNCERTAIN`으로 응답한다.
+- `retry-finalize`: 수동 검토 `APPROVED` + 예약 `PAYMENT_PENDING` 전용. 확정 성공 시 수동 검토를
+  종결하고, 실패하면 `FINALIZE_FAILED`로 응답해 운영자가 재시도 또는 수동 환불을 선택한다.
+- `manual-refund`: 수동 검토 `APPROVED`/`FULFILLMENT_FAILED`(재실행 시 보상 `CANCELING` 포함) 전용.
+  보상 취소(`FULFILLMENT_COMPENSATION`)의 고정 멱등키를 재사용해 중복 실행에도 PG에는 같은 취소
+  요청이다. 이미 완료된 건은 기존 결과로 멱등 응답하고, PG 취소 실패는 `CANCEL_FAILED`로 남겨
+  resume-cancel 흐름에 접속한다. 예약이 `RESERVED`면 거절하고 일반 환불 API로 안내한다. 사유는
+  필수이며 처리 전 상태·결과와 함께 감사 로그에 남는다.
 
 ## Implementation Status
 
@@ -504,13 +520,10 @@ PG/로컬 상태 대조는 수동 검토 대기(`manualReviewRequired`) 또는 `
 - Toss connect 3초/read 5초, local DB lock 3초, JPA query 5초, Hikari 획득 5초 상한
 - 승인·복구·보상 취소·수동 검토 메트릭
 - `manualReviewRequired` 결제 목록 조회와 단건 PG/로컬 상태 대조(조회 전용)
+- 수동 개입 3종(sync-confirming·retry-finalize·manual-refund)과 사유 포함 감사 로그
 
 ### 남아 있는 운영 설계
 
-- `manualReviewRequired` 결제는 운영자가 PG와 로컬 상태를 비교(구현됨: gateway-comparison API)한 뒤
-  상태 동기화, 예약 확정 재개, 최종 수동 환불 중 허용된 유스케이스로만 처리한다. 수동 개입 API는
-  다음 단계다.
-- 수동 환불에는 사유와 처리 전 상태·결과를 감사 로그로 남기고 중복 실행에도 멱등성을 보장한다.
 - 자동 복구에서 이탈한 결제와 보상 취소는 Prometheus 알림 대상으로 연결한다.
 - 매출은 현재 `Payment.status`가 아니라 승인·환불 append-only 원장을 기준으로 집계하고,
   로컬 결제와 Toss 결제의 단건 대사를 지원한다.

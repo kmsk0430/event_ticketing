@@ -47,6 +47,15 @@
 - `[자동][티어 H · 직접 검토]` 복구 성공 시 미해결 `payment_failure`가 종결되는지 확인
 - `[자동][티어 H · 직접 검토]` 복구 lease/token 소유권과 동시 claim 단일 작업자 성공 확인
 - `[자동]` 복구 대상 응답의 `recoveryRetryCount`·`manualReviewRequired`·`nextRecoveryAt` 확인
+- `[자동][티어 H · 직접 검토]` 수동 개입 3종의 허용 상태 검증, PG 불명확 시 무변경, 취소 멱등키
+  재사용, 완료·실패별 상태 전이 확인 — 자동 완료 2026-08-21, `PaymentManualActionServiceTest`
+- `[로컬][티어 H · 직접 검토]` 수동 개입 3종 API의 권한·검증·상태 전이 로컬 E2E
+  — 로컬 완료 2026-08-21, sync-confirming은 실제 Toss 조회 `DONE`으로 `CONFIRMING`→`APPROVED`
+  종결과 결제수단 재수화 확인, retry-finalize는 예약 `RESERVED`·좌석 확정·재시도 카운터 리셋 확인,
+  manual-refund는 실제 Toss 취소 404에서 `CANCEL_FAILED`+고정 멱등키+실패 이력(PG 응답 원문) 확인.
+  RESERVED 예약 409, 빈 사유 400, 일반 사용자 403, 감사 로그 `action/before/after/outcome/reason` 확인
+- `[외부][티어 H · 직접 검토]` 실제 Toss 테스트 결제로 수동 환불 실행과 PG 취소 **성공** 결과 대조
+  (새 테스트 결제 생성 후 실행 — 기존 검증용 결제는 환불로 소모하지 않는다)
 - `[자동]` REST Docs 생성과 API 요청·응답 예시 확인
 
 ### 품질·문서
