@@ -69,6 +69,7 @@
 - 수동 검토 결제의 관리자 수동 개입 3종(PG 동기화·확정 재시도·최종 수동 환불)과 감사 로그
 - 승인·복구·보상 취소·수동 검토 메트릭
 - k6 좌석 선점 부하 테스트 스크립트
+- 3방식 좌석 선점 비교 측정과 해석 문서(`docs/seat-hold-benchmark.md`)
 - Prometheus·Grafana 로컬 모니터링 구성
 - 프론트엔드 연동용 REST Docs
 - Docker 기반 local MariaDB·Redis, H2 test profile, 로컬 시드 스크립트

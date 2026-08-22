@@ -194,5 +194,4 @@ k6/docs
 - [TODO](docs/todo.md)
 - [Payment Flow](docs/payment.md)
 - [k6 Load Test](k6/docs/README.md)
-- [k6 Commands](k6/docs/COMMANDS.md)
-- [Reservation Hold Results](k6/docs/RESERVATION_HOLD_RESULTS.md)
+- [Seat Hold Benchmark](docs/seat-hold-benchmark.md)

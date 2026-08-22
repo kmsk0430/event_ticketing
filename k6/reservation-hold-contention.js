@@ -10,6 +10,8 @@ const VUS = Number(__ENV.VUS || 100);
 const START_DELAY_SECONDS = Number(__ENV.START_DELAY_SECONDS || 5);
 const WARM_UP_SPREAD_SECONDS = Number(__ENV.WARM_UP_SPREAD_SECONDS || START_DELAY_SECONDS);
 const HOLD_IMPL = __ENV.HOLD_IMPL || 'db';
+// 1이면 전원이 같은 좌석을 두고 경합(충돌 경로 비교), N이면 좌석 N개에 분산(성공 경로 처리량 비교).
+const SEAT_COUNT = Number(__ENV.SEAT_COUNT || 1);
 const SETUP_TIMEOUT = __ENV.SETUP_TIMEOUT || '60s';
 
 const scenarios = {
@@ -61,15 +63,15 @@ export function setup() {
   // 최초 SUPER_ADMIN 등록 절차는 docs/admin-authorization.md 참조.
   const adminToken = adminLogin();
   const venueId = createVenue(adminToken);
-  createVenueSeat(adminToken, venueId);
+  createVenueSeats(adminToken, venueId);
   const eventId = createEvent(adminToken, venueId);
   const scheduleId = createEventSchedule(adminToken, eventId);
-  const scheduleSeatId = getFirstScheduleSeat(adminToken, scheduleId);
+  const scheduleSeatIds = getScheduleSeatIds(adminToken, scheduleId);
   const members = createMembers();
 
   return {
     scheduleId,
-    scheduleSeatId,
+    scheduleSeatIds,
     members,
     fireAt: Date.now() + (START_DELAY_SECONDS * 1000),
   };
@@ -81,9 +83,10 @@ export default function (data) {
   waitUntilFireAt(data.fireAt);
 
   const member = data.members[(__VU - 1) % data.members.length];
+  const scheduleSeatId = data.scheduleSeatIds[(__VU - 1) % data.scheduleSeatIds.length];
   const payload = JSON.stringify({
     scheduleId: data.scheduleId,
-    scheduleSeatId: data.scheduleSeatId,
+    scheduleSeatId,
   });
 
   const response = http.post(`${BASE_URL}/${holdPath()}`, payload, {
@@ -198,15 +201,17 @@ function createVenue(accessToken) {
   return body.data.id;
 }
 
-function createVenueSeat(accessToken, venueId) {
+function createVenueSeats(accessToken, venueId) {
   const response = http.post(
-    `${BASE_URL}/admin/venues/${venueId}/seats`,
+    `${BASE_URL}/admin/venues/${venueId}/seats/bulk`,
     JSON.stringify({
       section: 'A',
       rowName: '1',
-      seatNumber: '1',
-      x: 100,
-      y: 80,
+      startNumber: 1,
+      endNumber: Math.max(1, SEAT_COUNT),
+      startX: 100,
+      startY: 80,
+      gapX: 15,
       seatType: 'NORMAL',
     }),
     {
@@ -218,7 +223,7 @@ function createVenueSeat(accessToken, venueId) {
   );
 
   check(response, {
-    'setup venue seat created': (res) => res.status === 200,
+    'setup venue seats created': (res) => res.status === 200,
   });
 }
 
@@ -255,6 +260,7 @@ function createEventSchedule(accessToken, eventId) {
       eventId,
       startsAt: startsAt.toISOString().slice(0, 19),
       endsAt: endsAt.toISOString().slice(0, 19),
+      defaultPrice: 10000,
     }),
     {
       headers: {
@@ -276,7 +282,7 @@ function createEventSchedule(accessToken, eventId) {
   return body.data.id;
 }
 
-function getFirstScheduleSeat(accessToken, scheduleId) {
+function getScheduleSeatIds(accessToken, scheduleId) {
   const response = http.get(
     `${BASE_URL}/event-schedules/${scheduleId}/seats`,
     {
@@ -291,11 +297,11 @@ function getFirstScheduleSeat(accessToken, scheduleId) {
   });
 
   const body = parseJson(response.body);
-  if (!body || !body.data || !body.data[0] || !body.data[0].id) {
-    throw new Error(`Failed to find setup schedule seat: ${response.status} ${response.body}`);
+  if (!body || !body.data || body.data.length < SEAT_COUNT) {
+    throw new Error(`Failed to find ${SEAT_COUNT} setup schedule seats: ${response.status}`);
   }
 
-  return body.data[0].id;
+  return body.data.slice(0, SEAT_COUNT).map((seat) => seat.id);
 }
 
 function createMembers() {
