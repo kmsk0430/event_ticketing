@@ -108,6 +108,24 @@ curl.exe -X POST "http://localhost:8080/api/admin/schedule-seats" `
   -d '{ "scheduleId": 1, "venueSeatId": 1, "price": 10000 }'
 ```
 
+구역 일괄 가격 변경 (AVAILABLE 좌석만 변경, SEAT_MANAGE 권한):
+
+```
+curl.exe -X PATCH "http://localhost:8080/api/admin/event-schedules/1/sections/A/price" `
+  -H "Authorization: Bearer $ADMIN_ACCESS_TOKEN" `
+  -H "Content-Type: application/json" `
+  -d '{"price": 20000}'
+```
+
+개별 좌석 가격 변경:
+
+```
+curl.exe -X PATCH "http://localhost:8080/api/admin/schedule-seats/1/price" `
+  -H "Authorization: Bearer $ADMIN_ACCESS_TOKEN" `
+  -H "Content-Type: application/json" `
+  -d '{"price": 15000}'
+```
+
 ## Reservation
 
 ```powershell

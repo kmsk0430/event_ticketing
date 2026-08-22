@@ -147,6 +147,15 @@ operation::auth-logout[snippets='curl-request,http-request,http-response']
 
 operation::member-create[snippets='curl-request,http-request,http-response']
 
+=== 내 정보 조회
+
+`GET /api/members/me` — 인증 필요
+
+응답의 `role`(`USER`/`ADMIN`/`SUPER_ADMIN`)로 관리자 화면 노출 여부를 판단할 수 있다.
+접근 통제의 최종선은 서버 권한 검사이며, 이 값은 화면 분기용이다.
+
+operation::member-me[snippets='curl-request,http-request,http-response']
+
 === 내 정보 수정
 
 `PATCH /api/members/me` — 인증 필요

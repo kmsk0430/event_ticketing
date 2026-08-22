@@ -179,4 +179,23 @@ public class MemberServiceTest {
                 .hasMessage("Member not found.");
     }
 
+
+    @DisplayName("내 정보 조회는 역할을 포함해 반환한다")
+    @Test
+    void getMyInfo_success() {
+        MemberResponse created = memberService.create(new MemberCreateRequest("myinfo1", "password1234", "tester", "01099999999"));
+
+        MemberResponse response = memberService.getMyInfo(created.id());
+
+        assertThat(response.loginId()).isEqualTo("myinfo1");
+        assertThat(response.role()).isEqualTo(MemberRole.USER);
+    }
+
+    @DisplayName("존재하지 않는 회원의 내 정보 조회는 실패한다")
+    @Test
+    void getMyInfo_notFound_fail() {
+        assertThatThrownBy(() -> memberService.getMyInfo(999999L))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Member not found.");
+    }
 }

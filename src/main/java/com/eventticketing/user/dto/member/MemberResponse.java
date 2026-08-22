@@ -1,6 +1,7 @@
 package com.eventticketing.user.dto.member;
 
 import com.eventticketing.core.member.Member;
+import com.eventticketing.core.member.MemberRole;
 import com.eventticketing.core.member.MemberStatus;
 
 public record MemberResponse(
@@ -8,7 +9,9 @@ public record MemberResponse(
         String loginId,
         String name,
         String phoneNumber,
-        MemberStatus status
+        MemberStatus status,
+        // 프론트가 관리자 화면 노출 여부를 판단하는 데 쓴다. 접근 통제의 최종선은 서버 권한 검사다.
+        MemberRole role
 ) {
 
     public static MemberResponse from(Member member) {
@@ -17,7 +20,8 @@ public record MemberResponse(
                 member.getLoginId(),
                 member.getName(),
                 member.getPhoneNumber(),
-                member.getStatus()
+                member.getStatus(),
+                member.getRole()
         );
     }
 }

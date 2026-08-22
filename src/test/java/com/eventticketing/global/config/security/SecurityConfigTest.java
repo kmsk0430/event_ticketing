@@ -30,6 +30,7 @@ import static org.mockito.Mockito.when;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -181,6 +182,39 @@ class SecurityConfigTest {
         mockMvc.perform(post("/admin/payments/recovery/cancelations")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
                 .andExpect(status().isForbidden());
+    }
+
+    @DisplayName("좌석 관리 권한이 없는 관리자는 좌석 가격을 변경할 수 없다")
+    @Test
+    void updateSeatPrice_adminWithoutPermission_isForbidden() throws Exception {
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, Set.of())));
+        String accessToken = jwtTokenProvider
+                .createToken(1L, "admin", MemberRole.ADMIN, Set.of(), 0).accessToken();
+
+        mockMvc.perform(patch("/admin/schedule-seats/1/price")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"price": 20000}
+                                """))
+                .andExpect(status().isForbidden());
+    }
+
+    @DisplayName("좌석 관리 권한이 있는 관리자는 구역 가격 변경 API를 통과한다")
+    @Test
+    void updateSectionPrice_adminWithPermission_isAllowed() throws Exception {
+        Set<AdminPermission> permissions = Set.of(AdminPermission.SEAT_MANAGE);
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, permissions)));
+        String accessToken = jwtTokenProvider
+                .createToken(1L, "admin", MemberRole.ADMIN, permissions, 0).accessToken();
+
+        mockMvc.perform(patch("/admin/event-schedules/999/sections/A/price")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"price": 20000}
+                                """))
+                .andExpect(status().isBadRequest());
     }
 
     @DisplayName("복구 조회 권한만 있는 관리자는 CANCEL_FAILED 수동 재개를 실행할 수 없다")

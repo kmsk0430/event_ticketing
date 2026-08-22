@@ -40,4 +40,38 @@ public interface ScheduleSeatRepository extends JpaRepository<ScheduleSeat, Long
             @Param("availableStatus") ScheduleSeatStatus availableStatus,
             @Param("holdStatus") ScheduleSeatStatus holdStatus
     );
+
+    long countByScheduleIdAndSection(Long scheduleId, String section);
+
+    /**
+     * 가격 변경은 AVAILABLE 좌석만 허용한다. 선점·예약된 좌석의 가격을 바꾸면 진행 중 결제의
+     * 금액 스냅샷과 어긋나므로, 상태 조건을 UPDATE에 넣어 선점과의 레이스 없이 원자적으로 거른다.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update ScheduleSeat s
+            set s.price = :price
+            where s.scheduleId = :scheduleId
+            and s.section = :section
+            and s.status = :availableStatus
+            """)
+    int updateSectionPriceIfAvailable(
+            @Param("scheduleId") Long scheduleId,
+            @Param("section") String section,
+            @Param("price") Long price,
+            @Param("availableStatus") ScheduleSeatStatus availableStatus
+    );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update ScheduleSeat s
+            set s.price = :price
+            where s.id = :id
+            and s.status = :availableStatus
+            """)
+    int updatePriceIfAvailable(
+            @Param("id") Long id,
+            @Param("price") Long price,
+            @Param("availableStatus") ScheduleSeatStatus availableStatus
+    );
 }

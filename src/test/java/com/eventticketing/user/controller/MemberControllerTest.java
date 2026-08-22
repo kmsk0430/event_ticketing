@@ -1,6 +1,7 @@
 package com.eventticketing.user.controller;
 
 import com.eventticketing.user.service.MemberService;
+import com.eventticketing.core.member.MemberRole;
 import com.eventticketing.core.member.MemberStatus;
 import com.eventticketing.user.dto.member.MemberCreateRequest;
 import com.eventticketing.user.dto.member.MemberResponse;
@@ -28,6 +29,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -59,7 +61,7 @@ class MemberControllerTest {
     void create_success() throws Exception {
         //given
         when(memberService.create(any(MemberCreateRequest.class)))
-                .thenReturn(new MemberResponse(1L, "test1", "tester", "01011111111", MemberStatus.ACTIVE));
+                .thenReturn(new MemberResponse(1L, "test1", "tester", "01011111111", MemberStatus.ACTIVE, MemberRole.USER));
 
         //when then
         mockMvc.perform(post("/members")
@@ -87,7 +89,7 @@ class MemberControllerTest {
         MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
         SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
         when(memberService.update(org.mockito.ArgumentMatchers.eq(1L), any(MemberUpdateRequest.class)))
-                .thenReturn(new MemberResponse(1L, "test1", "updated", "01022222222", MemberStatus.ACTIVE));
+                .thenReturn(new MemberResponse(1L, "test1", "updated", "01022222222", MemberStatus.ACTIVE, MemberRole.USER));
 
         //when then
         mockMvc.perform(patch("/members/me")
@@ -113,7 +115,7 @@ class MemberControllerTest {
         MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
         SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
         when(memberService.delete(1L))
-                .thenReturn(new MemberResponse(1L, "test1", "tester", "01011111111", MemberStatus.DELETED));
+                .thenReturn(new MemberResponse(1L, "test1", "tester", "01011111111", MemberStatus.DELETED, MemberRole.USER));
         when(jwtProperties.refreshTokenCookie())
                 .thenReturn(new JwtProperties.RefreshTokenCookie("refreshToken", "/api/auth", false, "Lax"));
 
@@ -126,6 +128,25 @@ class MemberControllerTest {
                         org.hamcrest.Matchers.containsString("Max-Age=0")));
 
         verify(memberService).delete(1L);
+    }
+
+    @DisplayName("내 정보 조회에 성공하고 역할이 포함된다")
+    @Test
+    void getMyInfo_success() throws Exception {
+        //given
+        MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
+        SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
+        when(memberService.getMyInfo(1L))
+                .thenReturn(new MemberResponse(1L, "test1", "tester", "01011111111", MemberStatus.ACTIVE, MemberRole.ADMIN));
+
+        //when then
+        mockMvc.perform(get("/members/me"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(1L))
+                .andExpect(jsonPath("$.data.loginId").value("test1"))
+                .andExpect(jsonPath("$.data.role").value("ADMIN"));
+
+        verify(memberService).getMyInfo(1L);
     }
 
     private UsernamePasswordAuthenticationToken authenticationToken(MemberPrincipal principal) {
