@@ -48,6 +48,13 @@ public class MemberService {
         return MemberResponse.from(savedMember);
     }
 
+    public MemberResponse getMyInfo(Long memberId) {
+        Member member = memberRepository.findById(memberId)
+                .orElseThrow(() -> new IllegalArgumentException("Member not found."));
+
+        return MemberResponse.from(member);
+    }
+
     public MemberResponse update(Long memberId, MemberUpdateRequest request) {
         Member member = memberRepository.findById(memberId)
                 .orElseThrow(() -> new IllegalArgumentException("Member not found."));

@@ -11,6 +11,7 @@ import com.eventticketing.user.controller.PaymentController;
 import com.eventticketing.user.controller.ReservationController;
 import com.eventticketing.core.auth.AuthService;
 import com.eventticketing.user.service.MemberService;
+import com.eventticketing.core.member.MemberRole;
 import com.eventticketing.core.member.MemberStatus;
 import com.eventticketing.user.service.PaymentConfirmOutcome;
 import com.eventticketing.core.payment.PaymentProvider;
@@ -191,10 +192,21 @@ class FrontendApiDocumentationTest {
     }
 
     @Test
+    void memberMe() throws Exception {
+        authenticate();
+        when(memberService.getMyInfo(1L)).thenReturn(memberResponse(MemberStatus.ACTIVE));
+
+        mockMvc.perform(apiGet("/members/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andDo(document("member-me", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
     void memberUpdate() throws Exception {
         authenticate();
         when(memberService.update(eq(1L), any(MemberUpdateRequest.class)))
-                .thenReturn(new MemberResponse(1L, "test1", "김길동", "01087654321", MemberStatus.ACTIVE));
+                .thenReturn(new MemberResponse(1L, "test1", "김길동", "01087654321", MemberStatus.ACTIVE, MemberRole.USER));
 
         mockMvc.perform(apiPatch("/members/me")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN)
@@ -477,7 +489,7 @@ class FrontendApiDocumentationTest {
     }
 
     private MemberResponse memberResponse(MemberStatus status) {
-        return new MemberResponse(1L, "test1", "홍길동", "01012345678", status);
+        return new MemberResponse(1L, "test1", "홍길동", "01012345678", status, MemberRole.USER);
     }
 
     private EventResponse eventResponse() {
