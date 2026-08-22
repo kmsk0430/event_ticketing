@@ -20,6 +20,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
 import java.util.List;
@@ -27,7 +28,6 @@ import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
-@Transactional
 public class ReservationService {
 
     private static final Duration HOLD_TTL = Duration.ofMinutes(5);
@@ -38,7 +38,14 @@ public class ReservationService {
     private final PaymentRepository paymentRepository;
     private final ReservationDisplayResolver reservationDisplayResolver;
     private final ReservationHoldKeyManager reservationHoldKeyManager;
+    private final TransactionTemplate transactionTemplate;
 
+    /**
+     * Redis 선점은 트랜잭션 밖에서 시작한다. 클래스 레벨 {@code @Transactional}이던 시절에는
+     * SETNX에서 즉시 탈락하는 패자도 트랜잭션 진입 비용(DB 커넥션 획득)을 치렀고, 15,000 동시
+     * 요청 측정에서 패자들이 커넥션 풀을 포화시키는 것이 실측됐다(hikaricp pending 875,
+     * docs/seat-hold-benchmark.md). 선점 승자만 DB 트랜잭션(좌석 전이 + 예약 저장)을 연다.
+     */
     public ReservationResponse holdWithRedis(Long memberId, ReservationHoldRequest request) {
         String holdKey = holdKey(request.scheduleId(), request.scheduleSeatId());
         Boolean acquired = redisTemplate.opsForValue()
@@ -49,26 +56,29 @@ public class ReservationService {
         }
 
         try {
-            int updated = scheduleSeatRepository.holdIfAvailable(
-                    request.scheduleSeatId(),
-                    request.scheduleId(),
-                    ScheduleSeatStatus.AVAILABLE,
-                    ScheduleSeatStatus.HOLD
-            );
-            if (updated == 0) {
-                throw new IllegalStateException("Schedule seat is not available.");
-            }
+            return transactionTemplate.execute(status -> {
+                int updated = scheduleSeatRepository.holdIfAvailable(
+                        request.scheduleSeatId(),
+                        request.scheduleId(),
+                        ScheduleSeatStatus.AVAILABLE,
+                        ScheduleSeatStatus.HOLD
+                );
+                if (updated == 0) {
+                    throw new IllegalStateException("Schedule seat is not available.");
+                }
 
-            Reservation reservation = Reservation.hold(memberId, request.scheduleId(), request.scheduleSeatId());
-            Reservation savedReservation = reservationRepository.save(reservation);
+                Reservation reservation = Reservation.hold(memberId, request.scheduleId(), request.scheduleSeatId());
+                Reservation savedReservation = reservationRepository.save(reservation);
 
-            return ReservationResponse.from(savedReservation);
+                return ReservationResponse.from(savedReservation);
+            });
         } catch (RuntimeException exception) {
             redisTemplate.delete(holdKey);
             throw exception;
         }
     }
 
+    @Transactional
     public ReservationResponse confirmPaid(Long memberId, Long reservationId) {
         Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(reservationId, memberId)
                 .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
@@ -78,6 +88,7 @@ public class ReservationService {
         return ReservationResponse.from(reservation);
     }
 
+    @Transactional
     public PageResponse<ReservationSummaryResponse> getMyReservations(Long memberId, Pageable pageable) {
         Page<Reservation> reservations = reservationRepository.findAllByMemberId(memberId, pageable);
         Map<Long, ReservationDisplay> displays = reservationDisplayResolver.resolve(reservations.getContent());
@@ -88,6 +99,7 @@ public class ReservationService {
         );
     }
 
+    @Transactional
     public ReservationResponse getReservation(Long memberId, Long reservationId) {
         Reservation reservation = reservationRepository.findByIdAndMemberId(reservationId, memberId)
                 .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
@@ -95,6 +107,7 @@ public class ReservationService {
         return ReservationResponse.from(reservation);
     }
 
+    @Transactional
     public ReservationResponse cancel(Long memberId, Long reservationId) {
         Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(reservationId, memberId)
                 .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));

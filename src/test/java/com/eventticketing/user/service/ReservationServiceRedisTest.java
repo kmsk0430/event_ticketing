@@ -21,6 +21,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -76,8 +81,25 @@ class ReservationServiceRedisTest {
                 redisTemplate,
                 paymentRepository,
                 reservationDisplayResolver,
-                reservationHoldKeyManager
+                reservationHoldKeyManager,
+                new TransactionTemplate(new NoOpTransactionManager())
         );
+    }
+
+    // 콜백을 즉시 실행하는 트랜잭션 스텁. 이 테스트는 트랜잭션 경계가 아니라 Redis-DB 분기를 검증한다.
+    private static class NoOpTransactionManager implements PlatformTransactionManager {
+        @Override
+        public TransactionStatus getTransaction(TransactionDefinition definition) {
+            return new SimpleTransactionStatus();
+        }
+
+        @Override
+        public void commit(TransactionStatus status) {
+        }
+
+        @Override
+        public void rollback(TransactionStatus status) {
+        }
     }
 
     @DisplayName("Redis 방식으로 좌석 선점에 성공한다")
