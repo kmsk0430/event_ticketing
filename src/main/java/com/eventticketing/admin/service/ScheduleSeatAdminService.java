@@ -2,9 +2,11 @@ package com.eventticketing.admin.service;
 
 import com.eventticketing.admin.dto.scheduleseat.ScheduleSeatCreateRequest;
 import com.eventticketing.admin.dto.scheduleseat.ScheduleSeatResponse;
+import com.eventticketing.admin.dto.scheduleseat.SectionPriceUpdateResponse;
 import com.eventticketing.core.event.EventScheduleRepository;
 import com.eventticketing.core.scheduleseat.ScheduleSeat;
 import com.eventticketing.core.scheduleseat.ScheduleSeatRepository;
+import com.eventticketing.core.scheduleseat.ScheduleSeatStatus;
 import com.eventticketing.core.venue.VenueSeat;
 import com.eventticketing.core.venue.VenueSeatRepository;
 import jakarta.transaction.Transactional;
@@ -35,5 +37,44 @@ public class ScheduleSeatAdminService {
         ScheduleSeat savedSeat = scheduleSeatRepository.save(scheduleSeat);
 
         return ScheduleSeatResponse.from(savedSeat);
+    }
+
+    /**
+     * 구역 좌석의 가격을 일괄 변경한다. 선점·예약 진행 중인 좌석의 가격을 바꾸면 결제 금액
+     * 스냅샷과 어긋나므로 AVAILABLE 좌석만 바꾸고, 건너뛴 수를 함께 반환한다.
+     */
+    public SectionPriceUpdateResponse updateSectionPrice(Long scheduleId, String section, Long price) {
+        if (!eventScheduleRepository.existsById(scheduleId)) {
+            throw new IllegalArgumentException("Event schedule not found.");
+        }
+        long sectionSeats = scheduleSeatRepository.countByScheduleIdAndSection(scheduleId, section);
+        if (sectionSeats == 0) {
+            throw new IllegalArgumentException("Schedule seat section not found.");
+        }
+
+        int updated = scheduleSeatRepository.updateSectionPriceIfAvailable(
+                scheduleId, section, price, ScheduleSeatStatus.AVAILABLE);
+
+        return new SectionPriceUpdateResponse(scheduleId, section, price, updated, sectionSeats - updated);
+    }
+
+    /**
+     * 좌석 한 개의 가격을 변경한다. AVAILABLE이 아닌 좌석은 거절한다.
+     */
+    public ScheduleSeatResponse updateSeatPrice(Long scheduleSeatId, Long price) {
+        if (!scheduleSeatRepository.existsById(scheduleSeatId)) {
+            throw new IllegalArgumentException("Schedule seat not found.");
+        }
+
+        int updated = scheduleSeatRepository.updatePriceIfAvailable(
+                scheduleSeatId, price, ScheduleSeatStatus.AVAILABLE);
+        if (updated == 0) {
+            throw new IllegalStateException("Only available schedule seat price can be changed.");
+        }
+
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.findById(scheduleSeatId)
+                .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+
+        return ScheduleSeatResponse.from(scheduleSeat);
     }
 }

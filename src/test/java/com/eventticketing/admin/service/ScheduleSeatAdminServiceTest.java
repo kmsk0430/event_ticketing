@@ -12,6 +12,7 @@ import com.eventticketing.core.venue.VenueSeat;
 import com.eventticketing.core.venue.VenueSeatRepository;
 import com.eventticketing.core.venue.VenueSeatType;
 import com.eventticketing.admin.dto.scheduleseat.ScheduleSeatCreateRequest;
+import com.eventticketing.admin.dto.scheduleseat.SectionPriceUpdateResponse;
 import com.eventticketing.admin.dto.scheduleseat.ScheduleSeatResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -34,7 +35,7 @@ class ScheduleSeatAdminServiceTest {
     private ScheduleSeatRepository scheduleSeatRepository;
 
     @Autowired
-    private ScheduleSeatAdminService ScheduleSeatAdminService;
+    private ScheduleSeatAdminService scheduleSeatAdminService;
 
     @Autowired
     private EventScheduleRepository eventScheduleRepository;
@@ -58,7 +59,7 @@ class ScheduleSeatAdminServiceTest {
                 .build();
 
         //when
-        ScheduleSeatResponse response = ScheduleSeatAdminService.create(request);
+        ScheduleSeatResponse response = scheduleSeatAdminService.create(request);
 
         //then
         ScheduleSeat scheduleSeat = scheduleSeatRepository.findById(response.id()).orElseThrow();
@@ -80,12 +81,81 @@ class ScheduleSeatAdminServiceTest {
                 .venueSeatId(venueSeat.getId())
                 .price(12000L)
                 .build();
-        ScheduleSeatAdminService.create(request);
+        scheduleSeatAdminService.create(request);
 
         //when, then
-        assertThatThrownBy(() -> ScheduleSeatAdminService.create(request))
+        assertThatThrownBy(() -> scheduleSeatAdminService.create(request))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Venue seat already exists in event schedule.");
+    }
+
+    @DisplayName("구역 좌석 가격을 일괄 변경하되 AVAILABLE 좌석만 바꾸고 건너뛴 수를 반환한다")
+    @Test
+    void updateSectionPrice_onlyAvailable_success() {
+        //given
+        EventSchedule schedule = eventScheduleRepository.save(createSchedule());
+        ScheduleSeat available = scheduleSeatRepository.save(
+                ScheduleSeat.createFromVenueSeat(schedule.getId(), createVenueSeat("A1"), 12000L));
+        ScheduleSeat held = scheduleSeatRepository.save(
+                ScheduleSeat.createFromVenueSeat(schedule.getId(), createVenueSeat("A2"), 12000L));
+        held.hold();
+        scheduleSeatRepository.saveAndFlush(held);
+
+        //when
+        SectionPriceUpdateResponse response =
+                scheduleSeatAdminService.updateSectionPrice(schedule.getId(), "A", 20000L);
+
+        //then
+        assertThat(response.updatedCount()).isEqualTo(1);
+        assertThat(response.skippedCount()).isEqualTo(1);
+        assertThat(scheduleSeatRepository.findById(available.getId()).orElseThrow().getPrice()).isEqualTo(20000L);
+        assertThat(scheduleSeatRepository.findById(held.getId()).orElseThrow().getPrice()).isEqualTo(12000L);
+    }
+
+    @DisplayName("존재하지 않는 구역의 가격 변경은 실패한다")
+    @Test
+    void updateSectionPrice_sectionNotFound_fail() {
+        EventSchedule schedule = eventScheduleRepository.save(createSchedule());
+
+        assertThatThrownBy(() -> scheduleSeatAdminService.updateSectionPrice(schedule.getId(), "Z", 20000L))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Schedule seat section not found.");
+    }
+
+    @DisplayName("좌석 한 개의 가격 변경에 성공한다")
+    @Test
+    void updateSeatPrice_success() {
+        EventSchedule schedule = eventScheduleRepository.save(createSchedule());
+        ScheduleSeat seat = scheduleSeatRepository.save(
+                ScheduleSeat.createFromVenueSeat(schedule.getId(), createVenueSeat("A1"), 12000L));
+
+        ScheduleSeatResponse response = scheduleSeatAdminService.updateSeatPrice(seat.getId(), 15000L);
+
+        assertThat(response.price()).isEqualTo(15000L);
+        assertThat(scheduleSeatRepository.findById(seat.getId()).orElseThrow().getPrice()).isEqualTo(15000L);
+    }
+
+    @DisplayName("AVAILABLE이 아닌 좌석의 가격 변경은 거절한다")
+    @Test
+    void updateSeatPrice_notAvailable_fail() {
+        EventSchedule schedule = eventScheduleRepository.save(createSchedule());
+        ScheduleSeat seat = scheduleSeatRepository.save(
+                ScheduleSeat.createFromVenueSeat(schedule.getId(), createVenueSeat("A1"), 12000L));
+        seat.hold();
+        scheduleSeatRepository.saveAndFlush(seat);
+
+        assertThatThrownBy(() -> scheduleSeatAdminService.updateSeatPrice(seat.getId(), 15000L))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Only available schedule seat price can be changed.");
+        assertThat(scheduleSeatRepository.findById(seat.getId()).orElseThrow().getPrice()).isEqualTo(12000L);
+    }
+
+    @DisplayName("존재하지 않는 좌석의 가격 변경은 실패한다")
+    @Test
+    void updateSeatPrice_notFound_fail() {
+        assertThatThrownBy(() -> scheduleSeatAdminService.updateSeatPrice(999999L, 15000L))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Schedule seat not found.");
     }
 
     private EventSchedule createSchedule() {

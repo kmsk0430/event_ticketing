@@ -70,6 +70,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/admin/venues/*/seats", "/admin/venues/*/seats/bulk")
                         .hasAuthority(AdminPermission.SEAT_MANAGE.name())
                         .requestMatchers(HttpMethod.POST, "/admin/schedule-seats").hasAuthority(AdminPermission.SEAT_MANAGE.name())
+                        .requestMatchers(HttpMethod.PATCH,
+                                "/admin/schedule-seats/*/price",
+                                "/admin/event-schedules/*/sections/*/price")
+                        .hasAuthority(AdminPermission.SEAT_MANAGE.name())
                         .requestMatchers(HttpMethod.POST, "/admin/events").hasAuthority(AdminPermission.EVENT_MANAGE.name())
                         .requestMatchers(HttpMethod.POST, "/admin/event-schedules").hasAuthority(AdminPermission.SCHEDULE_MANAGE.name())
                         // 위 세부 권한 matcher에 걸리지 않은 나머지 /admin/** 경로의 기본 규칙.

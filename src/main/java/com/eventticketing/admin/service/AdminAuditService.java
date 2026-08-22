@@ -16,6 +16,16 @@ public class AdminAuditService {
     private final AdminAuditLogRepository adminAuditLogRepository;
 
     @Transactional
+    public void recordSeatPriceUpdate(Long actorMemberId, String details) {
+        adminAuditLogRepository.save(AdminAuditLog.create(
+                actorMemberId,
+                null,
+                AdminAuditAction.SEAT_PRICE_UPDATED,
+                details
+        ));
+    }
+
+    @Transactional
     public void recordPaymentRecovery(Long actorMemberId, String details) {
         adminAuditLogRepository.save(AdminAuditLog.create(
                 actorMemberId,
