@@ -47,6 +47,7 @@ export const options = {
     hold_contention: scenarios[SCENARIO],
   },
   setupTimeout: SETUP_TIMEOUT,
+  summaryTrendStats: ['avg', 'min', 'med', 'max', 'p(90)', 'p(95)', 'p(99)'],
   thresholds: {
     'http_req_duration{name:hold_same_seat}': ['p(95)<1000'],
     hold_unexpected: ['rate<0.01'],
