@@ -4,6 +4,10 @@ import com.eventticketing.admin.dto.event.EventCreateRequest;
 import com.eventticketing.admin.dto.event.EventResponse;
 import com.eventticketing.admin.dto.event.EventScheduleCreateRequest;
 import com.eventticketing.admin.dto.event.EventScheduleResponse;
+import com.eventticketing.admin.dto.event.EventScheduleUpdateRequest;
+import com.eventticketing.admin.dto.event.EventUpdateRequest;
+import com.eventticketing.core.reservation.Reservation;
+import com.eventticketing.core.reservation.ReservationRepository;
 import com.eventticketing.core.event.Event;
 import com.eventticketing.core.event.EventRepository;
 import com.eventticketing.core.event.EventSchedule;
@@ -48,6 +52,9 @@ class EventAdminServiceTest {
 
     @Autowired
     private ScheduleSeatRepository scheduleSeatRepository;
+
+    @Autowired
+    private ReservationRepository reservationRepository;
 
     @DisplayName("이벤트 생성에 성공한다")
     @Test
@@ -134,6 +141,64 @@ class EventAdminServiceTest {
         assertThatThrownBy(() -> eventAdminService.createSchedule(request))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Event schedule startsAt must be before endsAt.");
+    }
+
+    @DisplayName("회차 생성 후에는 이벤트 공연장을 변경할 수 없다")
+    @Test
+    void updateEventVenue_afterSchedule_fail() {
+        Venue firstVenue = createVenue();
+        Venue secondVenue = venueRepository.save(Venue.create("Concert Hall B", "Busan"));
+        EventResponse event = createEvent(firstVenue.getId());
+        createSchedule(event.id());
+
+        assertThatThrownBy(() -> eventAdminService.update(
+                event.id(), new EventUpdateRequest(secondVenue.getId(), "Spring Concert")
+        )).isInstanceOf(IllegalStateException.class)
+                .hasMessage("Event venue cannot be changed after a schedule is created.");
+    }
+
+    @DisplayName("예약 이력이 있는 회차는 시간을 변경할 수 없다")
+    @Test
+    void updateSchedule_withReservation_fail() {
+        Venue venue = createVenue();
+        createVenueSeat(venue.getId(), "1");
+        EventResponse event = createEvent(venue.getId());
+        EventScheduleResponse schedule = createSchedule(event.id());
+        Long scheduleSeatId = scheduleSeatRepository
+                .findAllByScheduleIdOrderBySectionAscRowNameAscSeatNumberAsc(schedule.id()).get(0).getId();
+        reservationRepository.save(Reservation.hold(1L, schedule.id(), scheduleSeatId));
+
+        LocalDateTime newStart = LocalDateTime.now().plusDays(3);
+        assertThatThrownBy(() -> eventAdminService.updateSchedule(
+                schedule.id(), new EventScheduleUpdateRequest(newStart, newStart.plusHours(2))
+        )).isInstanceOf(IllegalStateException.class)
+                .hasMessage("Event schedule with reservation history cannot be changed.");
+    }
+
+    @DisplayName("예약 이력이 있는 이벤트는 비활성화할 수 없다")
+    @Test
+    void deactivateEvent_withReservation_fail() {
+        Venue venue = createVenue();
+        createVenueSeat(venue.getId(), "1");
+        EventResponse event = createEvent(venue.getId());
+        EventScheduleResponse schedule = createSchedule(event.id());
+        Long scheduleSeatId = scheduleSeatRepository
+                .findAllByScheduleIdOrderBySectionAscRowNameAscSeatNumberAsc(schedule.id()).get(0).getId();
+        reservationRepository.save(Reservation.hold(1L, schedule.id(), scheduleSeatId));
+
+        assertThatThrownBy(() -> eventAdminService.deactivate(event.id()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Event with reservation history cannot be deactivated.");
+    }
+
+    private EventScheduleResponse createSchedule(Long eventId) {
+        LocalDateTime startsAt = LocalDateTime.now().plusDays(1);
+        return eventAdminService.createSchedule(EventScheduleCreateRequest.builder()
+                .eventId(eventId)
+                .startsAt(startsAt)
+                .endsAt(startsAt.plusHours(2))
+                .defaultPrice(12000L)
+                .build());
     }
 
     private EventResponse createEvent(Long venueId) {

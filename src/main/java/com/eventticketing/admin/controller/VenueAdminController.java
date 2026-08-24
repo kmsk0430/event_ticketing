@@ -6,10 +6,13 @@ import com.eventticketing.admin.dto.venue.VenueResponse;
 import com.eventticketing.admin.dto.venue.VenueSeatBulkCreateRequest;
 import com.eventticketing.admin.dto.venue.VenueSeatCreateRequest;
 import com.eventticketing.admin.dto.venue.VenueSeatResponse;
+import com.eventticketing.admin.dto.venue.VenueSeatUpdateRequest;
+import com.eventticketing.admin.dto.venue.VenueUpdateRequest;
 import com.eventticketing.global.response.ApiResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -26,6 +29,24 @@ public class VenueAdminController {
     @PostMapping("/admin/venues")
     public ApiResponse<VenueResponse> create(@RequestBody @Valid VenueCreateRequest request) {
         return ApiResponse.ok(venueService.create(request));
+    }
+
+    @GetMapping("/admin/venues")
+    public ApiResponse<List<VenueResponse>> getVenues() {
+        return ApiResponse.ok(venueService.getVenues());
+    }
+
+    @PatchMapping("/admin/venues/{venueId}")
+    public ApiResponse<VenueResponse> update(
+            @PathVariable Long venueId,
+            @RequestBody @Valid VenueUpdateRequest request
+    ) {
+        return ApiResponse.ok(venueService.update(venueId, request));
+    }
+
+    @PatchMapping("/admin/venues/{venueId}/deactivate")
+    public ApiResponse<VenueResponse> deactivate(@PathVariable Long venueId) {
+        return ApiResponse.ok(venueService.deactivate(venueId));
     }
 
     @PostMapping("/admin/venues/{venueId}/seats")
@@ -47,5 +68,22 @@ public class VenueAdminController {
     @GetMapping("/admin/venues/{venueId}/seats")
     public ApiResponse<List<VenueSeatResponse>> getSeats(@PathVariable Long venueId) {
         return ApiResponse.ok(venueService.getSeats(venueId));
+    }
+
+    @PatchMapping("/admin/venues/{venueId}/seats/{seatId}")
+    public ApiResponse<VenueSeatResponse> updateSeat(
+            @PathVariable Long venueId,
+            @PathVariable Long seatId,
+            @RequestBody @Valid VenueSeatUpdateRequest request
+    ) {
+        return ApiResponse.ok(venueService.updateSeat(venueId, seatId, request));
+    }
+
+    @PatchMapping("/admin/venues/{venueId}/seats/{seatId}/deactivate")
+    public ApiResponse<VenueSeatResponse> deactivateSeat(
+            @PathVariable Long venueId,
+            @PathVariable Long seatId
+    ) {
+        return ApiResponse.ok(venueService.deactivateSeat(venueId, seatId));
     }
 }

@@ -9,4 +9,8 @@ import org.springframework.stereotype.Repository;
 public interface EventRepository extends JpaRepository<Event, Long> {
 
     Page<Event> findByTitleContainingIgnoreCase(String title, Pageable pageable);
+
+    Page<Event> findByActiveTrueAndTitleContainingIgnoreCase(String title, Pageable pageable);
+
+    boolean existsByVenueIdAndActiveTrue(Long venueId);
 }

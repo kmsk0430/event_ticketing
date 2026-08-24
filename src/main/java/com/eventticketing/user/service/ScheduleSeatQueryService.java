@@ -18,7 +18,7 @@ public class ScheduleSeatQueryService {
     private final EventScheduleRepository eventScheduleRepository;
 
     public List<ScheduleSeatResponse> getSeats(Long scheduleId) {
-        if (!eventScheduleRepository.existsById(scheduleId)) {
+        if (!eventScheduleRepository.existsByIdAndActiveTrue(scheduleId)) {
             throw new IllegalArgumentException("Event schedule not found.");
         }
 

@@ -38,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -78,12 +79,14 @@ class ReservationServiceRedisTest {
         reservationService = new ReservationService(
                 reservationRepository,
                 scheduleSeatRepository,
+                eventScheduleRepository,
                 redisTemplate,
                 paymentRepository,
                 reservationDisplayResolver,
                 reservationHoldKeyManager,
                 new TransactionTemplate(new NoOpTransactionManager())
         );
+        lenient().when(eventScheduleRepository.existsByIdAndActiveTrue(any())).thenReturn(true);
     }
 
     // 콜백을 즉시 실행하는 트랜잭션 스텁. 이 테스트는 트랜잭션 경계가 아니라 Redis-DB 분기를 검증한다.

@@ -5,18 +5,19 @@ import com.eventticketing.core.event.Event;
 public record EventResponse(
         Long id,
         Long venueId,
-        String title
+        String title,
+        boolean active
 ) {
-
-    public EventResponse(Long id, String title) {
-        this(id, null, title);
+    public EventResponse(Long id, Long venueId, String title) {
+        this(id, venueId, title, true);
     }
 
     public static EventResponse from(Event event) {
         return new EventResponse(
                 event.getId(),
                 event.getVenueId(),
-                event.getTitle()
+                event.getTitle(),
+                event.isActive()
         );
     }
 }

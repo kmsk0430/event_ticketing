@@ -25,16 +25,30 @@ public class Venue extends BaseEntity {
 
     private String address;
 
+    @Column(nullable = false, columnDefinition = "boolean default true")
+    private boolean active;
+
     @Builder
-    private Venue(String name, String address) {
+    private Venue(String name, String address, boolean active) {
         this.name = name;
         this.address = address;
+        this.active = active;
     }
 
     public static Venue create(String name, String address) {
         return Venue.builder()
                 .name(name)
                 .address(address)
+                .active(true)
                 .build();
+    }
+
+    public void update(String name, String address) {
+        this.name = name;
+        this.address = address;
+    }
+
+    public void deactivate() {
+        this.active = false;
     }
 }

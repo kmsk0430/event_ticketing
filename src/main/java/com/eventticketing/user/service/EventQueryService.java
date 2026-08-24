@@ -26,7 +26,7 @@ public class EventQueryService {
 
     public PageResponse<EventResponse> getEvents(String title, Pageable pageable) {
         Page<EventResponse> events = eventRepository
-                .findByTitleContainingIgnoreCase(title == null ? "" : title, pageable)
+                .findByActiveTrueAndTitleContainingIgnoreCase(title == null ? "" : title, pageable)
                 .map(EventResponse::from);
 
         return PageResponse.from(events);
@@ -35,18 +35,19 @@ public class EventQueryService {
     public EventResponse getEvent(Long eventId) {
         Event event = eventRepository.findById(eventId)
                 .orElseThrow(() -> new IllegalArgumentException("Event not found."));
+        if (!event.isActive()) {
+            throw new IllegalArgumentException("Event not found.");
+        }
 
         return EventResponse.from(event);
     }
 
     public List<EventScheduleResponse> getSchedules(Long eventId, boolean includeEnded) {
-        if (!eventRepository.existsById(eventId)) {
-            throw new IllegalArgumentException("Event not found.");
-        }
+        getActiveEvent(eventId);
 
         List<EventSchedule> schedules = includeEnded
-                ? eventScheduleRepository.findAllByEventIdOrderByStartsAtAsc(eventId)
-                : eventScheduleRepository.findAllByEventIdAndEndsAtAfterOrderByStartsAtAsc(eventId, LocalDateTime.now());
+                ? eventScheduleRepository.findAllByEventIdAndActiveTrueOrderByStartsAtAsc(eventId)
+                : eventScheduleRepository.findAllByEventIdAndActiveTrueAndEndsAtAfterOrderByStartsAtAsc(eventId, LocalDateTime.now());
 
         return schedules.stream()
                 .map(EventScheduleResponse::from)
@@ -56,7 +57,20 @@ public class EventQueryService {
     public EventScheduleResponse getSchedule(Long scheduleId) {
         EventSchedule schedule = eventScheduleRepository.findById(scheduleId)
                 .orElseThrow(() -> new IllegalArgumentException("Event schedule not found."));
+        getActiveEvent(schedule.getEventId());
+        if (!schedule.isActive()) {
+            throw new IllegalArgumentException("Event schedule not found.");
+        }
 
         return EventScheduleResponse.from(schedule);
+    }
+
+    private Event getActiveEvent(Long eventId) {
+        Event event = eventRepository.findById(eventId)
+                .orElseThrow(() -> new IllegalArgumentException("Event not found."));
+        if (!event.isActive()) {
+            throw new IllegalArgumentException("Event not found.");
+        }
+        return event;
     }
 }

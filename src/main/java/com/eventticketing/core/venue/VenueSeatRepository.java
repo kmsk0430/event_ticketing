@@ -16,4 +16,8 @@ public interface VenueSeatRepository extends JpaRepository<VenueSeat, Long> {
     );
 
     List<VenueSeat> findAllByVenueIdOrderBySectionAscRowNameAscSeatNumberAsc(Long venueId);
+
+    boolean existsByVenueIdAndSectionAndRowNameAndSeatNumberAndIdNot(
+            Long venueId, String section, String rowName, String seatNumber, Long id
+    );
 }

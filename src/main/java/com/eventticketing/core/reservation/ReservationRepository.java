@@ -32,6 +32,11 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
 
     Page<Reservation> findAllByMemberId(Long memberId, Pageable pageable);
 
+    boolean existsByScheduleId(Long scheduleId);
+
+    @Query("select case when count(r) > 0 then true else false end from Reservation r where r.scheduleId in :scheduleIds")
+    boolean existsByScheduleIdIn(@Param("scheduleIds") Collection<Long> scheduleIds);
+
     boolean existsByScheduleIdAndScheduleSeatIdAndStatusIn(
             Long scheduleId,
             Long scheduleSeatId,

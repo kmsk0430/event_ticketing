@@ -2,6 +2,7 @@ package com.eventticketing.core.event;
 
 import com.eventticketing.global.config.jpa.BaseEntity;
 import jakarta.persistence.Entity;
+import jakarta.persistence.Column;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -27,11 +28,15 @@ public class EventSchedule extends BaseEntity {
 
     private LocalDateTime endsAt;
 
+    @Column(nullable = false, columnDefinition = "boolean default true")
+    private boolean active;
+
     @Builder
-    private EventSchedule(Long eventId, LocalDateTime startsAt, LocalDateTime endsAt) {
+    private EventSchedule(Long eventId, LocalDateTime startsAt, LocalDateTime endsAt, boolean active) {
         this.eventId = eventId;
         this.startsAt = startsAt;
         this.endsAt = endsAt;
+        this.active = active;
     }
 
     public static EventSchedule create(Long eventId, LocalDateTime startsAt, LocalDateTime endsAt) {
@@ -43,6 +48,23 @@ public class EventSchedule extends BaseEntity {
                 .eventId(eventId)
                 .startsAt(startsAt)
                 .endsAt(endsAt)
+                .active(true)
                 .build();
+    }
+
+    public void update(LocalDateTime startsAt, LocalDateTime endsAt) {
+        validatePeriod(startsAt, endsAt);
+        this.startsAt = startsAt;
+        this.endsAt = endsAt;
+    }
+
+    public void deactivate() {
+        this.active = false;
+    }
+
+    private static void validatePeriod(LocalDateTime startsAt, LocalDateTime endsAt) {
+        if (!startsAt.isBefore(endsAt)) {
+            throw new IllegalArgumentException("Event schedule startsAt must be before endsAt.");
+        }
     }
 }

@@ -12,6 +12,9 @@ import com.eventticketing.admin.dto.venue.VenueResponse;
 import com.eventticketing.admin.dto.venue.VenueSeatBulkCreateRequest;
 import com.eventticketing.admin.dto.venue.VenueSeatCreateRequest;
 import com.eventticketing.admin.dto.venue.VenueSeatResponse;
+import com.eventticketing.admin.dto.venue.VenueUpdateRequest;
+import com.eventticketing.core.event.Event;
+import com.eventticketing.core.event.EventRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +40,9 @@ class VenueAdminServiceTest {
 
     @Autowired
     private VenueSeatRepository venueSeatRepository;
+
+    @Autowired
+    private EventRepository eventRepository;
 
     @DisplayName("장소 생성에 성공한다")
     @Test
@@ -199,6 +205,28 @@ class VenueAdminServiceTest {
         assertThat(responses).hasSize(2);
         assertThat(responses).extracting(VenueSeatResponse::seatNumber)
                 .containsExactly("1", "2");
+    }
+
+    @DisplayName("공연장 정보를 수정한다")
+    @Test
+    void updateVenue_success() {
+        VenueResponse venue = createVenue();
+
+        VenueResponse response = venueService.update(venue.id(), new VenueUpdateRequest("Concert Hall B", "Busan"));
+
+        assertThat(response.name()).isEqualTo("Concert Hall B");
+        assertThat(response.address()).isEqualTo("Busan");
+    }
+
+    @DisplayName("활성 이벤트가 있는 공연장은 비활성화할 수 없다")
+    @Test
+    void deactivateVenue_activeEvent_fail() {
+        VenueResponse venue = createVenue();
+        eventRepository.save(Event.create("Spring Concert", venue.id()));
+
+        assertThatThrownBy(() -> venueService.deactivate(venue.id()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Venue with active events cannot be deactivated.");
     }
 
     private VenueResponse createVenue() {

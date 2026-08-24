@@ -67,7 +67,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/admin/payments/recovery/**")
                         .hasAuthority(AdminPermission.PAYMENT_RECOVERY_VIEW.name())
                         .requestMatchers(HttpMethod.POST, "/admin/venues").hasAuthority(AdminPermission.VENUE_MANAGE.name())
+                        .requestMatchers(HttpMethod.PATCH, "/admin/venues/*", "/admin/venues/*/deactivate")
+                        .hasAuthority(AdminPermission.VENUE_MANAGE.name())
                         .requestMatchers(HttpMethod.POST, "/admin/venues/*/seats", "/admin/venues/*/seats/bulk")
+                        .hasAuthority(AdminPermission.SEAT_MANAGE.name())
+                        .requestMatchers(HttpMethod.PATCH, "/admin/venues/*/seats/**")
                         .hasAuthority(AdminPermission.SEAT_MANAGE.name())
                         .requestMatchers(HttpMethod.POST, "/admin/schedule-seats").hasAuthority(AdminPermission.SEAT_MANAGE.name())
                         .requestMatchers(HttpMethod.PATCH,
@@ -75,7 +79,9 @@ public class SecurityConfig {
                                 "/admin/event-schedules/*/sections/*/price")
                         .hasAuthority(AdminPermission.SEAT_MANAGE.name())
                         .requestMatchers(HttpMethod.POST, "/admin/events").hasAuthority(AdminPermission.EVENT_MANAGE.name())
+                        .requestMatchers(HttpMethod.PATCH, "/admin/events/**").hasAuthority(AdminPermission.EVENT_MANAGE.name())
                         .requestMatchers(HttpMethod.POST, "/admin/event-schedules").hasAuthority(AdminPermission.SCHEDULE_MANAGE.name())
+                        .requestMatchers(HttpMethod.PATCH, "/admin/event-schedules/**").hasAuthority(AdminPermission.SCHEDULE_MANAGE.name())
                         // 위 세부 권한 matcher에 걸리지 않은 나머지 /admin/** 경로의 기본 규칙.
                         // (matcher는 첫 매칭만 적용된다) GET /admin/venues/*/seats처럼
                         // 세부 권한이 없는 운영 조회는 관리자 역할만 요구한다.

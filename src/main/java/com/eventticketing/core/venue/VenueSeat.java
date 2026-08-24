@@ -102,4 +102,17 @@ public class VenueSeat extends BaseEntity {
                 .active(true)
                 .build();
     }
+
+    public void update(String section, String rowName, String seatNumber, Integer x, Integer y, VenueSeatType seatType) {
+        this.section = section;
+        this.rowName = rowName;
+        this.seatNumber = seatNumber;
+        this.x = x;
+        this.y = y;
+        this.seatType = seatType;
+    }
+
+    public void deactivate() {
+        this.active = false;
+    }
 }
