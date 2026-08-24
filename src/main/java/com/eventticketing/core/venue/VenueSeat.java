@@ -1,10 +1,10 @@
 package com.eventticketing.core.venue;
 
 import com.eventticketing.global.config.jpa.BaseEntity;
+import com.eventticketing.global.config.jpa.EnumConverters;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -54,8 +54,8 @@ public class VenueSeat extends BaseEntity {
     @Column(nullable = false)
     private Integer y;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Convert(converter = EnumConverters.VenueSeatTypeConverter.class)
+    @Column(nullable = false, length = 20)
     private VenueSeatType seatType;
 
     @Column(nullable = false)

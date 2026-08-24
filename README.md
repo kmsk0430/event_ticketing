@@ -115,7 +115,15 @@ src/main/resources/application.yaml
 docker-compose.db.yml
 ```
 
-local 프로필은 `ddl-auto: update`라 앱을 재시작해도 데이터가 유지됩니다.
+local 프로필은 `ddl-auto: update`라 앱을 재시작해도 MariaDB 데이터가 유지됩니다.
+영속화되는 Java enum은 MariaDB 네이티브 `ENUM`이 아니라 `VARCHAR` 컬럼에 이름으로 저장합니다.
+시작 후 누락된 로컬 실제 검증용 계정도 자동으로 생성됩니다.
+
+```text
+최고 관리자: local_super_admin / 1111
+일반 사용자: local_user / 1111
+```
+
 Redis는 AOF와 Docker named volume을 사용해 컨테이너 재시작 후에도 데이터를 유지합니다.
 
 테스트 프로필은 H2 in-memory DB를 사용하며, 테스트 종료 시 스키마를 정리합니다.

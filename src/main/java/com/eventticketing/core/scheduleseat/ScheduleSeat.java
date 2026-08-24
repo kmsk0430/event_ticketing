@@ -3,6 +3,7 @@ package com.eventticketing.core.scheduleseat;
 import com.eventticketing.core.venue.VenueSeat;
 import com.eventticketing.core.venue.VenueSeatType;
 import com.eventticketing.global.config.jpa.BaseEntity;
+import com.eventticketing.global.config.jpa.EnumConverters;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -42,14 +43,15 @@ public class ScheduleSeat extends BaseEntity {
     @Column(nullable = false)
     private Integer y;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Convert(converter = EnumConverters.VenueSeatTypeConverter.class)
+    @Column(nullable = false, length = 20)
     private VenueSeatType seatType;
 
     @Column(nullable = false)
     private Long price;
 
-    @Enumerated(EnumType.STRING)
+    @Convert(converter = EnumConverters.ScheduleSeatStatusConverter.class)
+    @Column(length = 20)
     private ScheduleSeatStatus status;
 
     @Builder

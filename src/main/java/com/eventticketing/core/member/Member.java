@@ -1,13 +1,13 @@
 package com.eventticketing.core.member;
 
 import com.eventticketing.global.config.jpa.BaseEntity;
+import com.eventticketing.global.config.jpa.EnumConverters;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.ElementCollection;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -40,16 +40,18 @@ public class Member extends BaseEntity {
 
     private String phoneNumber;
 
-    @Enumerated(EnumType.STRING)
+    @Convert(converter = EnumConverters.MemberStatusConverter.class)
+    @Column(length = 20)
     private MemberStatus status;
 
-    @Enumerated(EnumType.STRING)
+    @Convert(converter = EnumConverters.MemberRoleConverter.class)
+    @Column(length = 20)
     private MemberRole role;
 
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "member_permission", joinColumns = @JoinColumn(name = "member_id"))
-    @Column(name = "permission", nullable = false)
-    @Enumerated(EnumType.STRING)
+    @Column(name = "permission", nullable = false, length = 50)
+    @Convert(converter = EnumConverters.AdminPermissionConverter.class)
     private Set<AdminPermission> permissions = new HashSet<>();
 
     private long tokenVersion;
@@ -103,6 +105,19 @@ public class Member extends BaseEntity {
                 .status(MemberStatus.ACTIVE)
                 .role(MemberRole.ADMIN)
                 .permissions(permissions)
+                .tokenVersion(0)
+                .build();
+    }
+
+    public static Member createSuperAdmin(String loginId, String password, String name, String phoneNumber) {
+        return Member.builder()
+                .loginId(loginId)
+                .password(password)
+                .name(name)
+                .phoneNumber(phoneNumber)
+                .status(MemberStatus.ACTIVE)
+                .role(MemberRole.SUPER_ADMIN)
+                .permissions(Set.of())
                 .tokenVersion(0)
                 .build();
     }

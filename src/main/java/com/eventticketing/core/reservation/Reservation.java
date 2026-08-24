@@ -1,6 +1,7 @@
 package com.eventticketing.core.reservation;
 
 import com.eventticketing.global.config.jpa.BaseEntity;
+import com.eventticketing.global.config.jpa.EnumConverters;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -26,7 +27,8 @@ public class Reservation extends BaseEntity {
 
     private Long scheduleSeatId;
 
-    @Enumerated(EnumType.STRING)
+    @Convert(converter = EnumConverters.ReservationStatusConverter.class)
+    @Column(length = 30)
     private ReservationStatus status;
 
     private LocalDateTime holdExpiredAt;

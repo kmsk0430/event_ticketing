@@ -86,5 +86,5 @@
 3. `PaymentLedgerEntry` 승인·환불 원장과 중복 기록 방지
 4. 기간·이벤트·회차·결제 수단별 매출 집계
 5. 로컬 결제와 Toss 결제의 단건 PG 대사
-6. prod profile과 Flyway 또는 Liquibase 마이그레이션 도입
+6. prod profile과 명시적 운영 스키마 적용·롤백 절차 확정
 7. Prometheus 알림 규칙 + Alertmanager (원장·대사 지표 포함, 운영 채비 단계에서 6과 함께)

@@ -1,10 +1,10 @@
 package com.eventticketing.core.admin;
 
 import com.eventticketing.global.config.jpa.BaseEntity;
+import com.eventticketing.global.config.jpa.EnumConverters;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -26,8 +26,8 @@ public class AdminAuditLog extends BaseEntity {
 
     private Long targetMemberId;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Convert(converter = EnumConverters.AdminAuditActionConverter.class)
+    @Column(nullable = false, length = 50)
     private AdminAuditAction action;
 
     @Column(length = 1000)
