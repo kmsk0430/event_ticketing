@@ -464,6 +464,20 @@ RECOVERY_FAILED     복구 작업 중 조회/상태 전이/로컬 후처리 실�
 - 복구가 성공하면 해당 결제의 미해결 `payment_failure` 행은 `resolved=true`로 일괄 종결한다. 재시도 상한이
   있으므로 한 인시던트당 이력 행은 무한히 쌓이지 않는다.
 
+## Payment Ledger
+
+`payment_ledger_entry`는 결제의 현재 상태가 아니라 실제 금액 변동을 append-only로 기록한다.
+
+- `APPROVAL`: `markApproved`가 `Payment`를 `APPROVED`로 바꾸는 같은 트랜잭션에서 기록한다.
+- `REFUND`: 사용자 환불·자동 보상 취소·관리자 수동 환불의 로컬 마무리와 같은 트랜잭션에서 기록한다.
+- 금액은 양수로 저장하고 집계할 때 `APPROVAL`은 더하고 `REFUND`는 뺀다.
+- `payment_id + entry_type`과 `operation_key` 두 고유 제약으로 재시도·동시 실행의 중복 기록을 막는다.
+- PG 승인/취소 후 원장 저장이 실패하면 로컬 상태 전이도 롤백되어 기존 복구 흐름이 다시 처리한다.
+- 결제 수단·PG사·주문 ID·취소 유형을 원장에 스냅샷으로 남긴다.
+
+관리자 `GET /admin/payment-ledger-entries?entryType=` 조회는 `PAYMENT_LEDGER_VIEW` 권한을 요구한다.
+기존 결제 상태를 원장으로 소급 생성하지 않으며 배포 이후 확정되는 승인·환불부터 기록한다.
+
 ## Operator API
 
 운영자가 스케줄러를 기다리지 않고 상태를 확인·개입하는 관리자 API. 조회는
@@ -521,12 +535,12 @@ PG/로컬 상태 대조는 수동 검토 대기(`manualReviewRequired`) 또는 `
 - 승인·복구·보상 취소·수동 검토 메트릭
 - `manualReviewRequired` 결제 목록 조회와 단건 PG/로컬 상태 대조(조회 전용)
 - 수동 개입 3종(sync-confirming·retry-finalize·manual-refund)과 사유 포함 감사 로그
+- 승인·환불 append-only 원장, 작업 키·결제/유형 고유 제약과 관리자 원장 조회
 
 ### 남아 있는 운영 설계
 
 - 자동 복구에서 이탈한 결제와 보상 취소는 Prometheus 알림 대상으로 연결한다.
-- 매출은 현재 `Payment.status`가 아니라 승인·환불 append-only 원장을 기준으로 집계하고,
-  로컬 결제와 Toss 결제의 단건 대사를 지원한다.
+- 매출은 승인·환불 append-only 원장을 기준으로 집계하고, 로컬 결제와 Toss 결제의 단건 대사를 지원한다.
 
 구현 우선순위와 다음 작업의 단일 기준은 `docs/todo.md`의 **다음 구현 순서**를 따른다.
 

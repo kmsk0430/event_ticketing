@@ -6,6 +6,7 @@ import com.eventticketing.core.member.MemberRole;
 import com.eventticketing.core.member.MemberStatus;
 import com.eventticketing.core.payment.PaymentCancellationType;
 import com.eventticketing.core.payment.PaymentProvider;
+import com.eventticketing.core.payment.PaymentLedgerEntryType;
 import com.eventticketing.core.payment.PaymentStatus;
 import com.eventticketing.core.payment.failure.PaymentFailureType;
 import com.eventticketing.core.reservation.ReservationStatus;
@@ -39,6 +40,10 @@ public final class EnumConverters {
 
     public static final class PaymentProviderConverter extends EnumNameConverter<PaymentProvider> {
         public PaymentProviderConverter() { super(PaymentProvider.class); }
+    }
+
+    public static final class PaymentLedgerEntryTypeConverter extends EnumNameConverter<PaymentLedgerEntryType> {
+        public PaymentLedgerEntryTypeConverter() { super(PaymentLedgerEntryType.class); }
     }
 
     public static final class PaymentStatusConverter extends EnumNameConverter<PaymentStatus> {

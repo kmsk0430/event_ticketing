@@ -25,6 +25,7 @@ public class PaymentTransactionService {
     private final PaymentRepository paymentRepository;
     private final ReservationRepository reservationRepository;
     private final PaymentFailureRepository paymentFailureRepository;
+    private final PaymentLedgerRecorder paymentLedgerRecorder;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public PaymentConfirmOperation startConfirm(Long memberId, PaymentConfirmRequest request) {
@@ -134,6 +135,7 @@ public class PaymentTransactionService {
     public Payment markApproved(Long paymentId, String paymentKey, PaymentMethodDetails methodDetails) {
         Payment payment = findPaymentForUpdate(paymentId);
         payment.approve(paymentKey, methodDetails);
+        paymentLedgerRecorder.recordApproval(payment);
         return payment;
     }
 

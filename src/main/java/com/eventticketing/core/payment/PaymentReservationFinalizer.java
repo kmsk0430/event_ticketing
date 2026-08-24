@@ -21,6 +21,7 @@ public class PaymentReservationFinalizer {
     private final ScheduleSeatRepository scheduleSeatRepository;
     private final StringRedisTemplate redisTemplate;
     private final ReservationHoldKeyManager reservationHoldKeyManager;
+    private final PaymentLedgerRecorder paymentLedgerRecorder;
 
     public Payment finalizeApprovedPayment(Long paymentId) {
         Payment payment = paymentRepository.findById(paymentId)
@@ -69,6 +70,8 @@ public class PaymentReservationFinalizer {
             redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
         }
 
+        paymentLedgerRecorder.recordRefund(payment);
+
         return payment;
     }
 
@@ -85,10 +88,12 @@ public class PaymentReservationFinalizer {
                 || reservation.getStatus() == ReservationStatus.PAYMENT_PENDING) {
             reservation.cancelAfterPaymentFailure();
             releaseSeatAndHoldKey(reservation);
+            paymentLedgerRecorder.recordRefund(payment);
             return payment;
         }
         if (reservation.getStatus() == ReservationStatus.EXPIRED
                 || reservation.getStatus() == ReservationStatus.CANCELED) {
+            paymentLedgerRecorder.recordRefund(payment);
             return payment;
         }
 

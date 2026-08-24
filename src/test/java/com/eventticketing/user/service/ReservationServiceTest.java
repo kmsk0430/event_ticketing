@@ -17,6 +17,8 @@ import com.eventticketing.core.payment.PaymentProvider;
 import com.eventticketing.core.payment.PaymentRepository;
 import com.eventticketing.core.payment.PaymentReservationFinalizer;
 import com.eventticketing.core.payment.PaymentStatus;
+import com.eventticketing.core.payment.PaymentLedgerEntryRepository;
+import com.eventticketing.core.payment.PaymentLedgerEntryType;
 import com.eventticketing.core.scheduleseat.ScheduleSeat;
 import com.eventticketing.core.scheduleseat.ScheduleSeatRepository;
 import com.eventticketing.core.scheduleseat.ScheduleSeatStatus;
@@ -69,6 +71,9 @@ class ReservationServiceTest {
 
     @Autowired
     private PaymentRepository paymentRepository;
+
+    @Autowired
+    private PaymentLedgerEntryRepository paymentLedgerEntryRepository;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -357,6 +362,8 @@ class ReservationServiceTest {
         assertThat(result.getStatus()).isEqualTo(PaymentStatus.CANCELED);
         assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.REFUNDED);
         assertThat(refundedSeat.getStatus()).isEqualTo(ScheduleSeatStatus.AVAILABLE);
+        assertThat(paymentLedgerEntryRepository.findByPaymentIdAndEntryType(
+                payment.getId(), PaymentLedgerEntryType.REFUND)).isPresent();
     }
 
     @DisplayName("환불 마무리를 다시 호출해도 멱등하게 동일 상태를 유지한다")
@@ -382,6 +389,8 @@ class ReservationServiceTest {
         assertThat(result.getStatus()).isEqualTo(PaymentStatus.CANCELED);
         assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.REFUNDED);
         assertThat(refundedSeat.getStatus()).isEqualTo(ScheduleSeatStatus.AVAILABLE);
+        assertThat(paymentLedgerEntryRepository.findAllByEntryType(
+                PaymentLedgerEntryType.REFUND, PageRequest.of(0, 10))).hasSize(1);
     }
 
     @DisplayName("승인된 결제 복구는 PAYMENT_PENDING 예약을 RESERVED로 확정한다")
@@ -431,6 +440,8 @@ class ReservationServiceTest {
         assertThat(result.getStatus()).isEqualTo(PaymentStatus.CANCELED);
         assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.CANCELED);
         assertThat(releasedSeat.getStatus()).isEqualTo(ScheduleSeatStatus.AVAILABLE);
+        assertThat(paymentLedgerEntryRepository.findByPaymentIdAndEntryType(
+                payment.getId(), PaymentLedgerEntryType.REFUND)).isPresent();
     }
 
     @DisplayName("보상 취소 마무리는 이미 만료된 예약의 좌석을 다시 건드리지 않는다")

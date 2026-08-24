@@ -244,6 +244,31 @@ class SecurityConfigTest {
                 .andExpect(status().isForbidden());
     }
 
+    @DisplayName("원장 조회 권한이 없는 관리자는 결제 원장을 조회할 수 없다")
+    @Test
+    void viewLedger_adminWithoutPermission_isForbidden() throws Exception {
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, Set.of())));
+        String accessToken = jwtTokenProvider
+                .createToken(1L, "admin", MemberRole.ADMIN, Set.of(), 0).accessToken();
+
+        mockMvc.perform(get("/admin/payment-ledger-entries")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                .andExpect(status().isForbidden());
+    }
+
+    @DisplayName("원장 조회 권한이 있는 관리자는 결제 원장을 조회할 수 있다")
+    @Test
+    void viewLedger_adminWithPermission_isAllowed() throws Exception {
+        Set<AdminPermission> permissions = Set.of(AdminPermission.PAYMENT_LEDGER_VIEW);
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, permissions)));
+        String accessToken = jwtTokenProvider
+                .createToken(1L, "admin", MemberRole.ADMIN, permissions, 0).accessToken();
+
+        mockMvc.perform(get("/admin/payment-ledger-entries")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                .andExpect(status().isOk());
+    }
+
     private Member member(MemberRole role, Set<AdminPermission> permissions) {
         return Member.builder()
                 .loginId("test")
