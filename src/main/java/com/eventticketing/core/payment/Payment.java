@@ -1,10 +1,10 @@
 package com.eventticketing.core.payment;
 
 import com.eventticketing.global.config.jpa.BaseEntity;
+import com.eventticketing.global.config.jpa.EnumConverters;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -50,15 +50,16 @@ public class Payment extends BaseEntity {
     @Column(nullable = false)
     private Long amount;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Convert(converter = EnumConverters.PaymentStatusConverter.class)
+    @Column(nullable = false, length = 30)
     private PaymentStatus status;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Convert(converter = EnumConverters.PaymentProviderConverter.class)
+    @Column(nullable = false, length = 20)
     private PaymentProvider provider;
 
-    @Enumerated(EnumType.STRING)
+    @Convert(converter = EnumConverters.PaymentCancellationTypeConverter.class)
+    @Column(length = 30)
     private PaymentCancellationType cancellationType;
 
     // 동일한 PG 취소 작업의 최초 호출·timeout 복구·수동 재시도가 공유하는 고정 멱등키.

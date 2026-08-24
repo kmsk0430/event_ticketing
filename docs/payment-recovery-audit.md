@@ -796,9 +796,9 @@ claim, 데드락, `SELECT ... FOR UPDATE SKIP LOCKED`는 **H2에서 검증되지
 ### 신규 결제 필드의 운영 스키마 적용
 
 취소 멱등키, claim lease/token, 필요 시 fulfillment 완료 표식과 마지막 PG 상태를 `Payment`에 추가하면
-애플리케이션 코드만 배포해서는 안 된다. 현재 기본(local) 설정은 `ddl-auto: update`이고 test는
-`create-drop`이다(`application.yaml`, 확인됨). 별도 prod 프로필과 Flyway/Liquibase migration은 아직
-없으며, `docs/todo.md`에는 prod에서 `ddl-auto: validate`를 사용할 목표만 적혀 있다(확인됨).
+애플리케이션 코드만 배포해서는 안 된다. 현재 local 설정은 기존 스키마를 갱신하는 `ddl-auto: update`이고
+test는 `create-drop`이다(`application.yaml`, 확인됨). 별도 prod 프로필과 운영 스키마 적용 절차는 아직
+없으며, `docs/todo.md`에는 prod에서 명시적 스키마 관리 정책을 정할 목표만 적혀 있다(확인됨).
 
 따라서 구현 범위에 다음을 포함한다.
 
