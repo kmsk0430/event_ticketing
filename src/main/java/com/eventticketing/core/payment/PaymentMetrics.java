@@ -11,9 +11,9 @@ import java.util.List;
  *
  * <p>승인 자체는 성공했는데 예약 확정이 미뤄지거나 보상 취소로 끝나는 경우는 로그와 `payment_failure`
  * 이력으로만 확인할 수 있었다. 건별 조회는 되지만 "지금 얼마나 자주 일어나는가"를 볼 수 없어
- * 이상 징후를 알아채기 어려웠다. Prometheus로 추세를 보고 알림을 걸 수 있게 만든다.
+ * 이상 징후를 알아채기 어려웠다. Prometheus로 로컬 트래픽과 처리 추세를 확인할 수 있게 만든다.
  *
- * <p>지표 이름을 이 클래스에만 둔다. 대시보드와 알림이 이름에 의존하므로 호출부에 흩어지면
+ * <p>지표 이름을 이 클래스에만 둔다. 대시보드와 PromQL 조회가 이름에 의존하므로 호출부에 흩어지면
  * 바꾸기 어려워진다.
  */
 @Component
@@ -38,7 +38,7 @@ public class PaymentMetrics {
 
     /**
      * 카운터는 처음 증가할 때 등록되므로, 아직 한 번도 일어나지 않은 사건은 시계열 자체가 없다.
-     * 그러면 대시보드는 "데이터 없음"으로 뜨고 `rate()` 기반 알림도 걸리지 않는다.
+     * 그러면 대시보드와 `rate()` 기반 조회는 "데이터 없음"으로 뜬다.
      * "0건"과 "관측 안 됨"을 구분할 수 있게 기동 시 0으로 등록해 둔다.
      */
     private void registerUpfront() {
@@ -94,7 +94,7 @@ public class PaymentMetrics {
     }
 
     /**
-     * 재시도 상한을 넘겨 자동 처리에서 빠졌다. 사람이 봐야 하는 건이므로 알림을 걸 지점이다.
+     * 재시도 상한을 넘겨 자동 처리에서 빠졌다. 로컬 대시보드에서 별도로 확인할 대상이다.
      * (`CANCELING`은 `CANCEL_FAILED`로, 나머지는 `manualReviewRequired`로 이탈한다)
      */
     public void exitedAutoRecovery(PaymentStatus status) {

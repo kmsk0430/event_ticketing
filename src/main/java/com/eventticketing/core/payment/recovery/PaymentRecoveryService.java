@@ -383,7 +383,7 @@ public class PaymentRecoveryService {
     private void recordRecoveryMetrics(Payment payment, boolean exitedAutoRecovery) {
         paymentMetrics.recoveryFailed(payment.getStatus());
         if (exitedAutoRecovery) {
-            // 자동 처리에서 빠졌다. 사람이 봐야 하는 건이므로 알림을 걸 지점이다.
+            // 자동 처리에서 빠졌다. 로컬 대시보드에서 별도로 확인할 대상이다.
             log.warn("Payment {} (reservation {}) exited auto recovery after {} attempts.",
                     payment.getId(), payment.getReservationId(), MAX_RECOVERY_ATTEMPTS);
             paymentMetrics.exitedAutoRecovery(payment.getStatus());
