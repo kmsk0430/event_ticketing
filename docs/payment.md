@@ -478,6 +478,20 @@ RECOVERY_FAILED     복구 작업 중 조회/상태 전이/로컬 후처리 실�
 관리자 `GET /admin/payment-ledger-entries?entryType=` 조회는 `PAYMENT_LEDGER_VIEW` 권한을 요구한다.
 기존 결제 상태를 원장으로 소급 생성하지 않으며 배포 이후 확정되는 승인·환불부터 기록한다.
 
+## Sales Aggregation
+
+매출은 변경 가능한 `payment.status`가 아니라 append-only 원장을 기준으로 계산한다. 조회 기간은
+요청한 시작일 00:00 이상, 종료일 다음 날 00:00 미만으로 적용해 양 끝 날짜를 모두 포함한다.
+
+- 승인 금액은 `APPROVAL` 합계, 환불 금액은 `REFUND` 합계다.
+- 순매출은 `승인 금액 - 환불 금액`이다.
+- 이벤트·회차 집계는 원장에서 예약과 회차를 거쳐 상품 정보를 연결한다.
+- 결제 수단 집계는 원장에 저장된 PG사와 결제 수단 스냅샷을 함께 묶는다.
+- 합계와 그룹별 금액·건수는 애플리케이션에서 전건을 읽지 않고 DB 집계 쿼리로 계산한다.
+
+관리자 `GET /admin/sales-summary?from=&to=&groupBy=` 조회는 `SALES_VIEW` 권한을 요구하며,
+`groupBy`는 `EVENT`, `SCHEDULE`, `PAYMENT_METHOD` 중 하나다.
+
 ## Operator API
 
 운영자가 스케줄러를 기다리지 않고 상태를 확인·개입하는 관리자 API. 조회는
@@ -536,11 +550,12 @@ PG/로컬 상태 대조는 수동 검토 대기(`manualReviewRequired`) 또는 `
 - `manualReviewRequired` 결제 목록 조회와 단건 PG/로컬 상태 대조(조회 전용)
 - 수동 개입 3종(sync-confirming·retry-finalize·manual-refund)과 사유 포함 감사 로그
 - 승인·환불 append-only 원장, 작업 키·결제/유형 고유 제약과 관리자 원장 조회
+- 기간 합계와 이벤트·회차·결제 수단별 DB 매출 집계 및 관리자 대시보드 API
 
 ### 남아 있는 운영 설계
 
 - 자동 복구에서 이탈한 결제와 보상 취소는 Prometheus 알림 대상으로 연결한다.
-- 매출은 승인·환불 append-only 원장을 기준으로 집계하고, 로컬 결제와 Toss 결제의 단건 대사를 지원한다.
+- 로컬 결제와 Toss 결제의 단건 대사를 지원한다.
 
 구현 우선순위와 다음 작업의 단일 기준은 `docs/todo.md`의 **다음 구현 순서**를 따른다.
 

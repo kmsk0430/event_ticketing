@@ -269,6 +269,35 @@ class SecurityConfigTest {
                 .andExpect(status().isOk());
     }
 
+    @DisplayName("매출 조회 권한이 없는 관리자는 매출 집계를 조회할 수 없다")
+    @Test
+    void viewSales_adminWithoutPermission_isForbidden() throws Exception {
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, Set.of())));
+        String accessToken = jwtTokenProvider
+                .createToken(1L, "admin", MemberRole.ADMIN, Set.of(), 0).accessToken();
+
+        mockMvc.perform(get("/admin/sales-summary")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                        .param("from", "2026-08-01")
+                        .param("to", "2026-08-31"))
+                .andExpect(status().isForbidden());
+    }
+
+    @DisplayName("매출 조회 권한이 있는 관리자는 매출 집계를 조회할 수 있다")
+    @Test
+    void viewSales_adminWithPermission_isAllowed() throws Exception {
+        Set<AdminPermission> permissions = Set.of(AdminPermission.SALES_VIEW);
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, permissions)));
+        String accessToken = jwtTokenProvider
+                .createToken(1L, "admin", MemberRole.ADMIN, permissions, 0).accessToken();
+
+        mockMvc.perform(get("/admin/sales-summary")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                        .param("from", "2026-08-01")
+                        .param("to", "2026-08-31"))
+                .andExpect(status().isOk());
+    }
+
     private Member member(MemberRole role, Set<AdminPermission> permissions) {
         return Member.builder()
                 .loginId("test")
