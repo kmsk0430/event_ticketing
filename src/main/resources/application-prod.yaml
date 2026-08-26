@@ -1,0 +1,82 @@
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    driver-class-name: org.mariadb.jdbc.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:30}
+      minimum-idle: ${DB_POOL_MIN_IDLE:5}
+      connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:5000}
+
+  jpa:
+    open-in-view: false
+    show-sql: false
+    hibernate:
+      # 운영 프로필은 스키마를 변경하지 않고 애플리케이션 시작 시 호환성만 확인한다.
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: false
+      jakarta:
+        persistence:
+          lock:
+            timeout: ${DB_LOCK_TIMEOUT_MS:3000}
+          query:
+            timeout: ${DB_QUERY_TIMEOUT_MS:5000}
+
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD}
+      ssl:
+        enabled: ${REDIS_SSL_ENABLED:true}
+
+app:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS}
+
+server:
+  port: ${PORT:8080}
+  forward-headers-strategy: framework
+  servlet:
+    session:
+      cookie:
+        secure: true
+
+management:
+  server:
+    address: ${MANAGEMENT_ADDRESS:127.0.0.1}
+    port: ${MANAGEMENT_PORT:9091}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: never
+
+jwt:
+  secret: ${JWT_SECRET}
+  access-token-expiration: ${JWT_ACCESS_TOKEN_EXPIRATION:30m}
+  refresh-token-expiration: ${JWT_REFRESH_TOKEN_EXPIRATION:30d}
+  refresh-token-cookie:
+    name: ${JWT_REFRESH_COOKIE_NAME:refreshToken}
+    path: ${JWT_REFRESH_COOKIE_PATH:/api/auth}
+    secure: true
+    same-site: ${JWT_REFRESH_COOKIE_SAME_SITE:Lax}
+
+payment:
+  toss:
+    client-key: ${TOSS_CLIENT_KEY}
+    secret-key: ${TOSS_SECRET_KEY}
+    success-url: ${TOSS_SUCCESS_URL}
+    fail-url: ${TOSS_FAIL_URL}
+    connect-timeout: ${TOSS_CONNECT_TIMEOUT:3s}
+    read-timeout: ${TOSS_READ_TIMEOUT:5s}
+
+logging:
+  level:
+    root: ${ROOT_LOG_LEVEL:INFO}
+    org.hibernate.SQL: WARN

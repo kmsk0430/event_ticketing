@@ -167,6 +167,32 @@ python3 scripts/seed-local.py
 .\gradlew.bat performanceTest
 ```
 
+## Production Profile
+
+`prod` 프로필은 저장소의 로컬 DB 비밀번호나 Toss 테스트 키를 사용하지 않는다. DB·Redis·JWT·Toss·CORS
+값을 환경변수로 주입해야 하며 Hibernate는 `ddl-auto: validate`로 기존 스키마와 엔티티의 호환성만
+확인한다. Flyway 같은 마이그레이션 도구는 실제 운영 배포를 결정할 때 도입한다.
+
+필수 환경변수:
+
+```text
+DB_URL, DB_USERNAME, DB_PASSWORD
+REDIS_HOST, REDIS_PASSWORD
+CORS_ALLOWED_ORIGINS
+JWT_SECRET
+TOSS_CLIENT_KEY, TOSS_SECRET_KEY, TOSS_SUCCESS_URL, TOSS_FAIL_URL
+```
+
+실행 예시:
+
+```bash
+SPRING_PROFILES_ACTIVE=prod java -jar build/libs/event-ticketing-0.0.1-SNAPSHOT.jar
+```
+
+운영 refresh cookie는 항상 `Secure`이며, Actuator는 기본적으로 `127.0.0.1:9091`에 분리된다.
+프록시 또는 모니터링 시스템에서 접근해야 하면 네트워크 접근 통제와 함께 `MANAGEMENT_ADDRESS`,
+`MANAGEMENT_PORT`를 명시한다. 운영 DB 스키마는 애플리케이션 시작 전에 별도로 준비되어 있어야 한다.
+
 ## Request Examples
 
 API 요청 예시는 IntelliJ HTTP Client 대신 터미널에서 바로 실행할 수 있는 curl 기준으로 `http` 디렉터리에 정리합니다.

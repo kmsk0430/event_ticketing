@@ -133,6 +133,10 @@
 
 - `[로컬]` `docker compose -f docker-compose.db.yml up -d`로 MariaDB·Redis 기동 및 health 확인
   — 로컬 완료 2026-08-21, MariaDB 11.4·Redis 8.10.1 healthy, Spring Boot 로그인 세션 저장 확인
+- `[로컬]` `prod` 프로필로 실제 MariaDB·Redis 연결, 스키마 검증, 애플리케이션·관리 포트 분리 확인
+  — 로컬 완료 2026-08-26, `prod` 활성화와 Hibernate `ddl-auto: validate` 기동 성공,
+  애플리케이션 `8280`의 `/api/ping` 200·관리 포트 `9191`의 `/actuator/health` 200 `UP`,
+  health 상세 정보 비공개 확인. `JWT_SECRET` 누락 실행은 JWT 키 생성 단계에서 종료되어 기동되지 않음
 - `[로컬]` Redis AOF·named volume 재시작 데이터 유지 확인
   — 로컬 완료 2026-08-21, 컨테이너 강제 재생성 후 테스트 값 유지·테스트 키 제거
 - `[로컬]` `docker compose -f docker-compose.monitoring.yml up -d`
