@@ -507,6 +507,7 @@ GET  /admin/payments/recovery/targets?status=&minAgeSeconds=  장기 체류 결�
 GET  /admin/payments/recovery/failures?resolved=  실패 이력 목록 (ADMIN)
 GET  /admin/payments/recovery/manual-reviews  수동 검토 대기(manualReviewRequired) 결제 목록 (ADMIN)
 GET  /admin/payments/recovery/{paymentId}/gateway-comparison  단건 PG/로컬 상태 대조 (ADMIN)
+GET  /admin/payments/{paymentId}/reconciliation  일반 결제 단건 PG 대사 (ADMIN)
 ```
 
 PG/로컬 상태 대조는 수동 검토 대기(`manualReviewRequired`) 또는 `CANCEL_FAILED` 결제만 허용하는
@@ -514,6 +515,10 @@ PG/로컬 상태 대조는 수동 검토 대기(`manualReviewRequired`) 또는 `
 여부)를 함께 반환하며, 어떤 상태도 바꾸지 않는다. PG 조회가 실패해도 오류로 끝내지 않고
 `lookupOutcome`(`FOUND`/`NOT_FOUND`/`LOOKUP_UNCERTAIN`/`PAYMENT_KEY_MISSING`)으로 구분해 로컬 상태는
 항상 보여준다. 처리 방향(상태 동기화·확정 재시도·수동 환불) 판단은 운영자에게 남긴다.
+
+일반 단건 대사는 결제 원장 화면에서 선택한 모든 결제에 사용할 수 있는 조회 전용 API다.
+결제키·주문번호·금액과 로컬 결제 상태에 기대되는 PG 상태를 비교해 최종 `matched`를 반환한다.
+복구 대상 제한과 상태 변경 기능은 없으며 `PAYMENT_RECONCILIATION_VIEW` 권한을 별도로 요구한다.
 
 수동 개입 3종은 대조 결과를 본 운영자가 결제를 종결하는 액션이다. 스케줄러 복구와 달리 백오프를
 걸지 않고, 실패하면 실패 이력만 남긴 채 수동 검토 상태를 유지해 운영자가 다음 액션을 고른다.
@@ -551,11 +556,11 @@ PG/로컬 상태 대조는 수동 검토 대기(`manualReviewRequired`) 또는 `
 - 수동 개입 3종(sync-confirming·retry-finalize·manual-refund)과 사유 포함 감사 로그
 - 승인·환불 append-only 원장, 작업 키·결제/유형 고유 제약과 관리자 원장 조회
 - 기간 합계와 이벤트·회차·결제 수단별 DB 매출 집계 및 관리자 대시보드 API
+- 일반 결제의 로컬·Toss 단건 대사와 원장 화면 결과 표시
 
 ### 남아 있는 운영 설계
 
 - 자동 복구에서 이탈한 결제와 보상 취소는 Prometheus 알림 대상으로 연결한다.
-- 로컬 결제와 Toss 결제의 단건 대사를 지원한다.
 
 구현 우선순위와 다음 작업의 단일 기준은 `docs/todo.md`의 **다음 구현 순서**를 따른다.
 

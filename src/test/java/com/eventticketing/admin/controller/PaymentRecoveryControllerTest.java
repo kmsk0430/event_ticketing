@@ -139,6 +139,7 @@ class PaymentRecoveryControllerTest {
                 10000L,
                 PaymentStatus.CANCELING,
                 PaymentProvider.TOSS,
+                "CARD",
                 PaymentCancellationType.USER_REFUND,
                 0,
                 false,
@@ -213,6 +214,7 @@ class PaymentRecoveryControllerTest {
                 10000L,
                 PaymentStatus.APPROVED,
                 PaymentProvider.TOSS,
+                "CARD",
                 null,
                 5,
                 true,
@@ -246,6 +248,7 @@ class PaymentRecoveryControllerTest {
                 10000L,
                 PaymentStatus.APPROVED,
                 PaymentProvider.TOSS,
+                "CARD",
                 null,
                 5,
                 true,
@@ -257,8 +260,8 @@ class PaymentRecoveryControllerTest {
                 ReservationStatus.PAYMENT_PENDING,
                 List.of(),
                 GatewayLookupOutcome.FOUND,
-                new GatewaySnapshot(PaymentGatewayStatus.DONE, "payment-key", "order-1", 10000L, null),
-                new GatewayComparison(true, true, false)
+                new GatewaySnapshot(PaymentGatewayStatus.DONE, "payment-key", "order-1", 10000L, "CARD", null),
+                new GatewayComparison(true, true, false, true, true, false)
         );
         when(paymentRecoveryQueryService.compareWithGateway(10L)).thenReturn(response);
 

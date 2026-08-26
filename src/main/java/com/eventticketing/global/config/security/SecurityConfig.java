@@ -68,6 +68,8 @@ public class SecurityConfig {
                         .hasAuthority(AdminPermission.PAYMENT_RECOVERY_VIEW.name())
                         .requestMatchers(HttpMethod.GET, "/admin/payment-ledger-entries")
                         .hasAuthority(AdminPermission.PAYMENT_LEDGER_VIEW.name())
+                        .requestMatchers(HttpMethod.GET, "/admin/payments/*/reconciliation")
+                        .hasAuthority(AdminPermission.PAYMENT_RECONCILIATION_VIEW.name())
                         .requestMatchers(HttpMethod.GET, "/admin/sales-summary")
                         .hasAuthority(AdminPermission.SALES_VIEW.name())
                         .requestMatchers(HttpMethod.POST, "/admin/venues").hasAuthority(AdminPermission.VENUE_MANAGE.name())

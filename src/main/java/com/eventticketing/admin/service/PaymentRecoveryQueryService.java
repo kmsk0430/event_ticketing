@@ -90,6 +90,21 @@ public class PaymentRecoveryQueryService {
                 .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
         validateGatewayComparisonTarget(payment);
 
+        return compare(payment);
+    }
+
+    /**
+     * 원장이나 결제 조회 화면에서 선택한 일반 결제 한 건을 PG와 대사한다.
+     * 기존 복구용 비교와 달리 상태 제한이 없으며 조회 전용이다.
+     */
+    public PaymentGatewayComparisonResponse reconcile(Long paymentId) {
+        Payment payment = paymentRepository.findOneById(paymentId)
+                .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
+        return compare(payment);
+    }
+
+    private PaymentGatewayComparisonResponse compare(Payment payment) {
+
         ReservationStatus reservationStatus = reservationRepository.findById(payment.getReservationId())
                 .map(Reservation::getStatus)
                 .orElse(null);
@@ -132,14 +147,41 @@ public class PaymentRecoveryQueryService {
                     GatewayLookupOutcome.NOT_FOUND, GatewaySnapshot.from(lookupResult), null);
         }
 
+        boolean paymentKeyMatches = Objects.equals(payment.getPaymentKey(), lookupResult.paymentKey());
+        boolean orderIdMatches = Objects.equals(payment.getOrderId(), lookupResult.orderId());
+        boolean amountMatches = Objects.equals(payment.getAmount(), lookupResult.amount());
+        boolean methodMatches = Objects.equals(
+                payment.getMethod(),
+                lookupResult.methodDetails() == null ? null : lookupResult.methodDetails().method());
+        boolean statusMatches = gatewayStatusMatches(payment.getStatus(), lookupResult.status());
         GatewayComparison comparison = new GatewayComparison(
-                Objects.equals(payment.getPaymentKey(), lookupResult.paymentKey()),
-                Objects.equals(payment.getOrderId(), lookupResult.orderId()),
-                Objects.equals(payment.getAmount(), lookupResult.amount())
+                paymentKeyMatches,
+                orderIdMatches,
+                amountMatches,
+                methodMatches,
+                statusMatches,
+                paymentKeyMatches && orderIdMatches && amountMatches && methodMatches && statusMatches
         );
         return new PaymentGatewayComparisonResponse(
                 local, reservationStatus, unresolvedFailures,
                 GatewayLookupOutcome.FOUND, GatewaySnapshot.from(lookupResult), comparison);
+    }
+
+    private boolean gatewayStatusMatches(PaymentStatus localStatus, PaymentGatewayStatus gatewayStatus) {
+        return switch (localStatus) {
+            case READY -> gatewayStatus == PaymentGatewayStatus.READY;
+            case CONFIRMING -> gatewayStatus == PaymentGatewayStatus.IN_PROGRESS
+                    || gatewayStatus == PaymentGatewayStatus.DONE;
+            case APPROVED, FULFILLMENT_FAILED -> gatewayStatus == PaymentGatewayStatus.DONE;
+            case CANCELING -> gatewayStatus == PaymentGatewayStatus.DONE
+                    || gatewayStatus == PaymentGatewayStatus.CANCELED
+                    || gatewayStatus == PaymentGatewayStatus.PARTIAL_CANCELED;
+            case CANCELED -> gatewayStatus == PaymentGatewayStatus.CANCELED
+                    || gatewayStatus == PaymentGatewayStatus.PARTIAL_CANCELED;
+            case CONFIRM_FAILED -> gatewayStatus == PaymentGatewayStatus.ABORTED
+                    || gatewayStatus == PaymentGatewayStatus.EXPIRED;
+            case CANCEL_FAILED -> gatewayStatus == PaymentGatewayStatus.DONE;
+        };
     }
 
     /**

@@ -298,6 +298,31 @@ class SecurityConfigTest {
                 .andExpect(status().isOk());
     }
 
+    @DisplayName("대사 조회 권한이 없는 관리자는 단건 PG 대사를 실행할 수 없다")
+    @Test
+    void reconcilePayment_adminWithoutPermission_isForbidden() throws Exception {
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, Set.of())));
+        String accessToken = jwtTokenProvider
+                .createToken(1L, "admin", MemberRole.ADMIN, Set.of(), 0).accessToken();
+
+        mockMvc.perform(get("/admin/payments/10/reconciliation")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                .andExpect(status().isForbidden());
+    }
+
+    @DisplayName("대사 조회 권한이 있는 관리자는 단건 PG 대사 API에 접근할 수 있다")
+    @Test
+    void reconcilePayment_adminWithPermission_passesAuthorization() throws Exception {
+        Set<AdminPermission> permissions = Set.of(AdminPermission.PAYMENT_RECONCILIATION_VIEW);
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, permissions)));
+        String accessToken = jwtTokenProvider
+                .createToken(1L, "admin", MemberRole.ADMIN, permissions, 0).accessToken();
+
+        mockMvc.perform(get("/admin/payments/10/reconciliation")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                .andExpect(status().isBadRequest());
+    }
+
     private Member member(MemberRole role, Set<AdminPermission> permissions) {
         return Member.builder()
                 .loginId("test")

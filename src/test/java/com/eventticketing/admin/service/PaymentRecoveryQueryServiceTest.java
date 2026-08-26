@@ -74,6 +74,8 @@ class PaymentRecoveryQueryServiceTest {
         assertThat(response.comparison().paymentKeyMatches()).isTrue();
         assertThat(response.comparison().orderIdMatches()).isTrue();
         assertThat(response.comparison().amountMatches()).isTrue();
+        assertThat(response.comparison().statusMatches()).isTrue();
+        assertThat(response.comparison().matched()).isTrue();
         // 조회 전용 보장: 결제 상태·수동 검토 플래그가 그대로다.
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.APPROVED);
         assertThat(payment.isManualReviewRequired()).isTrue();
@@ -95,6 +97,7 @@ class PaymentRecoveryQueryServiceTest {
         assertThat(response.lookupOutcome()).isEqualTo(GatewayLookupOutcome.FOUND);
         assertThat(response.comparison().amountMatches()).isFalse();
         assertThat(response.comparison().paymentKeyMatches()).isTrue();
+        assertThat(response.comparison().matched()).isFalse();
     }
 
     @DisplayName("PG에 결제가 없으면 NOT_FOUND로 응답하고 비교는 만들지 않는다")
@@ -179,6 +182,41 @@ class PaymentRecoveryQueryServiceTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Only manual review required or CANCEL_FAILED payment can be compared with gateway.");
         verify(paymentGateway, never()).getPayment(any());
+    }
+
+    @DisplayName("일반 승인 결제도 단건 대사에서는 PG와 비교할 수 있다")
+    @Test
+    void reconcile_normalApprovedPayment_allowed() {
+        Payment payment = approvedPayment(10L, 1L, 1L, "payment-key");
+        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(reservationRepository.findById(1L)).thenReturn(Optional.of(paymentPendingReservation()));
+        when(paymentFailureRepository.findTop10ByPaymentIdAndResolvedFalseOrderByCreatedAtDesc(10L))
+                .thenReturn(List.of());
+        when(paymentGateway.getPayment("payment-key"))
+                .thenReturn(new PaymentLookupResult("payment-key", "order-1", 10000L, PaymentGatewayStatus.DONE));
+
+        PaymentGatewayComparisonResponse response = paymentRecoveryQueryService.reconcile(10L);
+
+        assertThat(response.lookupOutcome()).isEqualTo(GatewayLookupOutcome.FOUND);
+        assertThat(response.comparison().statusMatches()).isTrue();
+        assertThat(response.comparison().matched()).isTrue();
+    }
+
+    @DisplayName("로컬 승인 결제가 PG에서 취소 상태면 상태 불일치로 표시한다")
+    @Test
+    void reconcile_approvedButGatewayCanceled_statusMismatch() {
+        Payment payment = approvedPayment(10L, 1L, 1L, "payment-key");
+        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(reservationRepository.findById(1L)).thenReturn(Optional.of(paymentPendingReservation()));
+        when(paymentFailureRepository.findTop10ByPaymentIdAndResolvedFalseOrderByCreatedAtDesc(10L))
+                .thenReturn(List.of());
+        when(paymentGateway.getPayment("payment-key"))
+                .thenReturn(new PaymentLookupResult("payment-key", "order-1", 10000L, PaymentGatewayStatus.CANCELED));
+
+        PaymentGatewayComparisonResponse response = paymentRecoveryQueryService.reconcile(10L);
+
+        assertThat(response.comparison().statusMatches()).isFalse();
+        assertThat(response.comparison().matched()).isFalse();
     }
 
     @DisplayName("존재하지 않는 결제는 PG 대조를 요청할 수 없다")

@@ -36,6 +36,7 @@ public record PaymentGatewayComparisonResponse(
             String paymentKey,
             String orderId,
             Long amount,
+            String method,
             OffsetDateTime approvedAt
     ) {
 
@@ -45,6 +46,7 @@ public record PaymentGatewayComparisonResponse(
                     result.paymentKey(),
                     result.orderId(),
                     result.amount(),
+                    result.methodDetails() == null ? null : result.methodDetails().method(),
                     result.methodDetails() == null ? null : result.methodDetails().approvedAt()
             );
         }
@@ -53,7 +55,10 @@ public record PaymentGatewayComparisonResponse(
     public record GatewayComparison(
             boolean paymentKeyMatches,
             boolean orderIdMatches,
-            boolean amountMatches
+            boolean amountMatches,
+            boolean methodMatches,
+            boolean statusMatches,
+            boolean matched
     ) {
     }
 }
