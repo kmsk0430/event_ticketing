@@ -1,0 +1,9 @@
+# 로컬 브라우저 통합 E2E 전용. local 프로필과 함께 실행해 MariaDB·Redis는 실제로 사용하고,
+# 외부 Toss Payments 호출만 E2ePaymentGateway로 교체한다.
+payment:
+  toss:
+    client-key: test_gck_docs_Ovk5rk1EwkEbP0W43n07xlzm
+
+app:
+  cors:
+    allowed-origins: http://localhost:3101

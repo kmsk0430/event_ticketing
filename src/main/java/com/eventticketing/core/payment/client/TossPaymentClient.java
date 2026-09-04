@@ -11,6 +11,7 @@ import com.eventticketing.core.payment.client.TossCancelRequest;
 import com.eventticketing.core.payment.client.TossConfirmRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -26,6 +27,7 @@ import java.time.Duration;
 import java.util.Base64;
 
 @Component
+@Profile("!e2e")
 public class TossPaymentClient implements PaymentGateway {
 
     private final RestClient restClient;
