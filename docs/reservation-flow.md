@@ -220,6 +220,21 @@ Redis hold key 삭제
 - `core/reservation/ReservationExpireScheduler.java`
 - `core/reservation/ReservationRepository.java`
 
+### Redis와 DB가 어긋나면
+
+선점 상태가 Redis 키와 DB 예약 두 곳에 있으므로 둘이 어긋나는 경우가 생길 수 있다. 방향은 두 가지고, 복구 경로가 서로 다르다.
+
+| 불일치 | 생기는 경우 | 복구 경로 |
+|---|---|---|
+| DB는 `HOLD`인데 Redis 키가 없음 | Redis 재시작·키 유실, TTL이 `holdExpiredAt`보다 먼저 지남 | 다른 사용자가 SET NX에 성공해도 `holdIfAvailable` 조건부 업데이트가 0건이라 실패하고, 예외 처리에서 자기 키를 지운다. 중복 선점도 키 누수도 없다 |
+| Redis 키만 있고 DB 예약이 없음 | SET NX 직후 DB 트랜잭션 전에 프로세스가 죽음, DB 실패 뒤 예외 처리의 키 삭제까지 실패 | TTL(5분)만이 복구 경로다. 만료 스케줄러는 DB `HOLD`만 순회하므로 이 키를 보지 않는다 |
+
+예약 확정 커밋 뒤 `ReservationHoldKeyManager`의 키 삭제가 실패하는 경우도 있지만, 이때 좌석은 이미 `RESERVED`라 남은 키가 다른 선점을 막는 것 외에 영향이 없고 역시 TTL로 사라진다.
+
+능동적으로 두 저장소를 비교해 맞추는 보정 배치는 없다. DB가 진실의 원천이고 Redis는 TTL이 붙은 빠른 1차 게이트라는 역할 분리 위에서, 첫 방향은 DB 조건부 업데이트가 무해하게 만들고 둘째 방향은 최대 5분 좌석 차단을 비용으로 TTL이 푼다. 5분 차단이 허용되지 않는 요구가 생기면 그때 Redis 키를 스캔해 DB와 대조하는 보정을 붙인다.
+
+두 방향 모두 실제 Redis·MariaDB에서 불일치를 인위로 만들어 확인했다. 절차와 결과는 `docs/manual-verification.md`의 "예약·좌석" 항목에 있다.
+
 ## 5. 결제 준비
 
 checkout 페이지에서 사용자가 `결제 준비` 버튼을 누르면 다음 API를 호출한다.
@@ -637,6 +652,7 @@ Toss 결제창에서 success URL로 돌아온 뒤에도 confirm은 인증 API다
 [ ] 좌석 클릭은 선택일 뿐 선점이 아니라는 점
 [ ] 선점은 Redis SET NX와 DB 조건부 업데이트를 모두 통과해야 한다는 점
 [ ] Redis TTL과 Reservation.holdExpiredAt의 역할이 다르다는 점
+[ ] Redis-DB 불일치는 두 방향이고, 한쪽은 DB 조건부 업데이트가 막고 다른 쪽은 TTL만이 푼다는 점
 [ ] ready는 Payment만 만들며 Reservation은 아직 HOLD라는 점
 [ ] confirm 시작 시 PAYMENT_PENDING으로 바꿔 만료 스케줄러를 막는다는 점
 [ ] PG 승인과 내부 예약 확정이 별도 단계라는 점
