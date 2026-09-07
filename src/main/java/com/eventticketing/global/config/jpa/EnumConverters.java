@@ -6,7 +6,7 @@ import com.eventticketing.core.member.MemberRole;
 import com.eventticketing.core.member.MemberStatus;
 import com.eventticketing.core.payment.PaymentCancellationType;
 import com.eventticketing.core.payment.PaymentProvider;
-import com.eventticketing.core.payment.PaymentLedgerEntryType;
+import com.eventticketing.core.payment.ledger.PaymentLedgerEntryType;
 import com.eventticketing.core.payment.PaymentStatus;
 import com.eventticketing.core.payment.failure.PaymentFailureType;
 import com.eventticketing.core.reservation.ReservationStatus;

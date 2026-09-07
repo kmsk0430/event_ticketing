@@ -1,8 +1,8 @@
 package com.eventticketing.admin.dto.payment;
 
 import com.eventticketing.core.payment.PaymentCancellationType;
-import com.eventticketing.core.payment.PaymentLedgerEntry;
-import com.eventticketing.core.payment.PaymentLedgerEntryType;
+import com.eventticketing.core.payment.ledger.PaymentLedgerEntry;
+import com.eventticketing.core.payment.ledger.PaymentLedgerEntryType;
 import com.eventticketing.core.payment.PaymentProvider;
 
 import java.time.LocalDateTime;

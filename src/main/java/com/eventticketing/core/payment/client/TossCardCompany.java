@@ -1,4 +1,4 @@
-package com.eventticketing.core.payment;
+package com.eventticketing.core.payment.client;
 
 import java.util.Arrays;
 import java.util.Map;

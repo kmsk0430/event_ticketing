@@ -1,4 +1,4 @@
-package com.eventticketing.core.payment;
+package com.eventticketing.core.payment.ledger;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
