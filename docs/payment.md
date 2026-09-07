@@ -186,8 +186,7 @@ APPROVED (유지)
 
 ```text
 APPROVED
-  -> FULFILLMENT_FAILED
-  -> CANCELING
+  -> CANCELING (cancellationType = FULFILLMENT_COMPENSATION)
   -> 결제 CANCELED + 예약 CANCELED + 좌석 AVAILABLE
 ```
 
@@ -373,7 +372,6 @@ lease를 소진하기 전에 실패해 즉시 재시도 또는 복구 잡으로 
 READY
 CONFIRMING
 APPROVED
-FULFILLMENT_FAILED
 CANCELING
 CANCELED
 CONFIRM_FAILED
@@ -385,7 +383,6 @@ CANCEL_FAILED
 - `READY`: 결제 준비 완료
 - `CONFIRMING`: PG 승인 처리 중
 - `APPROVED`: PG 결제 승인 완료
-- `FULFILLMENT_FAILED`: 결제는 승인됐지만 내부 예약 확정 실패
 - `CANCELING`: PG 취소 처리 중
 - `CANCELED`: 결제 취소 완료
 - `CONFIRM_FAILED`: PG 승인 실패
@@ -399,19 +396,20 @@ CANCEL_FAILED
         ready()              confirming()          approve()
  (신규) ───────▶ READY ───────────────▶ CONFIRMING ─────────▶ APPROVED ──(정상 끝: 예약 RESERVED)
                   │                         │                     │
-         cancel() │                confirmFail()          fulfillmentFail()
-                  ▼                         ▼                     ▼
-               CANCELED              CONFIRM_FAILED        FULFILLMENT_FAILED
-              (환불/취소 완료)       (승인 실패,             │
-                  ▲                   예약 HOLD 복원)         │ canceling(FULFILLMENT_COMPENSATION)
-                  │                                          ▼
-         cancel() │        canceling(USER_REFUND)         CANCELING ◀── APPROVED (사용자 환불)
-                  └─────────────────────────────────────────  │
-                                              cancelFail()     │
-                                                               ▼
-                                                         CANCEL_FAILED
-                                                       (수동 운영 처리)
+         cancel() │                confirmFail()                  │ canceling(USER_REFUND)          : 사용자 환불
+                  ▼                         ▼                     │ canceling(FULFILLMENT_COMPENSATION): 예약 확정 실패 보상
+               CANCELED              CONFIRM_FAILED               ▼
+              (환불/취소 완료)       (승인 실패,               CANCELING ◀──────────────┐
+                  ▲                   예약 HOLD 복원)              │                     │ canceling() 재개
+                  │              cancel()                          │ cancelFail()        │ (운영자 resume-cancel)
+                  └────────────────────────────────────────────────┤                     │
+                                                                   ▼                     │
+                                                             CANCEL_FAILED ──────────────┘
+                                                           (수동 운영 처리)
 ```
+
+취소 목적은 상태가 아니라 `cancellationType`으로 구분한다. 확정 실패 보상 취소는 `FULFILLMENT_COMPENSATION`,
+사용자 환불은 `USER_REFUND`이며, 마무리 시 예약을 각각 `CANCELED`와 `REFUNDED`로 정리한다.
 
 전이 규칙:
 
@@ -420,8 +418,7 @@ CANCEL_FAILED
 | `confirming()` | READY | CONFIRMING | PG 승인 시작, 중복 승인 잠금 |
 | `approve()` | CONFIRMING | APPROVED | 같은 paymentKey면 멱등 |
 | `confirmFail()` | CONFIRMING | CONFIRM_FAILED | 같은 paymentKey면 멱등 |
-| `fulfillmentFail()` | APPROVED | FULFILLMENT_FAILED | 예약/좌석 확정 실패 |
-| `canceling()` | APPROVED / FULFILLMENT_FAILED / CANCEL_FAILED | CANCELING | `cancellationType` 지정 필수 |
+| `canceling()` | APPROVED / CANCEL_FAILED | CANCELING | `cancellationType` 지정 필수. CANCEL_FAILED에서는 기존 멱등키로 재개 |
 | `cancel()` | READY / CANCELING | CANCELED | 최종 상태 |
 | `cancelFail()` | CANCELING | CANCEL_FAILED | 수동 운영 처리 영역 |
 
@@ -528,7 +525,7 @@ PG/로컬 상태 대조는 수동 검토 대기(`manualReviewRequired`) 또는 `
   상태도 바꾸지 않고 `PG_UNCERTAIN`으로 응답한다.
 - `retry-finalize`: 수동 검토 `APPROVED` + 예약 `PAYMENT_PENDING` 전용. 확정 성공 시 수동 검토를
   종결하고, 실패하면 `FINALIZE_FAILED`로 응답해 운영자가 재시도 또는 수동 환불을 선택한다.
-- `manual-refund`: 수동 검토 `APPROVED`/`FULFILLMENT_FAILED`(재실행 시 보상 `CANCELING` 포함) 전용.
+- `manual-refund`: 수동 검토 `APPROVED`(재실행 시 보상 `CANCELING` 포함) 전용.
   보상 취소(`FULFILLMENT_COMPENSATION`)의 고정 멱등키를 재사용해 중복 실행에도 PG에는 같은 취소
   요청이다. 이미 완료된 건은 기존 결과로 멱등 응답하고, PG 취소 실패는 `CANCEL_FAILED`로 남겨
   resume-cancel 흐름에 접속한다. 예약이 `RESERVED`면 거절하고 일반 환불 API로 안내한다. 사유는
@@ -543,7 +540,7 @@ PG/로컬 상태 대조는 수동 검토 대기(`manualReviewRequired`) 또는 `
 - 취소 응답의 `paymentKey`·`orderId`·`totalAmount`·최종 상태 대조
 - 취소 timeout 후 PG 조회: `CANCELED` 종결, `DONE` 동일 멱등키 재취소, 그 외 상태 유지
 - 예약 확정 transient 오류는 `APPROVED + PAYMENT_PENDING`으로 유지한 뒤 자동 복구
-- 영구 예약 확정 오류는 `FULFILLMENT_FAILED`와 보상 취소로 종결
+- 영구 예약 확정 오류는 보상 취소(`CANCELING`, `FULFILLMENT_COMPENSATION`)로 종결
 - 예약·좌석 확정 DB 커밋 이후 Redis 선점 키 삭제
 - 재시도 횟수·지수 백오프·상한과 `manualReviewRequired` 자동 대상 이탈
 - `CANCEL_FAILED`의 관리자 수동 재개와 관리자 작업 감사 로그
@@ -594,5 +591,8 @@ Toss 상태를 확인한 뒤 저장된 동일 멱등키로 수동 재개한다. 
   복구 루프는 이 건만 건너뛰고(실패 이력·백오프·메트릭 미기록) 나머지를 계속 처리하며, 결과의 `claimLost`로 집계한다.
 - claim은 후보 전체를 일괄로 잡지 않고 각 건을 처리하기 직전에 잡는다. lease 30초가 한 건의 처리 시간만 감당하면 되므로
   PG 장애로 건당 수 초가 걸려도 뒤쪽 건의 lease가 처리 전에 만료되지 않는다.
+- 결제 상태 `FULFILLMENT_FAILED`를 제거했다(2026-09-07). 확정 실패 보상은 APPROVED에서 곧바로
+  CANCELING(`FULFILLMENT_COMPENSATION`)으로 전환하며, 실패 이력 타입 `FULFILLMENT_FAILED`는 그대로 남긴다.
+  구버전 데이터 편입용 `recoverStuckFulfillmentFailures`도 함께 삭제했다.
 - OSIV는 모든 프로필에서 끈다(`spring.jpa.open-in-view: false`). 켜져 있으면 HTTP 요청이 EntityManager 하나를
   공유해 REQUIRES_NEW 상태 전이가 캐시된 엔티티를 받는다. refresh 방어는 설정과 별개로 유지한다.

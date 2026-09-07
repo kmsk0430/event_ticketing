@@ -10,8 +10,6 @@ public enum PaymentStatus {
     // PG 결제 승인이 성공했고 로컬 예약 확정을 진행할 수 있는 상태.
     APPROVED,
 
-    // PG 승인은 성공했지만 예약/좌석 확정이 실패해 보상 취소가 필요한 상태.
-    FULFILLMENT_FAILED,
 
     // PG 취소를 진행 중이며 취소 목적은 cancellationType으로 구분한다.
     CANCELING,

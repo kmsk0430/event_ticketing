@@ -1,6 +1,9 @@
 # 결제 승인·취소·복구 재설계 (Design)
 
 > 상태: 설계 합의용 초안. 일부만 구현됨. 현재 구현 흐름은 `docs/payment.md` 참고.
+>
+> 2026-09-07: 이 문서의 `FULFILLMENT_FAILED` 결제 상태와 `COMPENSATION_PENDING` 예약 상태는 현재 코드에 없다.
+> 확정 실패 보상은 APPROVED에서 CANCELING(`FULFILLMENT_COMPENSATION`)으로 한 트랜잭션에 전환한다. 아래 내용은 설계 기록이다.
 
 이 문서는 결제 승인 이후 로컬 예약 확정, 사용자 환불, 확정 실패 보상 취소와 그 복구를 함께 재설계한다.
 

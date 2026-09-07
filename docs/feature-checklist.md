@@ -128,7 +128,7 @@
 | 30초 lease·UUID token claim | 자동+로컬 | 🟡 | `PaymentTest`, `PaymentRecoveryClaimConcurrencyTest`; 직접 검증2026-09-07 | 유효 lease 차단·만료 후 인계 확인 | 기존 결제14 결함 수정. 결제16/17 두 앱 실패·성공 단일 처리 확인, 장시간 lease 경계는 별도 |
 | 다른 작업자 claim 건 미처리·배치 격리 | 자동 | ✅ | `PaymentRecoveryServiceTest` | 한 건 실패가 배치 중단 안 함 | — |
 | 복구 성공 시 미해결 payment_failure 종결 | 자동 | 🟡 | 설계(`payment.md`) | — | DisplayName에 직접 대응이 없음(L48). 테스트 내용 확인 후 없으면 추가 |
-| FULFILLMENT_FAILED 고아 편입 | 자동 | ✅ | `PaymentRecoveryServiceTest`(과거 FULFILLMENT_FAILED → CANCELING) | 감사 A1 | — |
+| FULFILLMENT_FAILED 고아 편입 | — | 제거 | 2026-09-07 워크리스트 삭제 | 감사 A1 | 확정 실패와 CANCELING 전환이 한 트랜잭션이라 고아 상태가 생기지 않는다. 운영 전이라 과거 데이터 호환 경로도 불필요 |
 | 스케줄러 4종 순차·예외 격리 | 자동 | 🟡 | 구조는 코드에 있음(`PaymentRecoveryScheduler`) | — | 스케줄러 클래스 자체 테스트 없음(서비스 단위만) |
 
 ## 9. 수동 개입·운영 조회·대사

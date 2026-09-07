@@ -1,6 +1,7 @@
 package com.eventticketing.user.service;
 
 import com.eventticketing.core.event.EventScheduleRepository;
+import com.eventticketing.core.payment.PaymentCancellationType;
 import com.eventticketing.core.payment.PaymentFailureClassifier;
 import com.eventticketing.core.payment.PaymentProvider;
 
@@ -116,7 +117,6 @@ public class PaymentService {
                 PaymentStatus.READY,
                 PaymentStatus.CONFIRMING,
                 PaymentStatus.APPROVED,
-                PaymentStatus.FULFILLMENT_FAILED,
                 PaymentStatus.CANCELING,
                 PaymentStatus.CANCEL_FAILED
         );
@@ -234,7 +234,7 @@ public class PaymentService {
             }
 
             Payment cancelingPayment = paymentTransactionService
-                    .markFulfillmentFailedAndCanceling(operation.paymentId());
+                    .markCanceling(operation.paymentId(), PaymentCancellationType.FULFILLMENT_COMPENSATION);
             paymentTransactionService.recordFailure(
                     operation.paymentId(), PaymentFailureType.FULFILLMENT_FAILED, exception);
             cancelAfterFulfillmentFailed(cancelingPayment, exception);

@@ -168,18 +168,10 @@ public class Payment extends BaseEntity {
         this.status = PaymentStatus.CONFIRM_FAILED;
     }
 
-    public void fulfillmentFail() {
-        if (this.status != PaymentStatus.APPROVED) {
-            throw new IllegalStateException("Only approved payment can fail fulfillment.");
-        }
-        this.status = PaymentStatus.FULFILLMENT_FAILED;
-    }
-
     public void canceling(PaymentCancellationType cancellationType) {
         if (this.status != PaymentStatus.APPROVED
-                && this.status != PaymentStatus.FULFILLMENT_FAILED
                 && this.status != PaymentStatus.CANCEL_FAILED) {
-            throw new IllegalStateException("Only approved or failed fulfillment payment can be canceling.");
+            throw new IllegalStateException("Only approved or cancel failed payment can be canceling.");
         }
         if (cancellationType == null) {
             throw new IllegalArgumentException("Payment cancellation type is required.");

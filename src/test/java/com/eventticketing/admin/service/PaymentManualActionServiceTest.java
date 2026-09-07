@@ -345,7 +345,7 @@ class PaymentManualActionServiceTest {
 
         assertThatThrownBy(() -> paymentManualActionService.manualRefund(10L))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Only manual review required APPROVED, FULFILLMENT_FAILED, or compensating CANCELING payment can be manually refunded.");
+                .hasMessage("Only manual review required APPROVED or compensating CANCELING payment can be manually refunded.");
     }
 
     // ---------------------------------------------------------------- fixtures

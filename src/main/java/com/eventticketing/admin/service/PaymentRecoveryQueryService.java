@@ -172,7 +172,7 @@ public class PaymentRecoveryQueryService {
             case READY -> gatewayStatus == PaymentGatewayStatus.READY;
             case CONFIRMING -> gatewayStatus == PaymentGatewayStatus.IN_PROGRESS
                     || gatewayStatus == PaymentGatewayStatus.DONE;
-            case APPROVED, FULFILLMENT_FAILED -> gatewayStatus == PaymentGatewayStatus.DONE;
+            case APPROVED -> gatewayStatus == PaymentGatewayStatus.DONE;
             case CANCELING -> gatewayStatus == PaymentGatewayStatus.DONE
                     || gatewayStatus == PaymentGatewayStatus.CANCELED
                     || gatewayStatus == PaymentGatewayStatus.PARTIAL_CANCELED;
@@ -198,10 +198,9 @@ public class PaymentRecoveryQueryService {
     private void validateRecoveryTargetStatus(PaymentStatus status) {
         if (status != PaymentStatus.CANCELING
                 && status != PaymentStatus.APPROVED
-                && status != PaymentStatus.FULFILLMENT_FAILED
                 && status != PaymentStatus.CANCEL_FAILED) {
             throw new IllegalArgumentException(
-                    "Only CANCELING, APPROVED, FULFILLMENT_FAILED, or CANCEL_FAILED payment can be queried as recovery target.");
+                    "Only CANCELING, APPROVED, or CANCEL_FAILED payment can be queried as recovery target.");
         }
     }
 }

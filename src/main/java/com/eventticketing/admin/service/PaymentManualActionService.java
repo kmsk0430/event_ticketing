@@ -201,11 +201,10 @@ public class PaymentManualActionService {
         boolean resumableCanceling = status == PaymentStatus.CANCELING
                 && payment.getCancellationType() == PaymentCancellationType.FULFILLMENT_COMPENSATION;
         boolean allowedStatus = status == PaymentStatus.APPROVED
-                || status == PaymentStatus.FULFILLMENT_FAILED
                 || resumableCanceling;
         if (!payment.isManualReviewRequired() || !allowedStatus) {
             throw new IllegalArgumentException(
-                    "Only manual review required APPROVED, FULFILLMENT_FAILED, or compensating CANCELING payment can be manually refunded.");
+                    "Only manual review required APPROVED or compensating CANCELING payment can be manually refunded.");
         }
     }
 

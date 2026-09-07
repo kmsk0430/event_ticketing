@@ -436,7 +436,7 @@ class PaymentServiceTest {
                 .thenReturn(new PaymentConfirmResult("payment-key", "order-1", 10000L));
         when(paymentTransactionService.markApproved(10L, "payment-key", null)).thenReturn(approvedPayment);
         doThrow(reservationException).when(paymentReservationFinalizer).finalizeApprovedPayment(10L);
-        when(paymentTransactionService.markFulfillmentFailedAndCanceling(10L)).thenReturn(cancelingPayment);
+        when(paymentTransactionService.markCanceling(10L, PaymentCancellationType.FULFILLMENT_COMPENSATION)).thenReturn(cancelingPayment);
         when(paymentGateway.cancel(eq("payment-key"), eq("Reservation confirmation failed."), any()))
                 .thenReturn(new PaymentCancelResult("payment-key", "order-1", 10000L));
         when(paymentReservationFinalizer.finalizeFulfillmentCompensation(10L)).thenReturn(canceledPayment);
@@ -448,7 +448,7 @@ class PaymentServiceTest {
         ))
                 .isSameAs(reservationException);
 
-        verify(paymentTransactionService).markFulfillmentFailedAndCanceling(10L);
+        verify(paymentTransactionService).markCanceling(10L, PaymentCancellationType.FULFILLMENT_COMPENSATION);
         verify(paymentTransactionService).recordFailure(10L, PaymentFailureType.FULFILLMENT_FAILED, reservationException);
         assertThat(meterRegistry.counter("payment.compensation", "trigger", "confirm").count()).isEqualTo(1);
         verify(paymentGateway).cancel(eq("payment-key"), eq("Reservation confirmation failed."), any());
@@ -471,7 +471,7 @@ class PaymentServiceTest {
                 .thenReturn(new PaymentConfirmResult("payment-key", "order-1", 10000L));
         when(paymentTransactionService.markApproved(10L, "payment-key", null)).thenReturn(approvedPayment);
         doThrow(fulfillmentException).when(paymentReservationFinalizer).finalizeApprovedPayment(10L);
-        when(paymentTransactionService.markFulfillmentFailedAndCanceling(10L)).thenReturn(cancelingPayment);
+        when(paymentTransactionService.markCanceling(10L, PaymentCancellationType.FULFILLMENT_COMPENSATION)).thenReturn(cancelingPayment);
         doThrow(timeout).when(paymentGateway)
                 .cancel(eq("payment-key"), eq("Reservation confirmation failed."), any());
         when(paymentGateway.getPayment("payment-key"))
@@ -482,7 +482,7 @@ class PaymentServiceTest {
                 .isSameAs(fulfillmentException)
                 .satisfies(exception -> assertThat(exception.getSuppressed()).contains(timeout));
 
-        verify(paymentTransactionService).markFulfillmentFailedAndCanceling(10L);
+        verify(paymentTransactionService).markCanceling(10L, PaymentCancellationType.FULFILLMENT_COMPENSATION);
         verify(paymentTransactionService, never()).markCancelFailed(10L);
         verify(paymentTransactionService).recordFailure(
                 10L, PaymentFailureType.GATEWAY_UNCERTAIN, timeout);
@@ -520,7 +520,6 @@ class PaymentServiceTest {
         verify(paymentReservationFinalizer, times(3)).finalizeApprovedPayment(10L);
         verify(paymentTransactionService).recordFailure(10L, PaymentFailureType.FULFILLMENT_FAILED, transientException);
         // 보상 취소 경로로 새지 않는다.
-        verify(paymentTransactionService, never()).markFulfillmentFailed(10L);
         verify(paymentTransactionService, never()).markCanceling(eq(10L), any());
         verify(paymentGateway, never()).cancel(any(), any(), any());
         verify(paymentReservationFinalizer, never()).finalizeFulfillmentCompensation(10L);
@@ -541,7 +540,7 @@ class PaymentServiceTest {
                 .thenReturn(new PaymentConfirmResult("payment-key", "order-1", 10000L));
         when(paymentTransactionService.markApproved(10L, "payment-key", null)).thenReturn(approvedPayment);
         doThrow(reservationException).when(paymentReservationFinalizer).finalizeApprovedPayment(10L);
-        when(paymentTransactionService.markFulfillmentFailedAndCanceling(10L)).thenReturn(cancelingPayment);
+        when(paymentTransactionService.markCanceling(10L, PaymentCancellationType.FULFILLMENT_COMPENSATION)).thenReturn(cancelingPayment);
         when(paymentGateway.cancel(eq("payment-key"), eq("Reservation confirmation failed."), any()))
                 .thenReturn(new PaymentCancelResult("payment-key", "order-1", 10000L));
         doThrow(finalizeException).when(paymentReservationFinalizer).finalizeFulfillmentCompensation(10L);
@@ -554,7 +553,7 @@ class PaymentServiceTest {
                 .isSameAs(reservationException)
                 .satisfies(exception -> assertThat(exception.getSuppressed()).contains(finalizeException));
 
-        verify(paymentTransactionService).markFulfillmentFailedAndCanceling(10L);
+        verify(paymentTransactionService).markCanceling(10L, PaymentCancellationType.FULFILLMENT_COMPENSATION);
         verify(paymentGateway).cancel(eq("payment-key"), eq("Reservation confirmation failed."), any());
         verify(paymentReservationFinalizer).finalizeFulfillmentCompensation(10L);
         verify(paymentTransactionService, never()).markCancelFailed(10L);
