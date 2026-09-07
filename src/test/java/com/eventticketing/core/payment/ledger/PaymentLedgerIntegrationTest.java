@@ -1,4 +1,4 @@
-package com.eventticketing.core.payment;
+package com.eventticketing.core.payment.ledger;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -12,9 +12,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import com.eventticketing.core.payment.ledger.PaymentLedgerEntry;
-import com.eventticketing.core.payment.ledger.PaymentLedgerEntryRepository;
-import com.eventticketing.core.payment.ledger.PaymentLedgerEntryType;
+import com.eventticketing.core.payment.PaymentTransactionService;
+import com.eventticketing.core.payment.PaymentStatus;
+import com.eventticketing.core.payment.Payment;
+import com.eventticketing.core.payment.PaymentProvider;
+import com.eventticketing.core.payment.PaymentRepository;
 
 @ActiveProfiles("test")
 @SpringBootTest

@@ -1,8 +1,6 @@
-package com.eventticketing.core.payment;
+package com.eventticketing.core.payment.recovery;
 
 import com.eventticketing.core.payment.gateway.PaymentGateway;
-import com.eventticketing.core.payment.recovery.PaymentRecoveryResult;
-import com.eventticketing.core.payment.recovery.PaymentRecoveryService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +19,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
+import com.eventticketing.core.payment.PaymentTransactionService;
+import com.eventticketing.core.payment.PaymentStatus;
+import com.eventticketing.core.payment.Payment;
+import com.eventticketing.core.payment.PaymentCancellationType;
+import com.eventticketing.core.payment.PaymentProvider;
+import com.eventticketing.core.payment.PaymentRepository;
 
 /**
  * 처리 중 lease가 만료되어 다른 작업자가 claim을 가져간 건이 복구 배치를 중단시키지 않는지
