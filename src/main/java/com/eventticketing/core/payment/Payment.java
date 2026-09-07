@@ -22,6 +22,7 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.Objects;
 import java.util.UUID;
+import com.eventticketing.core.payment.recovery.PaymentRecoveryClaimLostException;
 
 @Entity
 @Getter

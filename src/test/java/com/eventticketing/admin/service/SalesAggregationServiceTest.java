@@ -8,7 +8,7 @@ import com.eventticketing.core.event.EventSchedule;
 import com.eventticketing.core.event.EventScheduleRepository;
 import com.eventticketing.core.payment.Payment;
 import com.eventticketing.core.payment.PaymentCancellationType;
-import com.eventticketing.core.payment.PaymentLedgerRecorder;
+import com.eventticketing.core.payment.ledger.PaymentLedgerRecorder;
 import com.eventticketing.core.payment.PaymentProvider;
 import com.eventticketing.core.payment.PaymentRepository;
 import com.eventticketing.core.payment.gateway.PaymentMethodDetails;

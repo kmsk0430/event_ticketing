@@ -5,7 +5,6 @@ import com.eventticketing.core.payment.PaymentMetrics;
 import com.eventticketing.core.payment.PaymentCancellationType;
 import com.eventticketing.core.payment.PaymentCancellationGatewayService;
 import com.eventticketing.core.payment.PaymentProvider;
-import com.eventticketing.core.payment.PaymentRecoveryClaimLostException;
 import com.eventticketing.core.payment.PaymentRepository;
 import com.eventticketing.core.payment.PaymentStatus;
 import com.eventticketing.core.payment.PaymentTransactionService;

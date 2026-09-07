@@ -3,7 +3,7 @@ package com.eventticketing.user.dto.payment;
 import com.eventticketing.core.payment.Payment;
 import com.eventticketing.core.payment.PaymentProvider;
 import com.eventticketing.core.payment.PaymentStatus;
-import com.eventticketing.core.payment.TossCardCompany;
+import com.eventticketing.core.payment.client.TossCardCompany;
 import com.eventticketing.core.venue.VenueSeatType;
 import com.eventticketing.user.dto.reservation.ReservationDisplay;
 

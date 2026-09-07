@@ -2,7 +2,7 @@ package com.eventticketing.admin.controller;
 
 import com.eventticketing.admin.dto.payment.PaymentLedgerEntryResponse;
 import com.eventticketing.admin.service.PaymentLedgerQueryService;
-import com.eventticketing.core.payment.PaymentLedgerEntryType;
+import com.eventticketing.core.payment.ledger.PaymentLedgerEntryType;
 import com.eventticketing.global.response.ApiResponse;
 import com.eventticketing.global.response.PageResponse;
 import lombok.RequiredArgsConstructor;

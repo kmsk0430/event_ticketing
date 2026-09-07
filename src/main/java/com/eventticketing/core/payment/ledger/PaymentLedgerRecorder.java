@@ -1,7 +1,8 @@
-package com.eventticketing.core.payment;
+package com.eventticketing.core.payment.ledger;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import com.eventticketing.core.payment.Payment;
 
 @Component
 @RequiredArgsConstructor

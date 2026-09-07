@@ -1,8 +1,8 @@
 package com.eventticketing.admin.service;
 
 import com.eventticketing.admin.dto.payment.PaymentLedgerEntryResponse;
-import com.eventticketing.core.payment.PaymentLedgerEntryRepository;
-import com.eventticketing.core.payment.PaymentLedgerEntryType;
+import com.eventticketing.core.payment.ledger.PaymentLedgerEntryRepository;
+import com.eventticketing.core.payment.ledger.PaymentLedgerEntryType;
 import com.eventticketing.global.response.PageResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;

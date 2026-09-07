@@ -1,4 +1,4 @@
-package com.eventticketing.core.payment;
+package com.eventticketing.core.payment.ledger;
 
 import com.eventticketing.global.config.jpa.BaseEntity;
 import com.eventticketing.global.config.jpa.EnumConverters;
@@ -15,6 +15,9 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.Immutable;
+import com.eventticketing.core.payment.Payment;
+import com.eventticketing.core.payment.PaymentCancellationType;
+import com.eventticketing.core.payment.PaymentProvider;
 
 @Entity
 @Immutable

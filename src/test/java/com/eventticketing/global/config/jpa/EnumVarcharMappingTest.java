@@ -3,7 +3,7 @@ package com.eventticketing.global.config.jpa;
 import com.eventticketing.core.admin.AdminAuditLog;
 import com.eventticketing.core.member.Member;
 import com.eventticketing.core.payment.Payment;
-import com.eventticketing.core.payment.PaymentLedgerEntry;
+import com.eventticketing.core.payment.ledger.PaymentLedgerEntry;
 import com.eventticketing.core.payment.failure.PaymentFailure;
 import com.eventticketing.core.reservation.Reservation;
 import com.eventticketing.core.scheduleseat.ScheduleSeat;

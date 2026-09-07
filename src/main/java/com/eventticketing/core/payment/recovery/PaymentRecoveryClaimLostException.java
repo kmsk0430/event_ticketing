@@ -1,4 +1,4 @@
-package com.eventticketing.core.payment;
+package com.eventticketing.core.payment.recovery;
 
 /**
  * 복구 결과를 기록하려는 시점에 이 작업자의 claim이 더 이상 유효하지 않은 경우다.
