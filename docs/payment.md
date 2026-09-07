@@ -579,3 +579,14 @@ Toss 상태를 확인한 뒤 저장된 동일 멱등키로 수동 재개한다. 
 - `EXPIRED`: 선점 시간이 지나 자동 해제됨
 - `CANCELED`: 결제 전 취소 또는 보상 취소로 선점 해제됨
 - `REFUNDED`: 결제 후 환불 완료
+
+
+### 2026-09-07 검증 결함 보강
+
+- ready는 회차 및 상위 이벤트가 활성일 때만 허용한다. 기존 HOLD도 다시 검사한다.
+- 202는 CONFIRMING 또는 APPROVED일 수 있다. 화면은 결제 상세와 예약 상태를 조회하며,
+  승인 불명확·조회 오류·대기 제한 경과를 결제 성공으로 표시하지 않는다.
+- 복구 상태 전이의 행 락 획득 후 EntityManager.refresh로 OSIV 후보 캐시를 갱신한다.
+  선점 시 최소 나이/nextRecoveryAt, 상태, 수동 검토, lease, APPROVED의 PAYMENT_PENDING 예약을 재확인한다.
+  실패 횟수 갱신과 성공 처리도 최신 token 소유권 검증 뒤 수행한다.
+- 실제 두 인스턴스 실패/성공 복구 결과는 `direct-verification-20260907.md`의 수정 후 재검증 절을 따른다.

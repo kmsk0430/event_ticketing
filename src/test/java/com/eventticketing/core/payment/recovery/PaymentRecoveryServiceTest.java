@@ -73,7 +73,7 @@ class PaymentRecoveryServiceTest {
         paymentCancellationGatewayService = new PaymentCancellationGatewayService(paymentGateway);
         ReflectionTestUtils.setField(
                 paymentRecoveryService, "paymentCancellationGatewayService", paymentCancellationGatewayService);
-        lenient().when(paymentTransactionService.claimRecovery(any(), any(), anyString(), any()))
+        lenient().when(paymentTransactionService.claimRecovery(any(), any(), anyString(), any(), any()))
                 .thenReturn(true);
     }
 
@@ -107,7 +107,7 @@ class PaymentRecoveryServiceTest {
         when(paymentRepository.findRecoverable(
                 eq(PaymentStatus.CANCELING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(cancelingPayment));
-        when(paymentTransactionService.claimRecovery(eq(10L), eq(PaymentStatus.CANCELING), anyString(), any()))
+        when(paymentTransactionService.claimRecovery(eq(10L), eq(PaymentStatus.CANCELING), anyString(), any(), any()))
                 .thenReturn(false);
 
         PaymentRecoveryResult result = paymentRecoveryService.recoverStuckCancelations(Duration.ZERO);

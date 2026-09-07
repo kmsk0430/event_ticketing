@@ -48,6 +48,11 @@ class PaymentReadyConcurrencyTest {
     @Autowired
     private ScheduleSeatRepository scheduleSeatRepository;
 
+    @Autowired
+    private com.eventticketing.core.event.EventRepository events;
+    @Autowired
+    private com.eventticketing.core.event.EventScheduleRepository schedules;
+
     @DisplayName("동일 예약의 동시 결제 준비 요청은 한 결제만 만들고 같은 결과를 반환한다")
     @Test
     void concurrentReady_createsSinglePayment() throws InterruptedException {
@@ -55,8 +60,11 @@ class PaymentReadyConcurrencyTest {
         reservationRepository.deleteAllInBatch();
         scheduleSeatRepository.deleteAllInBatch();
 
-        ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(1L, "READY-A1", 12000L));
-        Reservation reservation = reservationRepository.save(Reservation.hold(1L, 1L, scheduleSeat.getId()));
+        var event = events.save(com.eventticketing.core.event.Event.create("ready concurrency", 1L));
+        var now = java.time.LocalDateTime.now();
+        var schedule = schedules.save(com.eventticketing.core.event.EventSchedule.create(event.getId(), now.plusDays(1), now.plusDays(2)));
+        ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "READY-A1", 12000L));
+        Reservation reservation = reservationRepository.save(Reservation.hold(1L, schedule.getId(), scheduleSeat.getId()));
 
         ExecutorService executor = Executors.newFixedThreadPool(2);
         CountDownLatch ready = new CountDownLatch(2);

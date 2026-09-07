@@ -339,7 +339,7 @@ public class PaymentRecoveryService {
 
     private List<PaymentRecoveryClaim> claimRecoverable(PaymentStatus status, Duration minAge) {
         return findRecoverable(status, minAge).stream()
-                .map(payment -> claim(payment, status))
+                .map(payment -> claim(payment, status, minAge))
                 .filter(java.util.Objects::nonNull)
                 .toList();
     }
@@ -356,15 +356,15 @@ public class PaymentRecoveryService {
 
     private List<PaymentRecoveryClaim> claimRecoverableApproved(Duration minAge) {
         return findRecoverableApproved(minAge).stream()
-                .map(payment -> claim(payment, PaymentStatus.APPROVED))
+                .map(payment -> claim(payment, PaymentStatus.APPROVED, minAge))
                 .filter(java.util.Objects::nonNull)
                 .toList();
     }
 
-    private PaymentRecoveryClaim claim(Payment payment, PaymentStatus expectedStatus) {
+    private PaymentRecoveryClaim claim(Payment payment, PaymentStatus expectedStatus, Duration minAge) {
         String token = UUID.randomUUID().toString();
         boolean claimed = paymentTransactionService.claimRecovery(
-                payment.getId(), expectedStatus, token, RECOVERY_LEASE_DURATION);
+                payment.getId(), expectedStatus, token, RECOVERY_LEASE_DURATION, minAge);
         return claimed ? new PaymentRecoveryClaim(payment, token) : null;
     }
 

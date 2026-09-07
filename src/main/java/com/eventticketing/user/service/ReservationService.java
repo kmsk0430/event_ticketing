@@ -49,7 +49,7 @@ public class ReservationService {
      * docs/seat-hold-benchmark.md). 선점 승자만 DB 트랜잭션(좌석 전이 + 예약 저장)을 연다.
      */
     public ReservationResponse holdWithRedis(Long memberId, ReservationHoldRequest request) {
-        if (!eventScheduleRepository.existsByIdAndActiveTrue(request.scheduleId())) {
+        if (!eventScheduleRepository.existsBookableById(request.scheduleId())) {
             throw new IllegalArgumentException("Event schedule not found.");
         }
         String holdKey = holdKey(request.scheduleId(), request.scheduleSeatId());

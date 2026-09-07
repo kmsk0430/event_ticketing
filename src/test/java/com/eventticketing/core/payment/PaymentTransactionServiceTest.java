@@ -35,6 +35,9 @@ class PaymentTransactionServiceTest {
     @Mock
     private PaymentLedgerRecorder paymentLedgerRecorder;
 
+    @Mock
+    private jakarta.persistence.EntityManager entityManager;
+
     @DisplayName("승인 시작은 결제를 CONFIRMING으로 바꾸고 예약을 PAYMENT_PENDING으로 보호한다")
     @Test
     void startConfirm_marksPaymentPending() {
@@ -43,7 +46,7 @@ class PaymentTransactionServiceTest {
                 paymentRepository,
                 reservationRepository,
                 paymentFailureRepository,
-                paymentLedgerRecorder
+                paymentLedgerRecorder, entityManager
         );
         Payment payment = Payment.ready(1L, 2L, "order-1", 10000L, PaymentProvider.TOSS);
         ReflectionTestUtils.setField(payment, "id", 10L);
@@ -244,6 +247,6 @@ class PaymentTransactionServiceTest {
 
     private PaymentTransactionService service() {
         return new PaymentTransactionService(
-                paymentRepository, reservationRepository, paymentFailureRepository, paymentLedgerRecorder);
+                paymentRepository, reservationRepository, paymentFailureRepository, paymentLedgerRecorder, entityManager);
     }
 }

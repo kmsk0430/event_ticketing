@@ -84,6 +84,9 @@ class PaymentServiceTest {
     @Mock
     private ScheduleSeatRepository scheduleSeatRepository;
 
+    @Mock
+    private com.eventticketing.core.event.EventScheduleRepository eventScheduleRepository;
+
     private PaymentService paymentService;
     private PaymentQueryService paymentQueryService;
 
@@ -91,6 +94,7 @@ class PaymentServiceTest {
 
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(eventScheduleRepository.existsBookableById(any())).thenReturn(true);
         meterRegistry = new SimpleMeterRegistry();
         paymentCancellationGatewayService = new PaymentCancellationGatewayService(paymentGateway);
         paymentService = new PaymentService(
@@ -101,7 +105,7 @@ class PaymentServiceTest {
                 paymentCancellationGatewayService,
                 paymentTransactionService,
                 scheduleSeatRepository,
-                new PaymentMetrics(meterRegistry)
+                new PaymentMetrics(meterRegistry), eventScheduleRepository
         );
         paymentQueryService = new PaymentQueryService(
                 paymentRepository,
@@ -111,6 +115,17 @@ class PaymentServiceTest {
         ReflectionTestUtils.setField(paymentService, "tossClientKey", "test_ck_sample");
         ReflectionTestUtils.setField(paymentService, "tossSuccessUrl", "http://localhost/success");
         ReflectionTestUtils.setField(paymentService, "tossFailUrl", "http://localhost/fail");
+    }
+
+    @Test
+    @DisplayName("비활성 상품의 기존 HOLD는 결제 준비를 거절한다")
+    void ready_inactiveProduct() {
+        when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L))
+                .thenReturn(Optional.of(holdReservation(1L, 1L)));
+        when(eventScheduleRepository.existsBookableById(any())).thenReturn(false);
+        assertThatThrownBy(() -> paymentService.ready(1L, new PaymentReadyRequest(1L)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("Event schedule not found.");
+        verify(paymentRepository, never()).save(any());
     }
 
     @DisplayName("Toss 결제 준비에 성공한다")

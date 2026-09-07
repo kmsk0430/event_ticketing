@@ -1,6 +1,8 @@
 package com.eventticketing.core.event;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
@@ -20,4 +22,10 @@ public interface EventScheduleRepository extends JpaRepository<EventSchedule, Lo
     boolean existsByEventId(Long eventId);
 
     boolean existsByIdAndActiveTrue(Long id);
+
+    @Query("""
+            select (count(s) > 0) from EventSchedule s, Event e
+            where s.id = :id and s.eventId = e.id and s.active = true and e.active = true
+            """)
+    boolean existsBookableById(@Param("id") Long id);
 }
