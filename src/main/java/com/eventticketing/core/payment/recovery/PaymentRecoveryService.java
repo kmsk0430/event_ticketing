@@ -258,7 +258,7 @@ public class PaymentRecoveryService {
     private void compensateApprovedPayment(Payment payment, RuntimeException cause) {
         paymentMetrics.compensated("recovery");
         Payment cancelingPayment = paymentTransactionService
-                .markFulfillmentFailedAndCanceling(payment.getId());
+                .markCanceling(payment.getId(), PaymentCancellationType.FULFILLMENT_COMPENSATION);
         paymentTransactionService.recordFailure(payment.getId(), PaymentFailureType.FULFILLMENT_FAILED, cause);
         try {
             paymentCancellationGatewayService.cancel(

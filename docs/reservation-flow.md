@@ -268,7 +268,6 @@ Content-Type: application/json
 READY
 CONFIRMING
 APPROVED
-FULFILLMENT_FAILED
 CANCELING
 CANCEL_FAILED
 ```
@@ -571,8 +570,7 @@ Payment APPROVED (유지) + Reservation PAYMENT_PENDING (유지)
 
 ```text
 Payment APPROVED
-  → FULFILLMENT_FAILED
-  → CANCELING
+  → CANCELING (cancellationType = FULFILLMENT_COMPENSATION)
   → Toss 결제 취소
   → Payment CANCELED
   → Reservation CANCELED

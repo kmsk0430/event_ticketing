@@ -144,14 +144,6 @@ public class PaymentTransactionService {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public Payment markFulfillmentFailedAndCanceling(Long paymentId) {
-        Payment payment = findPaymentForUpdate(paymentId);
-        payment.fulfillmentFail();
-        payment.canceling(PaymentCancellationType.FULFILLMENT_COMPENSATION);
-        return payment;
-    }
-
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Payment markCanceling(Long paymentId, PaymentCancellationType cancellationType) {
         Payment payment = findPaymentForUpdate(paymentId);
         payment.canceling(cancellationType);

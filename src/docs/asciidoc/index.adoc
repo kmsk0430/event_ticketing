@@ -354,7 +354,6 @@ operation::payment-detail[snippets='curl-request,http-request,http-response']
 |`CONFIRMING` |PG 승인 처리 중
 |`APPROVED` |PG 승인 완료
 |`CONFIRM_FAILED` |PG 승인 실패
-|`FULFILLMENT_FAILED` |PG 승인 후 내부 예약 확정 실패
 |`CANCELING` |PG 취소 처리 중
 |`CANCELED` |PG 취소 완료
 |`CANCEL_FAILED` |PG 취소 실패

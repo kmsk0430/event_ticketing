@@ -402,7 +402,7 @@ class PaymentRecoveryServiceTest {
                 eq(ReservationStatus.PAYMENT_PENDING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(approvedPayment));
         doThrow(finalizeException).when(paymentReservationFinalizer).finalizeApprovedPayment(10L);
-        when(paymentTransactionService.markFulfillmentFailedAndCanceling(10L)).thenReturn(cancelingPayment);
+        when(paymentTransactionService.markCanceling(10L, PaymentCancellationType.FULFILLMENT_COMPENSATION)).thenReturn(cancelingPayment);
         when(paymentGateway.cancel(eq("payment-key"), eq("Approved payment recovery compensation."), any()))
                 .thenReturn(new PaymentCancelResult("payment-key", "order-1", 10000L));
 
@@ -413,7 +413,7 @@ class PaymentRecoveryServiceTest {
         assertThat(result.scanned()).isEqualTo(1);
         assertThat(result.recovered()).isEqualTo(1);
         assertThat(result.failed()).isZero();
-        verify(paymentTransactionService).markFulfillmentFailedAndCanceling(10L);
+        verify(paymentTransactionService).markCanceling(10L, PaymentCancellationType.FULFILLMENT_COMPENSATION);
         verify(paymentTransactionService).recordFailure(10L, PaymentFailureType.FULFILLMENT_FAILED, finalizeException);
         verify(paymentGateway).cancel(eq("payment-key"), eq("Approved payment recovery compensation."), any());
         verify(paymentReservationFinalizer).finalizeFulfillmentCompensation(10L);
@@ -432,7 +432,7 @@ class PaymentRecoveryServiceTest {
                 eq(ReservationStatus.PAYMENT_PENDING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(approvedPayment));
         doThrow(finalizeException).when(paymentReservationFinalizer).finalizeApprovedPayment(10L);
-        when(paymentTransactionService.markFulfillmentFailedAndCanceling(10L)).thenReturn(cancelingPayment);
+        when(paymentTransactionService.markCanceling(10L, PaymentCancellationType.FULFILLMENT_COMPENSATION)).thenReturn(cancelingPayment);
         doThrow(gatewayException).when(paymentGateway)
                 .cancel(eq("payment-key"), eq("Approved payment recovery compensation."), any());
 
