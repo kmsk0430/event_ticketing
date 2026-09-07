@@ -590,3 +590,9 @@ Toss 상태를 확인한 뒤 저장된 동일 멱등키로 수동 재개한다. 
   선점 시 최소 나이/nextRecoveryAt, 상태, 수동 검토, lease, APPROVED의 PAYMENT_PENDING 예약을 재확인한다.
   실패 횟수 갱신과 성공 처리도 최신 token 소유권 검증 뒤 수행한다.
 - 실제 두 인스턴스 실패/성공 복구 결과는 `direct-verification-20260907.md`의 수정 후 재검증 절을 따른다.
+- 처리 중 lease가 만료되어 다른 작업자가 claim을 가져간 건은 `PaymentRecoveryClaimLostException`으로 구분한다.
+  복구 루프는 이 건만 건너뛰고(실패 이력·백오프·메트릭 미기록) 나머지를 계속 처리하며, 결과의 `claimLost`로 집계한다.
+- claim은 후보 전체를 일괄로 잡지 않고 각 건을 처리하기 직전에 잡는다. lease 30초가 한 건의 처리 시간만 감당하면 되므로
+  PG 장애로 건당 수 초가 걸려도 뒤쪽 건의 lease가 처리 전에 만료되지 않는다.
+- OSIV는 모든 프로필에서 끈다(`spring.jpa.open-in-view: false`). 켜져 있으면 HTTP 요청이 EntityManager 하나를
+  공유해 REQUIRES_NEW 상태 전이가 캐시된 엔티티를 받는다. refresh 방어는 설정과 별개로 유지한다.

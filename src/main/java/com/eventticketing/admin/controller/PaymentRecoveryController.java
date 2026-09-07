@@ -59,8 +59,8 @@ public class PaymentRecoveryController {
                 .recoverStuckCancelations(Duration.ofSeconds(minAgeSeconds));
         adminAuditService.recordPaymentRecovery(
                 principal.memberId(),
-                "minAgeSeconds=%d,scanned=%d,recovered=%d,failed=%d".formatted(
-                        minAgeSeconds, result.scanned(), result.recovered(), result.failed())
+                "minAgeSeconds=%d,scanned=%d,recovered=%d,failed=%d,claimLost=%d".formatted(
+                        minAgeSeconds, result.scanned(), result.recovered(), result.failed(), result.claimLost())
         );
         return ApiResponse.ok(result);
     }

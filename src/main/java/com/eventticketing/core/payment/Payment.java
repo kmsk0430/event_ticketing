@@ -250,7 +250,7 @@ public class Payment extends BaseEntity {
 
     public void validateRecoveryClaim(String token) {
         if (!Objects.equals(this.recoveryToken, token)) {
-            throw new IllegalStateException("Payment recovery claim is not owned by this worker.");
+            throw new PaymentRecoveryClaimLostException("Payment recovery claim is not owned by this worker.");
         }
     }
 

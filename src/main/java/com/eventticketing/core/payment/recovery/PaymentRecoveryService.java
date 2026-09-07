@@ -5,6 +5,7 @@ import com.eventticketing.core.payment.PaymentCancellationType;
 import com.eventticketing.core.payment.PaymentFailureClassifier;
 import com.eventticketing.core.payment.PaymentMetrics;
 import com.eventticketing.core.payment.PaymentCancellationGatewayService;
+import com.eventticketing.core.payment.PaymentRecoveryClaimLostException;
 import com.eventticketing.core.payment.PaymentRepository;
 import com.eventticketing.core.payment.PaymentReservationFinalizer;
 import com.eventticketing.core.payment.PaymentTransactionService;
@@ -65,56 +66,54 @@ public class PaymentRecoveryService {
      * PG 승인 결과가 불명확한 채 CONFIRMING에 멈춘 결제를 PG 조회로 복구한다.
      */
     public PaymentRecoveryResult recoverStuckConfirmings(Duration minAge) {
-        List<PaymentRecoveryClaim> stuck = claimRecoverable(PaymentStatus.CONFIRMING, minAge);
+        return recoverCandidates(
+                findRecoverable(PaymentStatus.CONFIRMING, minAge), PaymentStatus.CONFIRMING, minAge,
+                this::recoverConfirmingClaim);
+    }
 
-        int recovered = 0;
-        int failed = 0;
-        for (PaymentRecoveryClaim claim : stuck) {
-            Payment payment = claim.payment();
-            try {
-                if (payment.getPaymentKey() == null || payment.getPaymentKey().isBlank()) {
-                    throw new IllegalStateException("Confirming payment key is required.");
-                }
-
-                PaymentLookupResult lookupResult = paymentGateway.getPayment(payment.getPaymentKey());
-                if (lookupResult.isApproved()) {
-                    recoverApprovedConfirming(payment, lookupResult);
-                    markRecovered(payment, claim.token());
-                    recovered++;
-                    continue;
-                }
-
-                if (lookupResult.isFailedOrNotFound()) {
-                    failConfirming(payment);
-                    markRecovered(payment, claim.token());
-                    recovered++;
-                    continue;
-                }
-
-                // 승인 여부 불명확: 상태를 유지하고 백오프 후 재시도한다.
-                paymentTransactionService.recordFailure(
-                        payment.getId(),
-                        PaymentFailureType.GATEWAY_UNCERTAIN,
-                        new PaymentGatewayUncertainException(
-                                "Payment gateway lookup status is uncertain: " + lookupResult.status(), null)
-                );
-                scheduleBackoff(payment, claim.token());
-                failed++;
-            } catch (RuntimeException exception) {
-                log.warn("Failed to recover confirming payment {} (reservation {}).",
-                        payment.getId(), payment.getReservationId(), exception);
-                if (exception instanceof PaymentGatewayUncertainException) {
-                    paymentTransactionService.recordFailure(
-                            payment.getId(), PaymentFailureType.GATEWAY_UNCERTAIN, exception);
-                } else {
-                    recordRecoveryFailure(payment, exception);
-                }
-                scheduleBackoff(payment, claim.token());
-                failed++;
+    private boolean recoverConfirmingClaim(PaymentRecoveryClaim claim) {
+        Payment payment = claim.payment();
+        try {
+            if (payment.getPaymentKey() == null || payment.getPaymentKey().isBlank()) {
+                throw new IllegalStateException("Confirming payment key is required.");
             }
-        }
 
-        return new PaymentRecoveryResult(stuck.size(), recovered, failed);
+            PaymentLookupResult lookupResult = paymentGateway.getPayment(payment.getPaymentKey());
+            if (lookupResult.isApproved()) {
+                recoverApprovedConfirming(payment, lookupResult);
+                markRecovered(payment, claim.token());
+                return true;
+            }
+
+            if (lookupResult.isFailedOrNotFound()) {
+                failConfirming(payment);
+                markRecovered(payment, claim.token());
+                return true;
+            }
+
+            // 승인 여부 불명확: 상태를 유지하고 백오프 후 재시도한다.
+            paymentTransactionService.recordFailure(
+                    payment.getId(),
+                    PaymentFailureType.GATEWAY_UNCERTAIN,
+                    new PaymentGatewayUncertainException(
+                            "Payment gateway lookup status is uncertain: " + lookupResult.status(), null)
+            );
+            scheduleBackoff(payment, claim.token());
+            return false;
+        } catch (PaymentRecoveryClaimLostException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            log.warn("Failed to recover confirming payment {} (reservation {}).",
+                    payment.getId(), payment.getReservationId(), exception);
+            if (exception instanceof PaymentGatewayUncertainException) {
+                paymentTransactionService.recordFailure(
+                        payment.getId(), PaymentFailureType.GATEWAY_UNCERTAIN, exception);
+            } else {
+                recordRecoveryFailure(payment, exception);
+            }
+            scheduleBackoff(payment, claim.token());
+            return false;
+        }
     }
 
     /**
@@ -122,26 +121,26 @@ public class PaymentRecoveryService {
      *               않도록 스케줄러와 운영 API 모두 양수 값을 권장한다.
      */
     public PaymentRecoveryResult recoverStuckCancelations(Duration minAge) {
-        List<PaymentRecoveryClaim> stuck = claimRecoverable(PaymentStatus.CANCELING, minAge);
+        return recoverCandidates(
+                findRecoverable(PaymentStatus.CANCELING, minAge), PaymentStatus.CANCELING, minAge,
+                this::recoverCancelationClaim);
+    }
 
-        int recovered = 0;
-        int failed = 0;
-        for (PaymentRecoveryClaim claim : stuck) {
-            Payment payment = claim.payment();
-            try {
-                recoverCancelation(payment);
-                markRecovered(payment, claim.token());
-                recovered++;
-            } catch (RuntimeException exception) {
-                // 한 건 실패가 배치 전체를 막지 않도록 격리한다. 백오프 후 재시도하고, 상한 초과 시 CANCEL_FAILED로 이탈한다.
-                log.warn("Failed to recover canceling payment {} (reservation {}).",
-                        payment.getId(), payment.getReservationId(), exception);
-                scheduleBackoff(payment, claim.token());
-                failed++;
-            }
+    private boolean recoverCancelationClaim(PaymentRecoveryClaim claim) {
+        Payment payment = claim.payment();
+        try {
+            recoverCancelation(payment);
+            markRecovered(payment, claim.token());
+            return true;
+        } catch (PaymentRecoveryClaimLostException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            // 한 건 실패가 배치 전체를 막지 않도록 격리한다. 백오프 후 재시도하고, 상한 초과 시 CANCEL_FAILED로 이탈한다.
+            log.warn("Failed to recover canceling payment {} (reservation {}).",
+                    payment.getId(), payment.getReservationId(), exception);
+            scheduleBackoff(payment, claim.token());
+            return false;
         }
-
-        return new PaymentRecoveryResult(stuck.size(), recovered, failed);
     }
 
     /**
@@ -149,27 +148,27 @@ public class PaymentRecoveryService {
      * 보상 취소 흐름으로 편입한다. 현재 신규 흐름은 실패 기록과 CANCELING 전이를 한 트랜잭션으로 묶는다.
      */
     public PaymentRecoveryResult recoverStuckFulfillmentFailures(Duration minAge) {
-        List<PaymentRecoveryClaim> stuck = claimRecoverable(PaymentStatus.FULFILLMENT_FAILED, minAge);
+        return recoverCandidates(
+                findRecoverable(PaymentStatus.FULFILLMENT_FAILED, minAge), PaymentStatus.FULFILLMENT_FAILED, minAge,
+                this::recoverFulfillmentFailureClaim);
+    }
 
-        int recovered = 0;
-        int failed = 0;
-        for (PaymentRecoveryClaim claim : stuck) {
-            Payment payment = claim.payment();
-            try {
-                Payment cancelingPayment = paymentTransactionService.markCanceling(
-                        payment.getId(), PaymentCancellationType.FULFILLMENT_COMPENSATION);
-                recoverCancelation(cancelingPayment);
-                markRecovered(cancelingPayment, claim.token());
-                recovered++;
-            } catch (RuntimeException exception) {
-                log.warn("Failed to recover fulfillment failed payment {} (reservation {}).",
-                        payment.getId(), payment.getReservationId(), exception);
-                scheduleBackoff(payment, claim.token());
-                failed++;
-            }
+    private boolean recoverFulfillmentFailureClaim(PaymentRecoveryClaim claim) {
+        Payment payment = claim.payment();
+        try {
+            Payment cancelingPayment = paymentTransactionService.markCanceling(
+                    payment.getId(), PaymentCancellationType.FULFILLMENT_COMPENSATION);
+            recoverCancelation(cancelingPayment);
+            markRecovered(cancelingPayment, claim.token());
+            return true;
+        } catch (PaymentRecoveryClaimLostException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            log.warn("Failed to recover fulfillment failed payment {} (reservation {}).",
+                    payment.getId(), payment.getReservationId(), exception);
+            scheduleBackoff(payment, claim.token());
+            return false;
         }
-
-        return new PaymentRecoveryResult(stuck.size(), recovered, failed);
     }
 
     /**
@@ -194,42 +193,42 @@ public class PaymentRecoveryService {
      * PG 승인은 완료됐지만 예약 확정 트랜잭션 전후로 프로세스가 종료된 APPROVED 결제를 복구한다.
      */
     public PaymentRecoveryResult recoverStuckApprovals(Duration minAge) {
-        List<PaymentRecoveryClaim> stuck = claimRecoverableApproved(minAge);
+        return recoverCandidates(
+                findRecoverableApproved(minAge), PaymentStatus.APPROVED, minAge, this::recoverApprovalClaim);
+    }
 
-        int recovered = 0;
-        int failed = 0;
-        for (PaymentRecoveryClaim claim : stuck) {
-            Payment payment = claim.payment();
+    private boolean recoverApprovalClaim(PaymentRecoveryClaim claim) {
+        Payment payment = claim.payment();
+        try {
+            paymentReservationFinalizer.finalizeApprovedPayment(payment.getId());
+            markRecovered(payment, claim.token());
+            return true;
+        } catch (PaymentRecoveryClaimLostException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            // 즉시 confirm 경로와 같은 분류기를 쓴다. 두 경로가 어긋나면 같은 예외를 한쪽은
+            // 보상 취소로, 다른 쪽은 재시도로 처리하게 된다.
+            if (PaymentFailureClassifier.isTransient(exception)) {
+                log.warn("Transient failure while recovering approved payment {} (reservation {}).",
+                        payment.getId(), payment.getReservationId(), exception);
+                recordRecoveryFailure(payment, exception);
+                scheduleBackoff(payment, claim.token());
+                return false;
+            }
+
             try {
-                paymentReservationFinalizer.finalizeApprovedPayment(payment.getId());
+                compensateApprovedPayment(payment, exception);
                 markRecovered(payment, claim.token());
-                recovered++;
-            } catch (RuntimeException exception) {
-                // 즉시 confirm 경로와 같은 분류기를 쓴다. 두 경로가 어긋나면 같은 예외를 한쪽은
-                // 보상 취소로, 다른 쪽은 재시도로 처리하게 된다.
-                if (PaymentFailureClassifier.isTransient(exception)) {
-                    log.warn("Transient failure while recovering approved payment {} (reservation {}).",
-                            payment.getId(), payment.getReservationId(), exception);
-                    recordRecoveryFailure(payment, exception);
-                    scheduleBackoff(payment, claim.token());
-                    failed++;
-                    continue;
-                }
-
-                try {
-                    compensateApprovedPayment(payment, exception);
-                    markRecovered(payment, claim.token());
-                    recovered++;
-                } catch (RuntimeException compensationException) {
-                    log.warn("Failed to recover approved payment {} (reservation {}).",
-                            payment.getId(), payment.getReservationId(), compensationException);
-                    scheduleBackoff(payment, claim.token());
-                    failed++;
-                }
+                return true;
+            } catch (PaymentRecoveryClaimLostException lostException) {
+                throw lostException;
+            } catch (RuntimeException compensationException) {
+                log.warn("Failed to recover approved payment {} (reservation {}).",
+                        payment.getId(), payment.getReservationId(), compensationException);
+                scheduleBackoff(payment, claim.token());
+                return false;
             }
         }
-
-        return new PaymentRecoveryResult(stuck.size(), recovered, failed);
     }
 
     private void recoverCancelation(Payment payment) {
@@ -337,11 +336,55 @@ public class PaymentRecoveryService {
         );
     }
 
-    private List<PaymentRecoveryClaim> claimRecoverable(PaymentStatus status, Duration minAge) {
-        return findRecoverable(status, minAge).stream()
-                .map(payment -> claim(payment, status, minAge))
-                .filter(java.util.Objects::nonNull)
-                .toList();
+    @FunctionalInterface
+    private interface ClaimRecoverer {
+        /** @return 성공 종결이면 true, 실패해 백오프를 예약했으면 false. claim 상실은 예외로 올린다. */
+        boolean recover(PaymentRecoveryClaim claim);
+    }
+
+    /**
+     * 후보를 순서대로 처리하되, 각 건은 처리 직전에 claim한다.
+     *
+     * <p>후보 전체를 먼저 claim하면 뒤쪽 건은 자기 차례가 오기 전에 lease(30초)가 만료될 수 있다.
+     * PG 장애로 건당 수 초가 걸리는 상황이 정확히 복구가 필요한 상황이므로, lease가 감당할 시간을
+     * 배치 전체가 아니라 한 건의 처리 시간으로 줄인다. claim에 실패한 후보(다른 작업자 소유, 백오프 중,
+     * 상태 변경 등)는 세지 않고 건너뛴다. {@code scanned}는 claim에 성공해 처리를 시작한 건수다.
+     *
+     * <p>처리 중에도 lease가 만료되면 다른 작업자가 같은 결제를 claim할 수 있다. 그 뒤 이 작업자가 결과를
+     * 기록하려 하면 token 검증이 {@link PaymentRecoveryClaimLostException}을 던진다. 이 건은 새 소유자가
+     * 자기 결과를 기록하므로 실패로 세지 않고 건너뛴다. 예외를 밖으로 올리면 남은 배치와 이후 단계가
+     * 함께 중단되므로 여기서 격리한다.
+     */
+    private PaymentRecoveryResult recoverCandidates(
+            List<Payment> candidates,
+            PaymentStatus expectedStatus,
+            Duration minAge,
+            ClaimRecoverer recoverer
+    ) {
+        int scanned = 0;
+        int recovered = 0;
+        int failed = 0;
+        int claimLost = 0;
+        for (Payment candidate : candidates) {
+            PaymentRecoveryClaim claim = claim(candidate, expectedStatus, minAge);
+            if (claim == null) {
+                continue;
+            }
+            scanned++;
+            try {
+                if (recoverer.recover(claim)) {
+                    recovered++;
+                } else {
+                    failed++;
+                }
+            } catch (PaymentRecoveryClaimLostException exception) {
+                log.warn("Recovery claim on payment {} (reservation {}) was taken over by another worker "
+                                + "before the result was written. Skipping without recording a failure.",
+                        candidate.getId(), candidate.getReservationId(), exception);
+                claimLost++;
+            }
+        }
+        return new PaymentRecoveryResult(scanned, recovered, failed, claimLost);
     }
 
     private List<Payment> findRecoverableApproved(Duration minAge) {
@@ -352,13 +395,6 @@ public class PaymentRecoveryService {
                 now,
                 PageRequest.of(0, RECOVERY_BATCH_SIZE)
         );
-    }
-
-    private List<PaymentRecoveryClaim> claimRecoverableApproved(Duration minAge) {
-        return findRecoverableApproved(minAge).stream()
-                .map(payment -> claim(payment, PaymentStatus.APPROVED, minAge))
-                .filter(java.util.Objects::nonNull)
-                .toList();
     }
 
     private PaymentRecoveryClaim claim(Payment payment, PaymentStatus expectedStatus, Duration minAge) {

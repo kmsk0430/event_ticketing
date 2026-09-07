@@ -18,6 +18,11 @@ spring:
       connection-timeout: 5000
 
   jpa:
+    # 운영과 동일하게 모든 프로필에서 OSIV를 끈다. 켜져 있으면 HTTP 요청 전체가 EntityManager 하나를 공유해
+    # 트랜잭션 밖에서 읽은 엔티티가 이후 REQUIRES_NEW 트랜잭션의 락 조회에도 캐시로 반환된다
+    # (2026-09-07 복구 claim 중복 결함, docs/direct-verification-20260907.md). 엔티티에 지연 로딩 연관이 없어
+    # 응답 변환 단계에서 세션이 필요하지 않다.
+    open-in-view: false
     show-sql: true
     properties:
       hibernate:

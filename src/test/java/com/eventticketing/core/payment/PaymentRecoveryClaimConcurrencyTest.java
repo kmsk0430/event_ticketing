@@ -149,7 +149,7 @@ class PaymentRecoveryClaimConcurrencyTest {
             }).get();
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> paymentTransactionService.scheduleRecoveryBackoff(
                     id, "old-owner", 5, Duration.ofMinutes(1), Duration.ofMinutes(15)))
-                    .isInstanceOf(IllegalStateException.class);
+                    .isInstanceOf(PaymentRecoveryClaimLostException.class);
         } finally {
             org.springframework.transaction.support.TransactionSynchronizationManager.unbindResource(entityManagerFactory);
             em.close();

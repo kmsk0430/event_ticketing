@@ -283,3 +283,79 @@
 
 검증용 백엔드8183/8184는 종료하지 않았다. 테스트 데이터와 기존 프로세스도 보존했다. 커밋·푸시는 하지 않았다.
 
+## 후속 결함: claim 상실 시 복구 배치 중단 — 2026-09-07
+
+위 refresh 수정으로 token 소유권 검증이 실제로 동작하게 되면서 드러난 기존 결함이다. 코드 대조와 자동 테스트로 확인했고,
+실제 다중 인스턴스 실행으로는 재현하지 않았다.
+
+### 문제
+
+- 복구는 후보 최대 100건을 먼저 모두 claim(lease 30초)한 뒤 순서대로 처리한다. PG 장애로 건당 최대 약 8초
+  (connect 3초 + read 5초)가 걸리면 네 번째 건부터 처리 전에 lease가 만료되고, 다른 인스턴스가 새 token으로 claim할 수 있다.
+- 원 작업자가 이후 `scheduleRecoveryBackoff`·`registerRecoverySuccess`에서 token 검증에 걸려 `IllegalStateException`을
+  받는데, 이 예외가 복구 루프의 catch 블록 안에서 발생하므로 잡히지 않고 밖으로 나갔다.
+- 파급: 스케줄러는 남은 배치와 이후 단계(approvals·fulfillment·cancelations)를 그 실행에서 건너뛴다. 관리자 API는 409로
+  끝나고 감사 로그가 기록되지 않는다. CONFIRMING 경로는 소유권을 잃은 건에 `RECOVERY_FAILED` 미해결 이력을 남길 수 있었다.
+- 수정 전에는 OSIV 캐시 때문에 검증이 항상 통과해 예외 대신 덮어쓰기(원래 결함)가 일어났고, 스케줄러 경로에서는
+  lease 상실이 실제로 발생해야 해서 재현되지 않았다.
+
+### 조치
+
+- `PaymentRecoveryClaimLostException`(IllegalStateException 하위)을 추가하고 `Payment.validateRecoveryClaim`이 이를 던진다.
+  기존 409 매핑과 기존 테스트의 예외 타입 단언은 유지된다.
+- `PaymentRecoveryService`의 네 복구 루프를 공통 `processClaims`로 묶었다. 건별 처리에서 claim 상실 예외는 다른
+  RuntimeException보다 먼저 잡아 그대로 올리고, `processClaims`가 warn 로그 후 해당 건만 건너뛴다. 실패 이력·백오프·
+  메트릭은 기록하지 않는다. 새 소유자가 자기 결과를 기록한다.
+- `PaymentRecoveryResult`에 `claimLost` 건수를 추가했다. 기존 3인자 생성자는 유지되고 관리자 감사 로그 문자열에도 포함된다.
+
+### 검증
+
+- 단위(PaymentRecoveryServiceTest) 3건: 백오프 기록 시점 상실 → 실패 0·claimLost 1·다음 건 정상 처리, 성공 기록 시점 상실 →
+  실패·이력·메트릭 미기록, CONFIRMING 상실 → RECOVERY_FAILED 이력 미기록.
+- 통합(PaymentRecoveryClaimLossIntegrationTest, H2·실제 트랜잭션·PG만 대역) 1건: PG 취소 호출 중 SQL로 lease를 만료시키고
+  다른 token으로 claim한 뒤 배치가 예외 없이 끝남. 결과 scanned 2·failed 1·claimLost 1. 잃은 건은 새 token 유지·retry 0,
+  정상 실패 건은 retry 1·백오프 예약·token 해제.
+- 백엔드 전체 339개 테스트 통과(실패/오류/skip 0). 프론트는 변경 없음.
+- 통합 테스트 데이터는 나이 10초로 두어 각 테스트 컨텍스트에 떠 있는 실제 스케줄러(minAge 1분)에 잡히지 않게 했다.
+  처음 시도에서는 스케줄러가 먼저 처리해 scanned=0이 나왔고, 그 로그에서 새 건너뛰기 경로가 스케줄러 스레드에서 동작함을 확인했다.
+
+### 건별 claim 전환
+
+- 후보 최대 100건을 먼저 모두 claim하던 구조를 각 건 처리 직전에 claim하는 구조로 바꿨다(`recoverCandidates`).
+  lease 30초가 감당할 시간이 배치 전체에서 한 건의 처리 시간(PG 호출 1회와 DB 전이 몇 개)으로 줄어,
+  위 claim 상실이 실제로 일어날 조건이 거의 사라진다. 상실 시 건너뛰는 처리는 그대로 유지한다.
+- `scanned` 의미는 유지한다. claim에 성공해 처리를 시작한 건수이며, claim에 실패한 후보는 세지 않는다.
+- 검증: 단위 테스트 1건 추가(두 번째 건의 claim이 첫 건의 PG 호출 뒤에 일어나는 순서를 InOrder로 확인).
+  기존 claim 상실 단위·통합 테스트는 새 구조에서도 통과. 백엔드 전체 340개 테스트 통과(실패/오류/skip 0).
+- 실제 다중 인스턴스 실행으로 재검증하지는 않았다. 두 앱 동시 실행의 단일 처리 결과는 위 「실제 두 인스턴스 검증」이
+  근거이며, 이번 변경은 claim 시점만 옮기고 claim 자체의 락·검사 로직은 바꾸지 않았다.
+
+### OSIV 비활성화
+
+- 공용 `application.yaml`의 `spring.jpa.open-in-view: false`로 모든 프로필(local·e2e·test)을 운영과 동일하게 맞췄다.
+  `application-prod.yaml`의 명시 설정은 그대로 둔다.
+- 엔티티에 지연 로딩 연관(`@OneToMany` 등)이 없고 Member의 `@ElementCollection`은 EAGER라 응답 변환 단계에서
+  세션이 필요하지 않다. 백엔드 전체 340개 테스트 통과, 테스트 로그에 OSIV 기본 활성 경고와
+  LazyInitializationException 없음.
+- 실제 기동 확인 결과는 아래 「OSIV 비활성 기동 확인」을 따른다.
+- 의미: 이제 관리자 복구 API 경로도 REQUIRES_NEW마다 새 EntityManager를 쓴다. refresh 방어는 설정과 무관한
+  보험으로 유지한다.
+
+#### OSIV 비활성 기동 확인 — 확인됨
+
+현재 소스를 `bootJar -x test`로 빌드해 `local,e2e`·8185 포트로 기동한 뒤 비로그인 공개 조회를 호출하고 종료했다.
+기존 8180/8080/8183/8184 앱은 이 변경 이전 빌드이며 건드리지 않았다.
+
+| 요청 | 결과 |
+|---|---|
+| `GET /events`, `GET /events/4`, `GET /events/4/schedules`, `GET /event-schedules/7/seats` | 모두 200 |
+| `GET /event-schedules/11/seats` (상위 이벤트 8 비활성) | 400, 수정 1 유지 |
+| 기동 로그 | Started 4.0초. OSIV 기본 활성 경고 0건, LazyInitializationException·ERROR 0건 |
+
+로그인이 필요한 화면·API와 관리자 복구 API는 이 기동에서 호출하지 않았다. `/actuator/prometheus`는 8185에서 404였고
+관리 포트 분리 여부는 확인하지 않았다. OSIV와 무관한 항목이라 판단만 보류한다.
+
+### 남은 항목
+
+- claim 상실 건수의 메트릭 노출은 하지 않았다. 현재는 warn 로그와 응답·감사 로그의 `claimLost`로만 확인한다.
+- 이 절의 코드는 커밋·푸시하지 않았다.

@@ -95,7 +95,7 @@ class PaymentRecoveryControllerTest {
         verify(paymentRecoveryService).recoverStuckCancelations(Duration.ofSeconds(30));
         verify(adminAuditService).recordPaymentRecovery(
                 1L,
-                "minAgeSeconds=30,scanned=2,recovered=1,failed=1"
+                "minAgeSeconds=30,scanned=2,recovered=1,failed=1,claimLost=0"
         );
     }
 
