@@ -8,6 +8,8 @@ import com.eventticketing.core.reservation.Reservation;
 import com.eventticketing.core.reservation.ReservationRepository;
 import com.eventticketing.core.reservation.ReservationStatus;
 import com.eventticketing.core.payment.PaymentConfirmRequest;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -26,6 +28,7 @@ public class PaymentTransactionService {
     private final ReservationRepository reservationRepository;
     private final PaymentFailureRepository paymentFailureRepository;
     private final PaymentLedgerRecorder paymentLedgerRecorder;
+    private final EntityManager entityManager;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public PaymentConfirmOperation startConfirm(Long memberId, PaymentConfirmRequest request) {
@@ -197,11 +200,28 @@ public class PaymentTransactionService {
             String token,
             Duration leaseDuration
     ) {
+        return claimRecovery(paymentId, expectedStatus, token, leaseDuration, Duration.ZERO);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean claimRecovery(Long paymentId, PaymentStatus expectedStatus, String token,
+                                 Duration leaseDuration, Duration minAge) {
         Payment payment = findPaymentForUpdate(paymentId);
         if (payment.getStatus() != expectedStatus) {
             return false;
         }
         LocalDateTime now = LocalDateTime.now();
+        if (payment.getNextRecoveryAt() == null && !payment.getUpdatedAt().isBefore(now.minus(minAge))) {
+            return false;
+        }
+        if (expectedStatus == PaymentStatus.APPROVED) {
+            Reservation reservation = reservationRepository.findByIdForUpdate(payment.getReservationId())
+                    .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+            entityManager.refresh(reservation, LockModeType.PESSIMISTIC_WRITE);
+            if (reservation.getStatus() != ReservationStatus.PAYMENT_PENDING) {
+                return false;
+            }
+        }
         return payment.claimRecovery(token, now.plus(leaseDuration), now);
     }
 
@@ -255,7 +275,11 @@ public class PaymentTransactionService {
     }
 
     private Payment findPaymentForUpdate(Long paymentId) {
-        return paymentRepository.findById(paymentId)
+        Payment payment = paymentRepository.findById(paymentId)
                 .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
+        // OSIV에서 후보 조회가 캐시한 엔티티는 락 획득만으로 최신 값이 되지 않는다.
+        // 잠금을 유지한 채 DB 값을 다시 읽어 token과 retry count의 덮어쓰기를 막는다.
+        entityManager.refresh(payment, LockModeType.PESSIMISTIC_WRITE);
+        return payment;
     }
 }

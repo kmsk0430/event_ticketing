@@ -91,6 +91,75 @@ class PaymentRecoveryClaimConcurrencyTest {
         assertThat(paymentRepository.findById(paymentId).orElseThrow().getRecoveryToken()).isNotBlank();
     }
 
+    @Autowired
+    private jakarta.persistence.EntityManagerFactory entityManagerFactory;
+
+    @DisplayName("후보를 미리 읽은 요청도 다른 작업자의 claim과 백오프를 최신 DB로 확인한다")
+    @Test
+    void staleRequestCannotOverwriteClaimOrBackoff() throws Exception {
+        Payment payment = Payment.ready(1L, 1L, "stale-claim-order", 10000L, PaymentProvider.TOSS);
+        payment.confirming("stale-key");
+        Long id = paymentRepository.saveAndFlush(payment).getId();
+        var em = entityManagerFactory.createEntityManager();
+        org.springframework.transaction.support.TransactionSynchronizationManager.bindResource(
+                entityManagerFactory, new org.springframework.orm.jpa.EntityManagerHolder(em));
+        ExecutorService otherWorker = Executors.newSingleThreadExecutor();
+        try {
+            em.find(Payment.class, id); // HTTP OSIV: 후보 조회가 먼저 엔티티를 캐시한다.
+            assertThat(otherWorker.submit(() -> paymentTransactionService.claimRecovery(
+                    id, PaymentStatus.CONFIRMING, "owner", Duration.ofSeconds(30))).get()).isTrue();
+            assertThat(paymentTransactionService.claimRecovery(
+                    id, PaymentStatus.CONFIRMING, "stale", Duration.ofSeconds(30))).isFalse();
+            otherWorker.submit(() -> paymentTransactionService.scheduleRecoveryBackoff(
+                    id, "owner", 5, Duration.ofMinutes(1), Duration.ofMinutes(15))).get();
+            assertThat(paymentTransactionService.claimRecovery(
+                    id, PaymentStatus.CONFIRMING, "too-early", Duration.ofSeconds(30))).isFalse();
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.unbindResource(entityManagerFactory);
+            em.close();
+            otherWorker.shutdownNow();
+        }
+        Payment stored = paymentRepository.findOneById(id).orElseThrow();
+        assertThat(stored.getRecoveryRetryCount()).isEqualTo(1);
+        assertThat(stored.getRecoveryToken()).isNull();
+        assertThat(stored.getNextRecoveryAt()).isAfter(java.time.LocalDateTime.now());
+    }
+
+    @DisplayName("만료된 이전 작업자는 새 소유자의 token과 재시도 횟수를 덮어쓰지 못한다")
+    @Test
+    void staleOwnerCannotWriteBackoff() throws Exception {
+        Payment payment = Payment.ready(1L, 1L, "stale-owner-order", 10000L, PaymentProvider.TOSS);
+        payment.confirming("stale-owner-key");
+        Long id = paymentRepository.saveAndFlush(payment).getId();
+        assertThat(paymentTransactionService.claimRecovery(id, PaymentStatus.CONFIRMING,
+                "too-young", Duration.ofSeconds(30), Duration.ofMinutes(10))).isFalse();
+        assertThat(paymentTransactionService.claimRecovery(id, PaymentStatus.CONFIRMING,
+                "old-owner", Duration.ofSeconds(30))).isTrue();
+        var em = entityManagerFactory.createEntityManager();
+        org.springframework.transaction.support.TransactionSynchronizationManager.bindResource(
+                entityManagerFactory, new org.springframework.orm.jpa.EntityManagerHolder(em));
+        ExecutorService otherWorker = Executors.newSingleThreadExecutor();
+        try {
+            em.find(Payment.class, id);
+            otherWorker.submit(() -> {
+                jdbcTemplate.update("update payment set recovery_lease_until = ? where id = ?",
+                        java.time.LocalDateTime.now().minusSeconds(1), id);
+                return paymentTransactionService.claimRecovery(id, PaymentStatus.CONFIRMING,
+                        "new-owner", Duration.ofSeconds(30));
+            }).get();
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> paymentTransactionService.scheduleRecoveryBackoff(
+                    id, "old-owner", 5, Duration.ofMinutes(1), Duration.ofMinutes(15)))
+                    .isInstanceOf(PaymentRecoveryClaimLostException.class);
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.unbindResource(entityManagerFactory);
+            em.close();
+            otherWorker.shutdownNow();
+        }
+        Payment stored = paymentRepository.findOneById(id).orElseThrow();
+        assertThat(stored.getRecoveryToken()).isEqualTo("new-owner");
+        assertThat(stored.getRecoveryRetryCount()).isZero();
+    }
+
     private void assertMariaDbLockTimeoutWhenApplicable() {
         String databaseProduct = jdbcTemplate.execute((ConnectionCallback<String>) connection ->
                 connection.getMetaData().getDatabaseProductName());

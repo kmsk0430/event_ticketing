@@ -86,7 +86,16 @@ class ReservationServiceRedisTest {
                 reservationHoldKeyManager,
                 new TransactionTemplate(new NoOpTransactionManager())
         );
-        lenient().when(eventScheduleRepository.existsByIdAndActiveTrue(any())).thenReturn(true);
+        lenient().when(eventScheduleRepository.existsBookableById(any())).thenReturn(true);
+    }
+
+    @Test
+    @DisplayName("비활성 상품 선점은 Redis와 예약을 변경하기 전에 거절한다")
+    void inactiveProductDoesNotAcquireHold() {
+        when(eventScheduleRepository.existsBookableById(1L)).thenReturn(false);
+        assertThatThrownBy(() -> reservationService.holdWithRedis(1L, new ReservationHoldRequest(1L, 1L)))
+                .isInstanceOf(IllegalArgumentException.class);
+        org.mockito.Mockito.verifyNoInteractions(redisTemplate, reservationRepository, scheduleSeatRepository);
     }
 
     // 콜백을 즉시 실행하는 트랜잭션 스텁. 이 테스트는 트랜잭션 경계가 아니라 Redis-DB 분기를 검증한다.

@@ -237,6 +237,7 @@ public class Payment extends BaseEntity {
 
     public boolean claimRecovery(String token, LocalDateTime leaseUntil, LocalDateTime now) {
         if (this.manualReviewRequired
+                || (this.nextRecoveryAt != null && this.nextRecoveryAt.isAfter(now))
                 || (this.recoveryToken != null
                 && this.recoveryLeaseUntil != null
                 && this.recoveryLeaseUntil.isAfter(now))) {
@@ -249,7 +250,7 @@ public class Payment extends BaseEntity {
 
     public void validateRecoveryClaim(String token) {
         if (!Objects.equals(this.recoveryToken, token)) {
-            throw new IllegalStateException("Payment recovery claim is not owned by this worker.");
+            throw new PaymentRecoveryClaimLostException("Payment recovery claim is not owned by this worker.");
         }
     }
 

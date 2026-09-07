@@ -1,5 +1,6 @@
 package com.eventticketing.user.service;
 
+import com.eventticketing.core.event.EventScheduleRepository;
 import com.eventticketing.core.payment.PaymentFailureClassifier;
 import com.eventticketing.core.payment.PaymentProvider;
 
@@ -57,6 +58,7 @@ public class PaymentService {
     private final PaymentTransactionService paymentTransactionService;
     private final ScheduleSeatRepository scheduleSeatRepository;
     private final PaymentMetrics paymentMetrics;
+    private final EventScheduleRepository eventScheduleRepository;
 
     @Value("${payment.toss.client-key:}")
     private String tossClientKey;
@@ -72,6 +74,9 @@ public class PaymentService {
         Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(request.reservationId(), memberId)
                 .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
         reservation.validatePayable();
+        if (!eventScheduleRepository.existsBookableById(reservation.getScheduleId())) {
+            throw new IllegalArgumentException("Event schedule not found.");
+        }
         ScheduleSeat scheduleSeat = scheduleSeatRepository.findById(reservation.getScheduleSeatId())
                 .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
 

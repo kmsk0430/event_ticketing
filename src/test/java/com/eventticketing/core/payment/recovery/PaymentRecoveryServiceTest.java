@@ -5,6 +5,7 @@ import com.eventticketing.core.payment.PaymentMetrics;
 import com.eventticketing.core.payment.PaymentCancellationType;
 import com.eventticketing.core.payment.PaymentCancellationGatewayService;
 import com.eventticketing.core.payment.PaymentProvider;
+import com.eventticketing.core.payment.PaymentRecoveryClaimLostException;
 import com.eventticketing.core.payment.PaymentRepository;
 import com.eventticketing.core.payment.PaymentStatus;
 import com.eventticketing.core.payment.PaymentTransactionService;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.dao.CannotAcquireLockException;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -34,9 +36,11 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -73,7 +77,7 @@ class PaymentRecoveryServiceTest {
         paymentCancellationGatewayService = new PaymentCancellationGatewayService(paymentGateway);
         ReflectionTestUtils.setField(
                 paymentRecoveryService, "paymentCancellationGatewayService", paymentCancellationGatewayService);
-        lenient().when(paymentTransactionService.claimRecovery(any(), any(), anyString(), any()))
+        lenient().when(paymentTransactionService.claimRecovery(any(), any(), anyString(), any(), any()))
                 .thenReturn(true);
     }
 
@@ -107,7 +111,7 @@ class PaymentRecoveryServiceTest {
         when(paymentRepository.findRecoverable(
                 eq(PaymentStatus.CANCELING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(cancelingPayment));
-        when(paymentTransactionService.claimRecovery(eq(10L), eq(PaymentStatus.CANCELING), anyString(), any()))
+        when(paymentTransactionService.claimRecovery(eq(10L), eq(PaymentStatus.CANCELING), anyString(), any(), any()))
                 .thenReturn(false);
 
         PaymentRecoveryResult result = paymentRecoveryService.recoverStuckCancelations(Duration.ZERO);
@@ -466,6 +470,113 @@ class PaymentRecoveryServiceTest {
         verify(paymentTransactionService).recordFailure(10L, PaymentFailureType.CANCEL_FAILED, gatewayException);
         verify(paymentReservationFinalizer, never()).finalizeFulfillmentCompensation(any());
     }
+    @DisplayName("후보는 일괄 claim하지 않고 각 건을 처리하기 직전에 claim한다")
+    @Test
+    void recoverStuckCancelations_claimsEachCandidateRightBeforeProcessing() {
+        //given
+        Payment first = cancelingPayment(10L, 1L, 1L, "payment-key-1", PaymentCancellationType.USER_REFUND);
+        Payment second = cancelingPayment(20L, 2L, 2L, "payment-key-2", PaymentCancellationType.USER_REFUND);
+        when(paymentRepository.findRecoverable(
+                eq(PaymentStatus.CANCELING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(first, second));
+        when(paymentGateway.cancel(any(), eq("Payment cancellation recovery."), any()))
+                .thenAnswer(invocation -> {
+                    String paymentKey = invocation.getArgument(0);
+                    return new PaymentCancelResult(paymentKey, paymentKey.replace("payment-key", "order"), 10000L);
+                });
+
+        //when
+        PaymentRecoveryResult result = paymentRecoveryService.recoverStuckCancelations(Duration.ZERO);
+
+        //then
+        assertThat(result.scanned()).isEqualTo(2);
+        assertThat(result.recovered()).isEqualTo(2);
+        InOrder inOrder = inOrder(paymentTransactionService, paymentGateway);
+        inOrder.verify(paymentTransactionService).claimRecovery(eq(10L), eq(PaymentStatus.CANCELING), anyString(), any(), any());
+        inOrder.verify(paymentGateway).cancel(eq("payment-key-1"), any(), any());
+        // 두 번째 건의 claim은 첫 건 처리가 끝난 뒤에 이루어진다.
+        inOrder.verify(paymentTransactionService).claimRecovery(eq(20L), eq(PaymentStatus.CANCELING), anyString(), any(), any());
+        inOrder.verify(paymentGateway).cancel(eq("payment-key-2"), any(), any());
+    }
+
+    @DisplayName("실패 기록 시점에 claim을 잃은 건은 실패로 세지 않고 나머지 배치를 계속 처리한다")
+    @Test
+    void recoverStuckCancelations_claimLostOnBackoff_skipsAndContinues() {
+        //given
+        Payment first = cancelingPayment(10L, 1L, 1L, "payment-key-1", PaymentCancellationType.USER_REFUND);
+        Payment second = cancelingPayment(20L, 2L, 2L, "payment-key-2", PaymentCancellationType.USER_REFUND);
+        when(paymentRepository.findRecoverable(
+                eq(PaymentStatus.CANCELING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(first, second));
+        when(paymentGateway.cancel(eq("payment-key-1"), eq("Payment cancellation recovery."), any()))
+                .thenThrow(new IllegalStateException("PG unavailable."));
+        when(paymentGateway.cancel(eq("payment-key-2"), eq("Payment cancellation recovery."), any()))
+                .thenReturn(new PaymentCancelResult("payment-key-2", "order-2", 10000L));
+        // lease 만료 뒤 다른 작업자가 claim을 가져가 첫 건의 백오프 기록이 거절된다.
+        when(paymentTransactionService.scheduleRecoveryBackoff(eq(10L), anyString(), anyInt(), any(), any()))
+                .thenThrow(new PaymentRecoveryClaimLostException("Payment recovery claim is not owned by this worker."));
+
+        //when
+        PaymentRecoveryResult result = paymentRecoveryService.recoverStuckCancelations(Duration.ZERO);
+
+        //then
+        assertThat(result.scanned()).isEqualTo(2);
+        assertThat(result.recovered()).isEqualTo(1);
+        assertThat(result.failed()).isZero();
+        assertThat(result.claimLost()).isEqualTo(1);
+        verify(paymentReservationFinalizer).finalizeRefund(20L);
+        verify(paymentTransactionService).registerRecoverySuccess(eq(20L), anyString());
+        verify(paymentMetrics, never()).recoveryFailed(any());
+    }
+
+    @DisplayName("성공 기록 시점에 claim을 잃은 건은 실패로 기록하지 않는다")
+    @Test
+    void recoverStuckCancelations_claimLostOnSuccess_notRecordedAsFailure() {
+        //given
+        Payment cancelingPayment = cancelingPayment(10L, 1L, 1L, "payment-key", PaymentCancellationType.USER_REFUND);
+        when(paymentRepository.findRecoverable(
+                eq(PaymentStatus.CANCELING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(cancelingPayment));
+        when(paymentGateway.cancel(eq("payment-key"), eq("Payment cancellation recovery."), any()))
+                .thenReturn(new PaymentCancelResult("payment-key", "order-1", 10000L));
+        doThrow(new PaymentRecoveryClaimLostException("Payment recovery claim is not owned by this worker."))
+                .when(paymentTransactionService).registerRecoverySuccess(eq(10L), anyString());
+
+        //when
+        PaymentRecoveryResult result = paymentRecoveryService.recoverStuckCancelations(Duration.ZERO);
+
+        //then
+        assertThat(result.recovered()).isZero();
+        assertThat(result.failed()).isZero();
+        assertThat(result.claimLost()).isEqualTo(1);
+        verify(paymentTransactionService, never()).scheduleRecoveryBackoff(any(), anyString(), anyInt(), any(), any());
+        verify(paymentTransactionService, never()).recordFailure(any(), any(), any());
+        verify(paymentMetrics, never()).recovered(any());
+    }
+
+    @DisplayName("CONFIRMING 복구 중 claim을 잃으면 복구 실패 이력을 남기지 않는다")
+    @Test
+    void recoverStuckConfirmings_claimLost_doesNotRecordRecoveryFailure() {
+        //given
+        Payment confirmingPayment = confirmingPayment(10L, 1L, 1L, "payment-key");
+        when(paymentRepository.findRecoverable(
+                eq(PaymentStatus.CONFIRMING), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(confirmingPayment));
+        when(paymentGateway.getPayment("payment-key"))
+                .thenReturn(new PaymentLookupResult("payment-key", "order-1", 10000L, PaymentGatewayStatus.DONE));
+        doThrow(new PaymentRecoveryClaimLostException("Payment recovery claim is not owned by this worker."))
+                .when(paymentTransactionService).registerRecoverySuccess(eq(10L), anyString());
+
+        //when
+        PaymentRecoveryResult result = paymentRecoveryService.recoverStuckConfirmings(Duration.ZERO);
+
+        //then
+        assertThat(result.claimLost()).isEqualTo(1);
+        assertThat(result.failed()).isZero();
+        verify(paymentTransactionService, never()).recordFailure(eq(10L), eq(PaymentFailureType.RECOVERY_FAILED), any());
+        verify(paymentTransactionService, never()).scheduleRecoveryBackoff(any(), anyString(), anyInt(), any(), any());
+    }
+
     private Payment confirmingPayment(Long id, Long memberId, Long reservationId, String paymentKey) {
         Payment payment = Payment.ready(memberId, reservationId, "order-" + reservationId, 10000L, PaymentProvider.TOSS);
         ReflectionTestUtils.setField(payment, "id", id);
