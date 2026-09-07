@@ -143,34 +143,6 @@ public class PaymentRecoveryService {
     }
 
     /**
-     * 구버전의 분리된 상태 전이 사이에서 프로세스가 종료되어 FULFILLMENT_FAILED에 남은 결제를
-     * 보상 취소 흐름으로 편입한다. 현재 신규 흐름은 실패 기록과 CANCELING 전이를 한 트랜잭션으로 묶는다.
-     */
-    public PaymentRecoveryResult recoverStuckFulfillmentFailures(Duration minAge) {
-        return recoverCandidates(
-                findRecoverable(PaymentStatus.FULFILLMENT_FAILED, minAge), PaymentStatus.FULFILLMENT_FAILED, minAge,
-                this::recoverFulfillmentFailureClaim);
-    }
-
-    private boolean recoverFulfillmentFailureClaim(PaymentRecoveryClaim claim) {
-        Payment payment = claim.payment();
-        try {
-            Payment cancelingPayment = paymentTransactionService.markCanceling(
-                    payment.getId(), PaymentCancellationType.FULFILLMENT_COMPENSATION);
-            recoverCancelation(cancelingPayment);
-            markRecovered(cancelingPayment, claim.token());
-            return true;
-        } catch (PaymentRecoveryClaimLostException exception) {
-            throw exception;
-        } catch (RuntimeException exception) {
-            log.warn("Failed to recover fulfillment failed payment {} (reservation {}).",
-                    payment.getId(), payment.getReservationId(), exception);
-            scheduleBackoff(payment, claim.token());
-            return false;
-        }
-    }
-
-    /**
      * 운영자가 확인한 CANCEL_FAILED 한 건을 기존 취소 멱등키로 다시 시작한다.
      * 키가 없는 구버전 데이터는 PG 결과를 먼저 대조해야 하므로 안전하게 거절한다.
      */

@@ -520,7 +520,6 @@ class PaymentServiceTest {
         verify(paymentReservationFinalizer, times(3)).finalizeApprovedPayment(10L);
         verify(paymentTransactionService).recordFailure(10L, PaymentFailureType.FULFILLMENT_FAILED, transientException);
         // 보상 취소 경로로 새지 않는다.
-        verify(paymentTransactionService, never()).markFulfillmentFailed(10L);
         verify(paymentTransactionService, never()).markCanceling(eq(10L), any());
         verify(paymentGateway, never()).cancel(any(), any(), any());
         verify(paymentReservationFinalizer, never()).finalizeFulfillmentCompensation(10L);

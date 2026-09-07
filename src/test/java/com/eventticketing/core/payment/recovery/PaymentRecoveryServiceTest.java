@@ -121,28 +121,6 @@ class PaymentRecoveryServiceTest {
         verify(paymentReservationFinalizer, never()).finalizeRefund(any());
     }
 
-    @DisplayName("과거 FULFILLMENT_FAILED 결제는 CANCELING으로 편입해 보상 취소를 마무리한다")
-    @Test
-    void recoverStuckFulfillmentFailures_success() {
-        Payment failedPayment = approvedPayment(10L, 1L, 1L, "payment-key");
-        failedPayment.fulfillmentFail();
-        Payment cancelingPayment = cancelingPayment(
-                10L, 1L, 1L, "payment-key", PaymentCancellationType.FULFILLMENT_COMPENSATION);
-        when(paymentRepository.findRecoverable(
-                eq(PaymentStatus.FULFILLMENT_FAILED), any(LocalDateTime.class), any(LocalDateTime.class), any(Pageable.class)))
-                .thenReturn(List.of(failedPayment));
-        when(paymentTransactionService.markCanceling(
-                10L, PaymentCancellationType.FULFILLMENT_COMPENSATION)).thenReturn(cancelingPayment);
-        when(paymentGateway.cancel(eq("payment-key"), eq("Payment cancellation recovery."), any()))
-                .thenReturn(new PaymentCancelResult("payment-key", "order-1", 10000L));
-
-        PaymentRecoveryResult result = paymentRecoveryService.recoverStuckFulfillmentFailures(Duration.ZERO);
-
-        assertThat(result.recovered()).isEqualTo(1);
-        assertThat(result.failed()).isZero();
-        verify(paymentReservationFinalizer).finalizeFulfillmentCompensation(10L);
-    }
-
     @DisplayName("CANCEL_FAILED 운영 재개는 트랜잭션에서 복원한 동일 취소 작업을 마무리한다")
     @Test
     void resumeCancelFailed_success() {
