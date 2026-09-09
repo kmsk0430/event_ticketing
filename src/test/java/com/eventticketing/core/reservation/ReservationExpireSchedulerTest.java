@@ -21,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -65,7 +66,7 @@ class ReservationExpireSchedulerTest {
         //then
         assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.EXPIRED);
         assertThat(scheduleSeat.getStatus()).isEqualTo(ScheduleSeatStatus.AVAILABLE);
-        verify(reservationHoldKeyManager).deleteAfterCommit(10L, 20L);
+        verify(reservationHoldKeyManager).deleteAfterCommit(10L, 20L, "hold-token-1");
     }
 
     @DisplayName("만료 대상이 없으면 추가 배치 처리를 중단한다")
@@ -135,7 +136,7 @@ class ReservationExpireSchedulerTest {
                 any(LocalDateTime.class),
                 any(Pageable.class)
         );
-        verify(reservationHoldKeyManager, times(10)).deleteAfterCommit(anyLong(), anyLong());
+        verify(reservationHoldKeyManager, times(10)).deleteAfterCommit(anyLong(), anyLong(), anyString());
     }
 
     @DisplayName("만료 예약 조회 배치 크기는 백 개를 사용한다")
@@ -163,7 +164,7 @@ class ReservationExpireSchedulerTest {
     }
 
     private Reservation expiredReservation(Long id, Long scheduleId, Long scheduleSeatId) {
-        Reservation reservation = Reservation.hold(1L, scheduleId, scheduleSeatId);
+        Reservation reservation = Reservation.hold(1L, scheduleId, scheduleSeatId, "hold-token-" + id);
         ReflectionTestUtils.setField(reservation, "id", id);
         ReflectionTestUtils.setField(reservation, "holdExpiredAt", LocalDateTime.now().minusSeconds(1));
         return reservation;

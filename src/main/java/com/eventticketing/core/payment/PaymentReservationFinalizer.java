@@ -68,7 +68,8 @@ public class PaymentReservationFinalizer {
             scheduleSeat.available();
             reservationHoldKeyManager.deleteAfterCommit(
                     reservation.getScheduleId(),
-                    reservation.getScheduleSeatId()
+                    reservation.getScheduleSeatId(),
+                    reservation.getHoldToken()
             );
         }
 
@@ -108,7 +109,8 @@ public class PaymentReservationFinalizer {
         scheduleSeat.available();
         reservationHoldKeyManager.deleteAfterCommit(
                 reservation.getScheduleId(),
-                reservation.getScheduleSeatId()
+                reservation.getScheduleSeatId(),
+                reservation.getHoldToken()
         );
     }
 
@@ -119,7 +121,8 @@ public class PaymentReservationFinalizer {
         scheduleSeat.reserve();
         reservationHoldKeyManager.deleteAfterCommit(
                 reservation.getScheduleId(),
-                reservation.getScheduleSeatId()
+                reservation.getScheduleSeatId(),
+                reservation.getHoldToken()
         );
     }
 }

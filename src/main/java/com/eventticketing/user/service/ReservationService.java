@@ -26,6 +26,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -53,8 +54,10 @@ public class ReservationService {
             throw new IllegalArgumentException("Event schedule not found.");
         }
         String holdKey = ReservationHoldKeyManager.holdKey(request.scheduleId(), request.scheduleSeatId());
+        // 키 값은 이 선점의 소유권 토큰이다. 해제 시 값이 일치할 때만 지워 남의 새 키를 지우지 않는다.
+        String holdToken = UUID.randomUUID().toString();
         Boolean acquired = redisTemplate.opsForValue()
-                .setIfAbsent(holdKey, String.valueOf(memberId), HOLD_TTL);
+                .setIfAbsent(holdKey, holdToken, HOLD_TTL);
 
         if (!Boolean.TRUE.equals(acquired)) {
             throw new IllegalStateException("Schedule seat is not available.");
@@ -72,13 +75,14 @@ public class ReservationService {
                     throw new IllegalStateException("Schedule seat is not available.");
                 }
 
-                Reservation reservation = Reservation.hold(memberId, request.scheduleId(), request.scheduleSeatId());
+                Reservation reservation = Reservation.hold(
+                        memberId, request.scheduleId(), request.scheduleSeatId(), holdToken);
                 Reservation savedReservation = reservationRepository.save(reservation);
 
                 return ReservationResponse.from(savedReservation);
             });
         } catch (RuntimeException exception) {
-            redisTemplate.delete(holdKey);
+            reservationHoldKeyManager.deleteIfOwned(request.scheduleId(), request.scheduleSeatId(), holdToken);
             throw exception;
         }
     }
@@ -124,7 +128,8 @@ public class ReservationService {
         cancelReadyPayments(reservation.getId());
         reservationHoldKeyManager.deleteAfterCommit(
                 reservation.getScheduleId(),
-                reservation.getScheduleSeatId()
+                reservation.getScheduleSeatId(),
+                reservation.getHoldToken()
         );
 
         return ReservationResponse.from(reservation);
@@ -148,7 +153,8 @@ public class ReservationService {
         scheduleSeat.reserve();
         reservationHoldKeyManager.deleteAfterCommit(
                 reservation.getScheduleId(),
-                reservation.getScheduleSeatId()
+                reservation.getScheduleSeatId(),
+                reservation.getHoldToken()
         );
     }
 }

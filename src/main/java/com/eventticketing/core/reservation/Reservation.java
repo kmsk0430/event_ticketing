@@ -33,28 +33,42 @@ public class Reservation extends BaseEntity {
 
     private LocalDateTime holdExpiredAt;
 
+    /**
+     * Redis 선점 키의 값으로 저장한 소유권 토큰. 해제 경로는 이 값이 Redis 값과 일치할 때만 키를 지운다.
+     * Redis를 거치지 않는 비교용 선점과 토큰 도입 이전 예약은 null이며, 그 경우 키 삭제를 건너뛰고 TTL에 맡긴다.
+     */
+    @Column(length = 36)
+    private String holdToken;
+
     @Builder
     private Reservation(
             Long memberId,
             Long scheduleId,
             Long scheduleSeatId,
             ReservationStatus status,
-            LocalDateTime holdExpiredAt
+            LocalDateTime holdExpiredAt,
+            String holdToken
     ) {
         this.memberId = memberId;
         this.scheduleId = scheduleId;
         this.scheduleSeatId = scheduleSeatId;
         this.status = status;
         this.holdExpiredAt = holdExpiredAt;
+        this.holdToken = holdToken;
     }
 
     public static Reservation hold(Long memberId, Long scheduleId, Long scheduleSeatId) {
+        return hold(memberId, scheduleId, scheduleSeatId, null);
+    }
+
+    public static Reservation hold(Long memberId, Long scheduleId, Long scheduleSeatId, String holdToken) {
         return Reservation.builder()
                 .memberId(memberId)
                 .scheduleId(scheduleId)
                 .scheduleSeatId(scheduleSeatId)
                 .status(ReservationStatus.HOLD)
                 .holdExpiredAt(LocalDateTime.now().plusMinutes(5))
+                .holdToken(holdToken)
                 .build();
     }
 
