@@ -290,6 +290,10 @@ FULFILLMENT_COMPENSATION
 ```text
 RESERVED가 아닌 예약은 환불할 수 없다. (Only reserved reservation can be refunded.)
 APPROVED 결제가 없으면 환불할 수 없다. (Approved payment not found.)
+회차 시작 시각 이후에는 사용자 환불을 시작할 수 없다. (Refund is not allowed after the event has started.) 409
+  - 시작 시각과 같은 순간부터 차단한다. 판정은 startRefund 트랜잭션 안에서 서버 시각으로 한다.
+  - 시작 전에 시작된 환불의 재요청(CANCELING·CANCELED)은 시각과 무관하게 이어서 처리한다.
+  - 관리자 수동 환불과 예약 확정 실패 보상 취소는 이 규칙을 적용하지 않는다.
 이미 환불된 예약을 다시 환불 요청하면 기존 `CANCELED` 결과를 반환하므로 성공 응답 유실 후에도
 사용자에게 실제 환불 결과가 전달됩니다.
 ```

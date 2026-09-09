@@ -1,5 +1,7 @@
 package com.eventticketing.core.payment;
 
+import com.eventticketing.core.event.EventSchedule;
+import com.eventticketing.core.event.EventScheduleRepository;
 import com.eventticketing.core.payment.failure.PaymentFailure;
 import com.eventticketing.core.payment.failure.PaymentFailureRepository;
 import com.eventticketing.core.payment.failure.PaymentFailureType;
@@ -27,6 +29,7 @@ public class PaymentTransactionService {
 
     private final PaymentRepository paymentRepository;
     private final ReservationRepository reservationRepository;
+    private final EventScheduleRepository eventScheduleRepository;
     private final PaymentFailureRepository paymentFailureRepository;
     private final PaymentLedgerRecorder paymentLedgerRecorder;
     private final EntityManager entityManager;
@@ -102,6 +105,8 @@ public class PaymentTransactionService {
         boolean gatewayCancelRequired;
         if (payment.getStatus() == PaymentStatus.APPROVED) {
             reservation.validateRefundable();
+            // 공연 시작 전에 시작된 환불의 재요청(CANCELING·CANCELED)은 시각과 무관하게 이어서 처리한다.
+            validateBeforeShowtime(reservation);
             payment.canceling(PaymentCancellationType.USER_REFUND);
             gatewayCancelRequired = true;
         } else if (payment.getStatus() == PaymentStatus.CANCELING) {
@@ -258,6 +263,12 @@ public class PaymentTransactionService {
         payment.resetRecovery();
         payment.releaseRecoveryClaim(recoveryToken);
         paymentFailureRepository.markResolvedByPaymentId(paymentId);
+    }
+
+    private void validateBeforeShowtime(Reservation reservation) {
+        EventSchedule schedule = eventScheduleRepository.findById(reservation.getScheduleId())
+                .orElseThrow(() -> new IllegalArgumentException("Event schedule not found."));
+        schedule.validateUserRefundable(LocalDateTime.now());
     }
 
     private Payment findPaymentForUpdate(Long paymentId) {

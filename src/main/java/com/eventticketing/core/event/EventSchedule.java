@@ -62,6 +62,16 @@ public class EventSchedule extends BaseEntity {
         this.active = false;
     }
 
+    /**
+     * 사용자 환불은 공연 시작 전까지만 허용한다. 시작 시각과 같은 순간부터 차단한다.
+     * 운영자 수동 환불과 예약 확정 실패 보상 취소는 이 규칙을 타지 않는다.
+     */
+    public void validateUserRefundable(LocalDateTime now) {
+        if (!now.isBefore(startsAt)) {
+            throw new IllegalStateException("Refund is not allowed after the event has started.");
+        }
+    }
+
     private static void validatePeriod(LocalDateTime startsAt, LocalDateTime endsAt) {
         if (!startsAt.isBefore(endsAt)) {
             throw new IllegalArgumentException("Event schedule startsAt must be before endsAt.");

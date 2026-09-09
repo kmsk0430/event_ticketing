@@ -302,6 +302,9 @@ operation::payment-confirm[snippets='curl-request,http-request,http-response']
 `RESERVED` 예약과 연결된 `APPROVED` 결제만 환불할 수 있다. 성공하면 결제는 `CANCELED`,
 예약은 `REFUNDED`, 좌석은 `AVAILABLE`이 된다.
 
+회차 시작 시각 이후에는 환불을 시작할 수 없고 `409 Refund is not allowed after the event has started.`로
+거절된다. 시작 전에 시작된 환불의 재요청은 계속 처리된다.
+
 operation::payment-refund[snippets='curl-request,http-request,http-response']
 
 === 내 결제 목록
