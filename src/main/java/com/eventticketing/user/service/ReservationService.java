@@ -52,7 +52,7 @@ public class ReservationService {
         if (!eventScheduleRepository.existsBookableById(request.scheduleId())) {
             throw new IllegalArgumentException("Event schedule not found.");
         }
-        String holdKey = holdKey(request.scheduleId(), request.scheduleSeatId());
+        String holdKey = ReservationHoldKeyManager.holdKey(request.scheduleId(), request.scheduleSeatId());
         Boolean acquired = redisTemplate.opsForValue()
                 .setIfAbsent(holdKey, String.valueOf(memberId), HOLD_TTL);
 
@@ -122,7 +122,10 @@ public class ReservationService {
                 .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
         scheduleSeat.available();
         cancelReadyPayments(reservation.getId());
-        redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
+        reservationHoldKeyManager.deleteAfterCommit(
+                reservation.getScheduleId(),
+                reservation.getScheduleSeatId()
+        );
 
         return ReservationResponse.from(reservation);
     }
@@ -148,9 +151,4 @@ public class ReservationService {
                 reservation.getScheduleSeatId()
         );
     }
-
-    private String holdKey(Long scheduleId, Long scheduleSeatId) {
-        return "event-ticketing:schedule:%d:schedule-seat:%d:hold".formatted(scheduleId, scheduleSeatId);
-    }
-
 }

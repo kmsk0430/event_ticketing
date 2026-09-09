@@ -9,6 +9,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -28,6 +29,12 @@ class ReservationHoldKeyManagerTest {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.clearSynchronization();
         }
+    }
+
+    @DisplayName("선점 키는 회차와 회차 좌석 ID로 고정 형식을 만든다")
+    @Test
+    void holdKey_format() {
+        assertThat(ReservationHoldKeyManager.holdKey(1L, 2L)).isEqualTo(HOLD_KEY);
     }
 
     @DisplayName("활성 트랜잭션에서는 커밋 전까지 선점 키를 삭제하지 않는다")
