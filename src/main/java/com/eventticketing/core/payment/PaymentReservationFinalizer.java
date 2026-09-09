@@ -8,7 +8,6 @@ import com.eventticketing.core.scheduleseat.ScheduleSeat;
 import com.eventticketing.core.scheduleseat.ScheduleSeatRepository;
 import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import com.eventticketing.core.payment.ledger.PaymentLedgerRecorder;
 
@@ -20,7 +19,6 @@ public class PaymentReservationFinalizer {
     private final PaymentRepository paymentRepository;
     private final ReservationRepository reservationRepository;
     private final ScheduleSeatRepository scheduleSeatRepository;
-    private final StringRedisTemplate redisTemplate;
     private final ReservationHoldKeyManager reservationHoldKeyManager;
     private final PaymentLedgerRecorder paymentLedgerRecorder;
 
@@ -68,7 +66,10 @@ public class PaymentReservationFinalizer {
             ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
                     .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
             scheduleSeat.available();
-            redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
+            reservationHoldKeyManager.deleteAfterCommit(
+                    reservation.getScheduleId(),
+                    reservation.getScheduleSeatId()
+            );
         }
 
         paymentLedgerRecorder.recordRefund(payment);
@@ -105,7 +106,10 @@ public class PaymentReservationFinalizer {
         ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
                 .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
         scheduleSeat.available();
-        redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
+        reservationHoldKeyManager.deleteAfterCommit(
+                reservation.getScheduleId(),
+                reservation.getScheduleSeatId()
+        );
     }
 
     private void completePaidReservation(Reservation reservation) {
@@ -117,9 +121,5 @@ public class PaymentReservationFinalizer {
                 reservation.getScheduleId(),
                 reservation.getScheduleSeatId()
         );
-    }
-
-    private String holdKey(Long scheduleId, Long scheduleSeatId) {
-        return "event-ticketing:schedule:%d:schedule-seat:%d:hold".formatted(scheduleId, scheduleSeatId);
     }
 }

@@ -11,7 +11,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
@@ -21,7 +20,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -36,7 +35,7 @@ class ReservationExpireSchedulerTest {
     private ScheduleSeatRepository scheduleSeatRepository;
 
     @Mock
-    private StringRedisTemplate redisTemplate;
+    private ReservationHoldKeyManager reservationHoldKeyManager;
 
     @Mock
     private PaymentRepository paymentRepository;
@@ -48,7 +47,7 @@ class ReservationExpireSchedulerTest {
         ReservationExpireScheduler scheduler = new ReservationExpireScheduler(
                 reservationRepository,
                 scheduleSeatRepository,
-                redisTemplate,
+                reservationHoldKeyManager,
                 paymentRepository
         );
         Reservation reservation = expiredReservation(1L, 10L, 20L);
@@ -66,7 +65,7 @@ class ReservationExpireSchedulerTest {
         //then
         assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.EXPIRED);
         assertThat(scheduleSeat.getStatus()).isEqualTo(ScheduleSeatStatus.AVAILABLE);
-        verify(redisTemplate).delete("event-ticketing:schedule:10:schedule-seat:20:hold");
+        verify(reservationHoldKeyManager).deleteAfterCommit(10L, 20L);
     }
 
     @DisplayName("만료 대상이 없으면 추가 배치 처리를 중단한다")
@@ -76,7 +75,7 @@ class ReservationExpireSchedulerTest {
         ReservationExpireScheduler scheduler = new ReservationExpireScheduler(
                 reservationRepository,
                 scheduleSeatRepository,
-                redisTemplate,
+                reservationHoldKeyManager,
                 paymentRepository
         );
         when(reservationRepository.findExpiredHoldsForUpdate(
@@ -103,7 +102,7 @@ class ReservationExpireSchedulerTest {
         ReservationExpireScheduler scheduler = new ReservationExpireScheduler(
                 reservationRepository,
                 scheduleSeatRepository,
-                redisTemplate,
+                reservationHoldKeyManager,
                 paymentRepository
         );
         when(reservationRepository.findExpiredHoldsForUpdate(
@@ -136,7 +135,7 @@ class ReservationExpireSchedulerTest {
                 any(LocalDateTime.class),
                 any(Pageable.class)
         );
-        verify(redisTemplate, times(10)).delete(anyString());
+        verify(reservationHoldKeyManager, times(10)).deleteAfterCommit(anyLong(), anyLong());
     }
 
     @DisplayName("만료 예약 조회 배치 크기는 백 개를 사용한다")
@@ -146,7 +145,7 @@ class ReservationExpireSchedulerTest {
         ReservationExpireScheduler scheduler = new ReservationExpireScheduler(
                 reservationRepository,
                 scheduleSeatRepository,
-                redisTemplate,
+                reservationHoldKeyManager,
                 paymentRepository
         );
         ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);

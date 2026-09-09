@@ -7,7 +7,6 @@ import com.eventticketing.core.scheduleseat.ScheduleSeatRepository;
 import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -23,7 +22,7 @@ public class ReservationExpireScheduler {
 
     private final ReservationRepository reservationRepository;
     private final ScheduleSeatRepository scheduleSeatRepository;
-    private final StringRedisTemplate redisTemplate;
+    private final ReservationHoldKeyManager reservationHoldKeyManager;
     private final PaymentRepository paymentRepository;
 
     @Scheduled(fixedDelay = 30000)
@@ -48,7 +47,10 @@ public class ReservationExpireScheduler {
                 scheduleSeat.available();
                 cancelReadyPayments(reservation.getId());
 
-                redisTemplate.delete(holdKey(reservation.getScheduleId(), reservation.getScheduleSeatId()));
+                reservationHoldKeyManager.deleteAfterCommit(
+                        reservation.getScheduleId(),
+                        reservation.getScheduleSeatId()
+                );
             }
         }
     }
@@ -62,9 +64,5 @@ public class ReservationExpireScheduler {
                 payment.cancel();
             }
         });
-    }
-
-    private String holdKey(Long scheduleId, Long scheduleSeatId) {
-        return "event-ticketing:schedule:%d:schedule-seat:%d:hold".formatted(scheduleId, scheduleSeatId);
     }
 }

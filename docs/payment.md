@@ -541,7 +541,7 @@ PG/로컬 상태 대조는 수동 검토 대기(`manualReviewRequired`) 또는 `
 - 취소 timeout 후 PG 조회: `CANCELED` 종결, `DONE` 동일 멱등키 재취소, 그 외 상태 유지
 - 예약 확정 transient 오류는 `APPROVED + PAYMENT_PENDING`으로 유지한 뒤 자동 복구
 - 영구 예약 확정 오류는 보상 취소(`CANCELING`, `FULFILLMENT_COMPENSATION`)로 종결
-- 예약·좌석 확정 DB 커밋 이후 Redis 선점 키 삭제
+- 예약·좌석 확정과 환불·보상 취소 모두 DB 커밋 이후 Redis 선점 키 삭제
 - 재시도 횟수·지수 백오프·상한과 `manualReviewRequired` 자동 대상 이탈
 - `CANCEL_FAILED`의 관리자 수동 재개와 관리자 작업 감사 로그
 - 복구 성공 시 미해결 `payment_failure` 종결

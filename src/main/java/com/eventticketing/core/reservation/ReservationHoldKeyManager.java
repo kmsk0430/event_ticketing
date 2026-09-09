@@ -12,6 +12,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @RequiredArgsConstructor
 public class ReservationHoldKeyManager {
 
+    private static final String HOLD_KEY_FORMAT = "event-ticketing:schedule:%d:schedule-seat:%d:hold";
+
     private final StringRedisTemplate redisTemplate;
 
     public void deleteAfterCommit(Long scheduleId, Long scheduleSeatId) {
@@ -37,7 +39,10 @@ public class ReservationHoldKeyManager {
         }
     }
 
-    private String holdKey(Long scheduleId, Long scheduleSeatId) {
-        return "event-ticketing:schedule:%d:schedule-seat:%d:hold".formatted(scheduleId, scheduleSeatId);
+    /**
+     * 선점·확정·취소·만료·환불이 모두 같은 키를 봐야 하므로 키 형식은 이 한 곳에서만 만든다.
+     */
+    public static String holdKey(Long scheduleId, Long scheduleSeatId) {
+        return HOLD_KEY_FORMAT.formatted(scheduleId, scheduleSeatId);
     }
 }

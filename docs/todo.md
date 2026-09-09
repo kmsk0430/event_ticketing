@@ -45,7 +45,7 @@
 - 결제 전 `HOLD` 예약 취소와 `PAYMENT_PENDING` 일반 취소 차단
 - 만료된 선점 예약 처리 스케줄러
 - 결제 진입 후 hold 만료 경계에서도 승인된 예약 확정
-- 예약 확정 DB 커밋 이후 Redis 선점 키 삭제
+- 예약 확정·취소·만료·환불·보상 취소 모두 DB 커밋 이후 Redis 선점 키 삭제(키 형식은 `ReservationHoldKeyManager` 한 곳)
 
 ### 결제/환불·복구
 

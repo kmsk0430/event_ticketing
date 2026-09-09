@@ -36,6 +36,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.lenient;
@@ -235,7 +236,8 @@ class ReservationServiceRedisTest {
         //then
         assertThat(response.status()).isEqualTo(ReservationStatus.CANCELED);
         assertThat(scheduleSeat.getStatus()).isEqualTo(ScheduleSeatStatus.AVAILABLE);
-        verify(redisTemplate).delete("event-ticketing:schedule:1:schedule-seat:1:hold");
+        verify(reservationHoldKeyManager).deleteAfterCommit(1L, 1L);
+        verify(redisTemplate, never()).delete(anyString());
     }
 
     @DisplayName("선점한 회원이 아니면 결제 완료 예약 확정에 실패한다")
