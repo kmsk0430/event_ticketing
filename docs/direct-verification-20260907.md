@@ -66,7 +66,7 @@
 - 실행 직후 DB: `recovery_retry_count=4`, `next_recovery_at=11:46:01.868977`, token NULL.
 - 두 번 처리됐지만 카운터는 3→4로 한 번만 증가했다.
 
-`PaymentRepository.findById`에는 비관적 락이 있으므로 “락이 없다”는 설명은 틀리다.
+`PaymentRepository.findByIdForUpdate`(당시 이름 `findById`)에는 비관적 락이 있으므로 “락이 없다”는 설명은 틀리다.
 조회 시점의 영속성 컨텍스트·OSIV, claim 재조회와 백오프 갱신의 관계는 추가 분석이 필요하다.
 
 코드 대조 위치:

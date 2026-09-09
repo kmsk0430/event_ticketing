@@ -261,7 +261,7 @@ public class PaymentTransactionService {
     }
 
     private Payment findPaymentForUpdate(Long paymentId) {
-        Payment payment = paymentRepository.findById(paymentId)
+        Payment payment = paymentRepository.findByIdForUpdate(paymentId)
                 .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
         // OSIV에서 후보 조회가 캐시한 엔티티는 락 획득만으로 최신 값이 되지 않는다.
         // 잠금을 유지한 채 DB 값을 다시 읽어 token과 retry count의 덮어쓰기를 막는다.

@@ -231,7 +231,7 @@ public class PaymentManualActionService {
     }
 
     private Payment loadPayment(Long paymentId) {
-        return paymentRepository.findOneById(paymentId)
+        return paymentRepository.findById(paymentId)
                 .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
     }
 

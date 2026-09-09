@@ -84,7 +84,7 @@ class PaymentManualActionServiceTest {
     @Test
     void syncConfirming_gatewayDone_completes() {
         Payment payment = manualReview(confirmingPayment(10L, "payment-key"));
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         when(paymentGateway.getPayment("payment-key"))
                 .thenReturn(new PaymentLookupResult("payment-key", "order-1", 10000L, PaymentGatewayStatus.DONE));
 
@@ -103,7 +103,7 @@ class PaymentManualActionServiceTest {
     @Test
     void syncConfirming_finalizeFails_keepsApproved() {
         Payment payment = manualReview(confirmingPayment(10L, "payment-key"));
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         when(paymentGateway.getPayment("payment-key"))
                 .thenReturn(new PaymentLookupResult("payment-key", "order-1", 10000L, PaymentGatewayStatus.DONE));
         doThrow(new CannotAcquireLockException("lock timeout"))
@@ -122,7 +122,7 @@ class PaymentManualActionServiceTest {
     @Test
     void syncConfirming_gatewayNotFound_releasesConfirmFailed() {
         Payment payment = manualReview(confirmingPayment(10L, "payment-key"));
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         when(paymentGateway.getPayment("payment-key"))
                 .thenReturn(new PaymentLookupResult("payment-key", null, null, PaymentGatewayStatus.NOT_FOUND));
 
@@ -140,7 +140,7 @@ class PaymentManualActionServiceTest {
     @Test
     void syncConfirming_lookupUncertain_changesNothing() {
         Payment payment = manualReview(confirmingPayment(10L, "payment-key"));
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         when(paymentGateway.getPayment("payment-key"))
                 .thenThrow(new PaymentGatewayUncertainException("uncertain", null));
 
@@ -158,7 +158,7 @@ class PaymentManualActionServiceTest {
     @Test
     void syncConfirming_lookupMismatch_rejects() {
         Payment payment = manualReview(confirmingPayment(10L, "payment-key"));
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         when(paymentGateway.getPayment("payment-key"))
                 .thenReturn(new PaymentLookupResult("payment-key", "order-1", 99999L, PaymentGatewayStatus.DONE));
 
@@ -172,7 +172,7 @@ class PaymentManualActionServiceTest {
     @Test
     void syncConfirming_notManualReview_rejects() {
         Payment payment = confirmingPayment(10L, "payment-key");
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
 
         assertThatThrownBy(() -> paymentManualActionService.syncConfirming(10L))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -185,7 +185,7 @@ class PaymentManualActionServiceTest {
     @Test
     void retryFinalize_success() {
         Payment payment = manualReview(approvedPayment(10L, "payment-key"));
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
 
         PaymentManualActionResponse response = paymentManualActionService.retryFinalize(10L);
 
@@ -199,7 +199,7 @@ class PaymentManualActionServiceTest {
     @Test
     void retryFinalize_failure_keepsManualReview() {
         Payment payment = manualReview(approvedPayment(10L, "payment-key"));
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         doThrow(new IllegalStateException("Seat is not available."))
                 .when(paymentReservationFinalizer).finalizeApprovedPayment(10L);
 
@@ -217,7 +217,7 @@ class PaymentManualActionServiceTest {
     @Test
     void retryFinalize_reservationNotPending_rejects() {
         Payment payment = manualReview(approvedPayment(10L, "payment-key"));
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         Reservation reserved = paymentPendingReservation();
         reserved.confirmPaid();
         when(reservationRepository.findById(1L)).thenReturn(Optional.of(reserved));
@@ -235,7 +235,7 @@ class PaymentManualActionServiceTest {
     void manualRefund_success() {
         Payment payment = manualReview(approvedPayment(10L, "payment-key"));
         Payment cancelingPayment = manualReview(compensatingPayment(10L, "payment-key"));
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         when(paymentTransactionService.markCanceling(10L, PaymentCancellationType.FULFILLMENT_COMPENSATION))
                 .thenReturn(cancelingPayment);
         when(paymentGateway.cancel(eq("payment-key"), eq("Manual refund by operator."), any()))
@@ -255,7 +255,7 @@ class PaymentManualActionServiceTest {
     void manualRefund_gatewayCancelFails_marksCancelFailed() {
         Payment payment = manualReview(approvedPayment(10L, "payment-key"));
         Payment cancelingPayment = manualReview(compensatingPayment(10L, "payment-key"));
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         when(paymentTransactionService.markCanceling(10L, PaymentCancellationType.FULFILLMENT_COMPENSATION))
                 .thenReturn(cancelingPayment);
         doThrow(new IllegalStateException("Toss cancel failed."))
@@ -276,7 +276,7 @@ class PaymentManualActionServiceTest {
     void manualRefund_finalizeFails_keepsCanceling() {
         Payment payment = manualReview(approvedPayment(10L, "payment-key"));
         Payment cancelingPayment = manualReview(compensatingPayment(10L, "payment-key"));
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         when(paymentTransactionService.markCanceling(10L, PaymentCancellationType.FULFILLMENT_COMPENSATION))
                 .thenReturn(cancelingPayment);
         when(paymentGateway.cancel(eq("payment-key"), eq("Manual refund by operator."), any()))
@@ -295,7 +295,7 @@ class PaymentManualActionServiceTest {
     @Test
     void manualRefund_alreadyCanceling_resumes() {
         Payment payment = manualReview(compensatingPayment(10L, "payment-key"));
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         when(paymentGateway.cancel(eq("payment-key"), eq("Manual refund by operator."), any()))
                 .thenReturn(new PaymentCancelResult("payment-key", "order-1", 10000L));
 
@@ -311,7 +311,7 @@ class PaymentManualActionServiceTest {
     void manualRefund_alreadyCanceled_idempotent() {
         Payment payment = compensatingPayment(10L, "payment-key");
         payment.cancel();
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
 
         PaymentManualActionResponse response = paymentManualActionService.manualRefund(10L);
 
@@ -325,7 +325,7 @@ class PaymentManualActionServiceTest {
     @Test
     void manualRefund_reservedReservation_rejects() {
         Payment payment = manualReview(approvedPayment(10L, "payment-key"));
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         Reservation reserved = paymentPendingReservation();
         reserved.confirmPaid();
         when(reservationRepository.findById(1L)).thenReturn(Optional.of(reserved));
@@ -341,7 +341,7 @@ class PaymentManualActionServiceTest {
     @Test
     void manualRefund_notManualReview_rejects() {
         Payment payment = approvedPayment(10L, "payment-key");
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
 
         assertThatThrownBy(() -> paymentManualActionService.manualRefund(10L))
                 .isInstanceOf(IllegalArgumentException.class)
