@@ -1,5 +1,7 @@
 package com.eventticketing.core.payment;
 
+import com.eventticketing.core.event.EventSchedule;
+import com.eventticketing.core.event.EventScheduleRepository;
 import com.eventticketing.core.payment.failure.PaymentFailureRepository;
 import com.eventticketing.core.reservation.Reservation;
 import com.eventticketing.core.reservation.ReservationRepository;
@@ -12,12 +14,16 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import com.eventticketing.core.payment.ledger.PaymentLedgerRecorder;
 
@@ -29,6 +35,9 @@ class PaymentTransactionServiceTest {
 
     @Mock
     private ReservationRepository reservationRepository;
+
+    @Mock
+    private EventScheduleRepository eventScheduleRepository;
 
     @Mock
     private PaymentFailureRepository paymentFailureRepository;
@@ -46,6 +55,7 @@ class PaymentTransactionServiceTest {
         PaymentTransactionService service = new PaymentTransactionService(
                 paymentRepository,
                 reservationRepository,
+                eventScheduleRepository,
                 paymentFailureRepository,
                 paymentLedgerRecorder, entityManager
         );
@@ -138,12 +148,48 @@ class PaymentTransactionServiceTest {
         when(reservationRepository.findByIdAndMemberIdForUpdate(2L, 1L)).thenReturn(Optional.of(reservation));
         when(paymentRepository.findFirstByReservationIdAndMemberIdAndStatusInOrderByCreatedAtDesc(eq(2L), eq(1L), any()))
                 .thenReturn(Optional.of(payment));
+        when(eventScheduleRepository.findById(1L)).thenReturn(Optional.of(scheduleStartingIn(Duration.ofHours(1))));
 
         PaymentRefundOperation operation = service.startRefund(1L, 2L);
 
         assertThat(operation.gatewayCancelRequired()).isTrue();
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CANCELING);
         assertThat(payment.getCancellationType()).isEqualTo(PaymentCancellationType.USER_REFUND);
+    }
+
+    @DisplayName("공연이 시작된 회차의 결제는 환불을 시작하지 않고 거절한다")
+    @Test
+    void startRefund_afterShowtime_rejected() {
+        PaymentTransactionService service = service();
+        Payment payment = approvedPayment();
+        Reservation reservation = reservedReservation();
+        when(reservationRepository.findByIdAndMemberIdForUpdate(2L, 1L)).thenReturn(Optional.of(reservation));
+        when(paymentRepository.findFirstByReservationIdAndMemberIdAndStatusInOrderByCreatedAtDesc(eq(2L), eq(1L), any()))
+                .thenReturn(Optional.of(payment));
+        when(eventScheduleRepository.findById(1L)).thenReturn(Optional.of(scheduleStartingIn(Duration.ofMinutes(-1))));
+
+        assertThatThrownBy(() -> service.startRefund(1L, 2L))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Refund is not allowed after the event has started.");
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.APPROVED);
+        assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.RESERVED);
+    }
+
+    @DisplayName("공연 시작 전에 시작된 환불의 재요청은 공연이 시작된 뒤에도 이어서 처리한다")
+    @Test
+    void startRefund_resumesCanceling_afterShowtime() {
+        PaymentTransactionService service = service();
+        Payment payment = approvedPayment();
+        payment.canceling(PaymentCancellationType.USER_REFUND);
+        Reservation reservation = reservedReservation();
+        when(reservationRepository.findByIdAndMemberIdForUpdate(2L, 1L)).thenReturn(Optional.of(reservation));
+        when(paymentRepository.findFirstByReservationIdAndMemberIdAndStatusInOrderByCreatedAtDesc(eq(2L), eq(1L), any()))
+                .thenReturn(Optional.of(payment));
+
+        PaymentRefundOperation operation = service.startRefund(1L, 2L);
+
+        assertThat(operation.gatewayCancelRequired()).isFalse();
+        verify(eventScheduleRepository, never()).findById(any());
     }
 
     @DisplayName("CANCELING 환불 재요청은 PG 취소를 중복 시작하지 않는다")
@@ -239,6 +285,11 @@ class PaymentTransactionServiceTest {
         return payment;
     }
 
+    private EventSchedule scheduleStartingIn(Duration offset) {
+        LocalDateTime startsAt = LocalDateTime.now().plus(offset);
+        return EventSchedule.create(1L, startsAt, startsAt.plusHours(2));
+    }
+
     private Reservation reservedReservation() {
         Reservation reservation = Reservation.hold(1L, 1L, 1L);
         reservation.paymentPending();
@@ -248,6 +299,11 @@ class PaymentTransactionServiceTest {
 
     private PaymentTransactionService service() {
         return new PaymentTransactionService(
-                paymentRepository, reservationRepository, paymentFailureRepository, paymentLedgerRecorder, entityManager);
+                paymentRepository,
+                reservationRepository,
+                eventScheduleRepository,
+                paymentFailureRepository,
+                paymentLedgerRecorder,
+                entityManager);
     }
 }
