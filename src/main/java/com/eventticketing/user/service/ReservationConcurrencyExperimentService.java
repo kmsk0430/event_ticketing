@@ -13,7 +13,7 @@ import com.eventticketing.core.scheduleseat.ScheduleSeatRepository;
 import com.eventticketing.core.scheduleseat.ScheduleSeatStatus;
 import com.eventticketing.user.dto.reservation.ReservationHoldRequest;
 import com.eventticketing.user.dto.reservation.ReservationResponse;
-import jakarta.transaction.Transactional;
+import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 

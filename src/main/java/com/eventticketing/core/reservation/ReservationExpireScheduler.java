@@ -4,7 +4,7 @@ import com.eventticketing.core.payment.PaymentRepository;
 import com.eventticketing.core.payment.PaymentStatus;
 import com.eventticketing.core.scheduleseat.ScheduleSeat;
 import com.eventticketing.core.scheduleseat.ScheduleSeatRepository;
-import jakarta.transaction.Transactional;
+import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.redis.core.StringRedisTemplate;

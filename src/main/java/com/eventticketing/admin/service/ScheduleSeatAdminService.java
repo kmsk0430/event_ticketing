@@ -9,7 +9,7 @@ import com.eventticketing.core.scheduleseat.ScheduleSeatRepository;
 import com.eventticketing.core.scheduleseat.ScheduleSeatStatus;
 import com.eventticketing.core.venue.VenueSeat;
 import com.eventticketing.core.venue.VenueSeatRepository;
-import jakarta.transaction.Transactional;
+import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
