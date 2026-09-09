@@ -6,7 +6,7 @@ import com.eventticketing.core.reservation.ReservationHoldKeyManager;
 import com.eventticketing.core.reservation.ReservationStatus;
 import com.eventticketing.core.scheduleseat.ScheduleSeat;
 import com.eventticketing.core.scheduleseat.ScheduleSeatRepository;
-import jakarta.transaction.Transactional;
+import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;

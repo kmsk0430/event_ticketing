@@ -15,7 +15,7 @@ import com.eventticketing.user.dto.reservation.ReservationHoldRequest;
 import com.eventticketing.user.dto.reservation.ReservationResponse;
 import com.eventticketing.user.dto.reservation.ReservationSummaryResponse;
 import com.eventticketing.global.response.PageResponse;
-import jakarta.transaction.Transactional;
+import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;

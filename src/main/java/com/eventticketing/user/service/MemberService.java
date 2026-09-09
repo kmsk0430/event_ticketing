@@ -9,7 +9,7 @@ import com.eventticketing.user.dto.member.MemberResponse;
 import com.eventticketing.user.dto.member.MemberUpdateRequest;
 import com.eventticketing.global.config.security.jwt.JwtProperties;
 import com.eventticketing.global.config.security.jwt.TokenRedisRepository;
-import jakarta.transaction.Transactional;
+import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;

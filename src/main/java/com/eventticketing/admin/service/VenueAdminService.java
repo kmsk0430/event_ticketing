@@ -14,7 +14,8 @@ import com.eventticketing.admin.dto.venue.VenueSeatResponse;
 import com.eventticketing.admin.dto.venue.VenueSeatUpdateRequest;
 import com.eventticketing.admin.dto.venue.VenueUpdateRequest;
 import com.eventticketing.core.event.EventRepository;
-import jakarta.transaction.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -55,7 +56,7 @@ public class VenueAdminService {
         return VenueSeatResponse.from(savedSeat);
     }
 
-    @Transactional(Transactional.TxType.SUPPORTS)
+    @Transactional(propagation = Propagation.SUPPORTS)
     public List<VenueResponse> getVenues() {
         return venueRepository.findAllByOrderByNameAsc().stream().map(VenueResponse::from).toList();
     }
@@ -101,7 +102,7 @@ public class VenueAdminService {
                 .toList();
     }
 
-    @Transactional(Transactional.TxType.SUPPORTS)
+    @Transactional(propagation = Propagation.SUPPORTS)
     public List<VenueSeatResponse> getSeats(Long venueId) {
         validateVenueExists(venueId);
 
