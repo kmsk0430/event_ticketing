@@ -120,7 +120,7 @@ class PaymentRecoveryClaimConcurrencyTest {
             em.close();
             otherWorker.shutdownNow();
         }
-        Payment stored = paymentRepository.findOneById(id).orElseThrow();
+        Payment stored = paymentRepository.findById(id).orElseThrow();
         assertThat(stored.getRecoveryRetryCount()).isEqualTo(1);
         assertThat(stored.getRecoveryToken()).isNull();
         assertThat(stored.getNextRecoveryAt()).isAfter(java.time.LocalDateTime.now());
@@ -156,7 +156,7 @@ class PaymentRecoveryClaimConcurrencyTest {
             em.close();
             otherWorker.shutdownNow();
         }
-        Payment stored = paymentRepository.findOneById(id).orElseThrow();
+        Payment stored = paymentRepository.findById(id).orElseThrow();
         assertThat(stored.getRecoveryToken()).isEqualTo("new-owner");
         assertThat(stored.getRecoveryRetryCount()).isZero();
     }

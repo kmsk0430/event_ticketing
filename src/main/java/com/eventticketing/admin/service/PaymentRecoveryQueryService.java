@@ -86,7 +86,7 @@ public class PaymentRecoveryQueryService {
      * PG 장애에 같이 죽으면 안 되기 때문이다.
      */
     public PaymentGatewayComparisonResponse compareWithGateway(Long paymentId) {
-        Payment payment = paymentRepository.findOneById(paymentId)
+        Payment payment = paymentRepository.findById(paymentId)
                 .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
         validateGatewayComparisonTarget(payment);
 
@@ -98,7 +98,7 @@ public class PaymentRecoveryQueryService {
      * 기존 복구용 비교와 달리 상태 제한이 없으며 조회 전용이다.
      */
     public PaymentGatewayComparisonResponse reconcile(Long paymentId) {
-        Payment payment = paymentRepository.findOneById(paymentId)
+        Payment payment = paymentRepository.findById(paymentId)
                 .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
         return compare(payment);
     }

@@ -25,7 +25,7 @@ public class PaymentReservationFinalizer {
     private final PaymentLedgerRecorder paymentLedgerRecorder;
 
     public Payment finalizeApprovedPayment(Long paymentId) {
-        Payment payment = paymentRepository.findById(paymentId)
+        Payment payment = paymentRepository.findByIdForUpdate(paymentId)
                 .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
         if (payment.getStatus() != PaymentStatus.APPROVED) {
             throw new IllegalStateException("Only approved payment can finalize reservation.");
@@ -41,7 +41,7 @@ public class PaymentReservationFinalizer {
     }
 
     public Payment releaseConfirmFailed(Long paymentId) {
-        Payment payment = paymentRepository.findById(paymentId)
+        Payment payment = paymentRepository.findByIdForUpdate(paymentId)
                 .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
         payment.confirmFail(payment.getPaymentKey());
 
@@ -55,7 +55,7 @@ public class PaymentReservationFinalizer {
     }
 
     public Payment finalizeRefund(Long paymentId) {
-        Payment payment = paymentRepository.findById(paymentId)
+        Payment payment = paymentRepository.findByIdForUpdate(paymentId)
                 .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
         if (payment.getStatus() != PaymentStatus.CANCELED) {
             payment.cancel();
@@ -77,7 +77,7 @@ public class PaymentReservationFinalizer {
     }
 
     public Payment finalizeFulfillmentCompensation(Long paymentId) {
-        Payment payment = paymentRepository.findById(paymentId)
+        Payment payment = paymentRepository.findByIdForUpdate(paymentId)
                 .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
         if (payment.getStatus() != PaymentStatus.CANCELED) {
             payment.cancel();

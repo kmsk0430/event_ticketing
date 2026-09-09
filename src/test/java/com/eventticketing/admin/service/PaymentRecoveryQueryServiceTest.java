@@ -57,7 +57,7 @@ class PaymentRecoveryQueryServiceTest {
     @Test
     void compareWithGateway_found_allMatches() {
         Payment payment = manualReviewPayment(10L, 1L, 1L, "payment-key");
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         when(reservationRepository.findById(1L)).thenReturn(Optional.of(paymentPendingReservation()));
         when(paymentFailureRepository.findTop10ByPaymentIdAndResolvedFalseOrderByCreatedAtDesc(10L))
                 .thenReturn(List.of(PaymentFailure.unresolved(
@@ -85,7 +85,7 @@ class PaymentRecoveryQueryServiceTest {
     @Test
     void compareWithGateway_amountMismatch() {
         Payment payment = manualReviewPayment(10L, 1L, 1L, "payment-key");
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         when(reservationRepository.findById(1L)).thenReturn(Optional.of(paymentPendingReservation()));
         when(paymentFailureRepository.findTop10ByPaymentIdAndResolvedFalseOrderByCreatedAtDesc(10L))
                 .thenReturn(List.of());
@@ -104,7 +104,7 @@ class PaymentRecoveryQueryServiceTest {
     @Test
     void compareWithGateway_notFound() {
         Payment payment = manualReviewPayment(10L, 1L, 1L, "payment-key");
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         when(reservationRepository.findById(1L)).thenReturn(Optional.of(paymentPendingReservation()));
         when(paymentFailureRepository.findTop10ByPaymentIdAndResolvedFalseOrderByCreatedAtDesc(10L))
                 .thenReturn(List.of());
@@ -122,7 +122,7 @@ class PaymentRecoveryQueryServiceTest {
     @Test
     void compareWithGateway_lookupUncertain() {
         Payment payment = manualReviewPayment(10L, 1L, 1L, "payment-key");
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         when(reservationRepository.findById(1L)).thenReturn(Optional.of(paymentPendingReservation()));
         when(paymentFailureRepository.findTop10ByPaymentIdAndResolvedFalseOrderByCreatedAtDesc(10L))
                 .thenReturn(List.of());
@@ -142,7 +142,7 @@ class PaymentRecoveryQueryServiceTest {
         Payment payment = Payment.ready(1L, 1L, "order-1", 10000L, PaymentProvider.TOSS);
         ReflectionTestUtils.setField(payment, "id", 10L);
         ReflectionTestUtils.setField(payment, "manualReviewRequired", true);
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         when(reservationRepository.findById(1L)).thenReturn(Optional.empty());
         when(paymentFailureRepository.findTop10ByPaymentIdAndResolvedFalseOrderByCreatedAtDesc(10L))
                 .thenReturn(List.of());
@@ -159,7 +159,7 @@ class PaymentRecoveryQueryServiceTest {
     void compareWithGateway_cancelFailed_allowed() {
         Payment payment = cancelingPayment(10L, 1L, 1L, "payment-key", PaymentCancellationType.USER_REFUND);
         payment.cancelFail();
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         when(reservationRepository.findById(1L)).thenReturn(Optional.of(paymentPendingReservation()));
         when(paymentFailureRepository.findTop10ByPaymentIdAndResolvedFalseOrderByCreatedAtDesc(10L))
                 .thenReturn(List.of());
@@ -176,7 +176,7 @@ class PaymentRecoveryQueryServiceTest {
     @Test
     void compareWithGateway_normalPayment_rejected() {
         Payment payment = approvedPayment(10L, 1L, 1L, "payment-key");
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
 
         assertThatThrownBy(() -> paymentRecoveryQueryService.compareWithGateway(10L))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -188,7 +188,7 @@ class PaymentRecoveryQueryServiceTest {
     @Test
     void reconcile_normalApprovedPayment_allowed() {
         Payment payment = approvedPayment(10L, 1L, 1L, "payment-key");
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         when(reservationRepository.findById(1L)).thenReturn(Optional.of(paymentPendingReservation()));
         when(paymentFailureRepository.findTop10ByPaymentIdAndResolvedFalseOrderByCreatedAtDesc(10L))
                 .thenReturn(List.of());
@@ -206,7 +206,7 @@ class PaymentRecoveryQueryServiceTest {
     @Test
     void reconcile_approvedButGatewayCanceled_statusMismatch() {
         Payment payment = approvedPayment(10L, 1L, 1L, "payment-key");
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         when(reservationRepository.findById(1L)).thenReturn(Optional.of(paymentPendingReservation()));
         when(paymentFailureRepository.findTop10ByPaymentIdAndResolvedFalseOrderByCreatedAtDesc(10L))
                 .thenReturn(List.of());
@@ -222,7 +222,7 @@ class PaymentRecoveryQueryServiceTest {
     @DisplayName("존재하지 않는 결제는 PG 대조를 요청할 수 없다")
     @Test
     void compareWithGateway_paymentNotFound() {
-        when(paymentRepository.findOneById(10L)).thenReturn(Optional.empty());
+        when(paymentRepository.findById(10L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> paymentRecoveryQueryService.compareWithGateway(10L))
                 .isInstanceOf(IllegalArgumentException.class)

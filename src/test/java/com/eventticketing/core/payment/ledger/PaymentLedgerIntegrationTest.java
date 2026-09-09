@@ -47,7 +47,7 @@ class PaymentLedgerIntegrationTest {
         PaymentLedgerEntry entry = ledgerRepository
                 .findByPaymentIdAndEntryType(payment.getId(), PaymentLedgerEntryType.APPROVAL)
                 .orElseThrow();
-        assertThat(paymentRepository.findOneById(payment.getId()).orElseThrow().getStatus())
+        assertThat(paymentRepository.findById(payment.getId()).orElseThrow().getStatus())
                 .isEqualTo(PaymentStatus.APPROVED);
         assertThat(entry.getAmount()).isEqualTo(10000L);
         assertThat(entry.getOperationKey()).isEqualTo("payment:%d:approval".formatted(payment.getId()));

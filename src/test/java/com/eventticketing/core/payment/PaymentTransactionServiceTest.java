@@ -207,7 +207,7 @@ class PaymentTransactionServiceTest {
         payment.canceling(PaymentCancellationType.USER_REFUND);
         String idempotencyKey = payment.getCancellationIdempotencyKey();
         payment.cancelFail();
-        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(payment));
 
         Payment resumed = service.resumeCancelFailed(10L);
 
@@ -224,7 +224,7 @@ class PaymentTransactionServiceTest {
         payment.canceling(PaymentCancellationType.USER_REFUND);
         payment.cancelFail();
         ReflectionTestUtils.setField(payment, "cancellationIdempotencyKey", null);
-        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(payment));
 
         assertThatThrownBy(() -> service.resumeCancelFailed(10L))
                 .isInstanceOf(IllegalStateException.class)
