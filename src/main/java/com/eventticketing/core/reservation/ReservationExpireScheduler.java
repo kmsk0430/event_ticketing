@@ -49,7 +49,8 @@ public class ReservationExpireScheduler {
 
                 reservationHoldKeyManager.deleteAfterCommit(
                         reservation.getScheduleId(),
-                        reservation.getScheduleSeatId()
+                        reservation.getScheduleSeatId(),
+                        reservation.getHoldToken()
                 );
             }
         }

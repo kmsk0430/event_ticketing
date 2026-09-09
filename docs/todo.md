@@ -46,6 +46,7 @@
 - 만료된 선점 예약 처리 스케줄러
 - 결제 진입 후 hold 만료 경계에서도 승인된 예약 확정
 - 예약 확정·취소·만료·환불·보상 취소 모두 DB 커밋 이후 Redis 선점 키 삭제(키 형식은 `ReservationHoldKeyManager` 한 곳)
+- 선점 키 소유권 토큰(`reservation.hold_token`)과 Lua 비교 삭제로 만료·환불 직후 다른 사용자의 새 키를 지우는 경합 제거(실제 검증 `docs/direct-verification-20260909.md`)
 
 ### 결제/환불·복구
 
