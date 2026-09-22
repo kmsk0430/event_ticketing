@@ -78,8 +78,12 @@ public class PaymentService {
         if (!eventScheduleRepository.existsBookableById(reservation.getScheduleId())) {
             throw new IllegalArgumentException("Event schedule not found.");
         }
-        ScheduleSeat scheduleSeat = scheduleSeatRepository.findById(reservation.getScheduleSeatId())
-                .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+        long totalAmount = 0;
+        for (Long seatId : reservation.getScheduleSeatIds()) {
+            ScheduleSeat seat = scheduleSeatRepository.findById(seatId)
+                    .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+            totalAmount = Math.addExact(totalAmount, seat.getPrice());
+        }
 
         List<Payment> activePayments = paymentRepository.findAllByReservationIdAndStatusIn(
                 reservation.getId(), activePaymentStatuses());
@@ -95,7 +99,7 @@ public class PaymentService {
 
         if (readyPayments.size() == 1) {
             Payment existingPayment = readyPayments.get(0);
-            validateReusableReadyPayment(existingPayment, memberId, scheduleSeat.getPrice());
+            validateReusableReadyPayment(existingPayment, memberId, totalAmount);
             return readyResponse(existingPayment, reservation.getId());
         }
 
@@ -104,7 +108,7 @@ public class PaymentService {
                 memberId,
                 reservation.getId(),
                 orderId,
-                scheduleSeat.getPrice(),
+                totalAmount,
                 PaymentProvider.TOSS
         );
         Payment savedPayment = paymentRepository.save(payment);

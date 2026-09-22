@@ -41,7 +41,7 @@ public class ReservationDisplayResolver {
                 .map(Reservation::getScheduleId)
                 .collect(Collectors.toSet());
         Set<Long> scheduleSeatIds = reservations.stream()
-                .map(Reservation::getScheduleSeatId)
+                .flatMap(reservation -> reservation.getScheduleSeatIds().stream())
                 .collect(Collectors.toSet());
 
         Map<Long, EventSchedule> schedules = indexById(
@@ -65,7 +65,12 @@ public class ReservationDisplayResolver {
                     seat == null ? null : seat.getSection(),
                     seat == null ? null : seat.getRowName(),
                     seat == null ? null : seat.getSeatNumber(),
-                    seat == null ? null : seat.getSeatType()
+                    seat == null ? null : seat.getSeatType(),
+                    reservation.getScheduleSeatIds().stream().map(id -> {
+                        ScheduleSeat item = seats.get(id);
+                        return item == null ? "좌석 #" + id
+                                : item.getSection() + " " + item.getRowName() + "열 " + item.getSeatNumber() + "번";
+                    }).toList()
             ));
         }
         return displays;
