@@ -63,14 +63,16 @@ public class PaymentReservationFinalizer {
                 .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
         if (reservation.getStatus() != ReservationStatus.REFUNDED) {
             reservation.refund();
-            ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
-                    .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
-            scheduleSeat.available();
-            reservationHoldKeyManager.deleteAfterCommit(
-                    reservation.getScheduleId(),
-                    reservation.getScheduleSeatId(),
-                    reservation.getHoldToken()
-            );
+            for (Long seatId : reservation.getScheduleSeatIds()) {
+                ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(seatId)
+                        .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+                scheduleSeat.available();
+                reservationHoldKeyManager.deleteAfterCommit(
+                        reservation.getScheduleId(),
+                        seatId,
+                        reservation.getHoldToken()
+                );
+            }
         }
 
         paymentLedgerRecorder.recordRefund(payment);
@@ -104,25 +106,29 @@ public class PaymentReservationFinalizer {
     }
 
     private void releaseSeatAndHoldKey(Reservation reservation) {
-        ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
-                .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
-        scheduleSeat.available();
-        reservationHoldKeyManager.deleteAfterCommit(
-                reservation.getScheduleId(),
-                reservation.getScheduleSeatId(),
-                reservation.getHoldToken()
-        );
+        for (Long seatId : reservation.getScheduleSeatIds()) {
+            ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(seatId)
+                    .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+            scheduleSeat.available();
+            reservationHoldKeyManager.deleteAfterCommit(
+                    reservation.getScheduleId(),
+                    seatId,
+                    reservation.getHoldToken()
+            );
+        }
     }
 
     private void completePaidReservation(Reservation reservation) {
         reservation.confirmPaid();
-        ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
-                .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
-        scheduleSeat.reserve();
-        reservationHoldKeyManager.deleteAfterCommit(
-                reservation.getScheduleId(),
-                reservation.getScheduleSeatId(),
-                reservation.getHoldToken()
-        );
+        for (Long seatId : reservation.getScheduleSeatIds()) {
+            ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(seatId)
+                    .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+            scheduleSeat.reserve();
+            reservationHoldKeyManager.deleteAfterCommit(
+                    reservation.getScheduleId(),
+                    seatId,
+                    reservation.getHoldToken()
+            );
+        }
     }
 }

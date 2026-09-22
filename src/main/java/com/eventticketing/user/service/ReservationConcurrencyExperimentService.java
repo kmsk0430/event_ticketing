@@ -30,6 +30,9 @@ public class ReservationConcurrencyExperimentService {
     private final ScheduleSeatRepository scheduleSeatRepository;
 
     public ReservationResponse holdWithConditionalUpdate(Long memberId, ReservationHoldRequest request) {
+        if (request.validatedSeatIds().size() != 1 || request.scheduleSeatId() == null) {
+            throw new IllegalArgumentException("Benchmark endpoint requires one scheduleSeatId.");
+        }
         validateMemberAndSchedule(memberId, request.scheduleId());
 
         int updated = scheduleSeatRepository.holdIfAvailable(
@@ -53,6 +56,9 @@ public class ReservationConcurrencyExperimentService {
     }
 
     public ReservationResponse holdWithPessimisticLock(Long memberId, ReservationHoldRequest request) {
+        if (request.validatedSeatIds().size() != 1 || request.scheduleSeatId() == null) {
+            throw new IllegalArgumentException("Benchmark endpoint requires one scheduleSeatId.");
+        }
         validateMemberAndSchedule(memberId, request.scheduleId());
 
         ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(request.scheduleSeatId())

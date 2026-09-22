@@ -24,6 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -53,36 +54,38 @@ public class ReservationService {
         if (!eventScheduleRepository.existsBookableById(request.scheduleId())) {
             throw new IllegalArgumentException("Event schedule not found.");
         }
-        String holdKey = ReservationHoldKeyManager.holdKey(request.scheduleId(), request.scheduleSeatId());
-        // 키 값은 이 선점의 소유권 토큰이다. 해제 시 값이 일치할 때만 지워 남의 새 키를 지우지 않는다.
+        List<Long> seatIds = request.validatedSeatIds();
         String holdToken = UUID.randomUUID().toString();
-        Boolean acquired = redisTemplate.opsForValue()
-                .setIfAbsent(holdKey, holdToken, HOLD_TTL);
-
-        if (!Boolean.TRUE.equals(acquired)) {
-            throw new IllegalStateException("Schedule seat is not available.");
-        }
-
+        List<Long> acquiredSeatIds = new ArrayList<>();
         try {
-            return transactionTemplate.execute(status -> {
-                int updated = scheduleSeatRepository.holdIfAvailable(
-                        request.scheduleSeatId(),
-                        request.scheduleId(),
-                        ScheduleSeatStatus.AVAILABLE,
-                        ScheduleSeatStatus.HOLD
-                );
-                if (updated == 0) {
+            for (Long seatId : seatIds) {
+                // Redis 응답 유실에도 내 토큰만 정리할 수 있도록 시도한 키를 기록한다.
+                acquiredSeatIds.add(seatId);
+                Boolean acquired = redisTemplate.opsForValue().setIfAbsent(
+                        ReservationHoldKeyManager.holdKey(request.scheduleId(), seatId), holdToken, HOLD_TTL);
+                if (!Boolean.TRUE.equals(acquired)) {
                     throw new IllegalStateException("Schedule seat is not available.");
                 }
-
-                Reservation reservation = Reservation.hold(
-                        memberId, request.scheduleId(), request.scheduleSeatId(), holdToken);
-                Reservation savedReservation = reservationRepository.save(reservation);
-
-                return ReservationResponse.from(savedReservation);
+            }
+            return transactionTemplate.execute(status -> {
+                for (Long seatId : seatIds) {
+                    int updated = scheduleSeatRepository.holdIfAvailable(
+                            seatId, request.scheduleId(), ScheduleSeatStatus.AVAILABLE, ScheduleSeatStatus.HOLD);
+                    if (updated == 0) {
+                        throw new IllegalStateException("Schedule seat is not available.");
+                    }
+                }
+                Reservation reservation = Reservation.holdSeats(memberId, request.scheduleId(), seatIds, holdToken);
+                return ReservationResponse.from(reservationRepository.save(reservation));
             });
         } catch (RuntimeException exception) {
-            reservationHoldKeyManager.deleteIfOwned(request.scheduleId(), request.scheduleSeatId(), holdToken);
+            for (Long seatId : acquiredSeatIds) {
+                try {
+                    reservationHoldKeyManager.deleteIfOwned(request.scheduleId(), seatId, holdToken);
+                } catch (RuntimeException cleanupFailure) {
+                    exception.addSuppressed(cleanupFailure);
+                }
+            }
             throw exception;
         }
     }
@@ -122,15 +125,17 @@ public class ReservationService {
                 .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
 
         reservation.cancelHold();
-        ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
-                .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
-        scheduleSeat.available();
         cancelReadyPayments(reservation.getId());
-        reservationHoldKeyManager.deleteAfterCommit(
-                reservation.getScheduleId(),
-                reservation.getScheduleSeatId(),
-                reservation.getHoldToken()
-        );
+        for (Long seatId : reservation.getScheduleSeatIds()) {
+            ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(seatId)
+                    .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+            scheduleSeat.available();
+            reservationHoldKeyManager.deleteAfterCommit(
+                    reservation.getScheduleId(),
+                    seatId,
+                    reservation.getHoldToken()
+            );
+        }
 
         return ReservationResponse.from(reservation);
     }
@@ -148,13 +153,15 @@ public class ReservationService {
 
     private void completePaidReservation(Reservation reservation) {
         reservation.confirmPaid();
-        ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
-                .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
-        scheduleSeat.reserve();
-        reservationHoldKeyManager.deleteAfterCommit(
-                reservation.getScheduleId(),
-                reservation.getScheduleSeatId(),
-                reservation.getHoldToken()
-        );
+        for (Long seatId : reservation.getScheduleSeatIds()) {
+            ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(seatId)
+                    .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+            scheduleSeat.reserve();
+            reservationHoldKeyManager.deleteAfterCommit(
+                    reservation.getScheduleId(),
+                    seatId,
+                    reservation.getHoldToken()
+            );
+        }
     }
 }

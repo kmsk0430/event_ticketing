@@ -37,10 +37,13 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
     @Query("select case when count(r) > 0 then true else false end from Reservation r where r.scheduleId in :scheduleIds")
     boolean existsByScheduleIdIn(@Param("scheduleIds") Collection<Long> scheduleIds);
 
+    @Query("select (count(r) > 0) from Reservation r where r.scheduleId = :scheduleId "
+            + "and (r.scheduleSeatId = :scheduleSeatId or :scheduleSeatId member of r.seatIds) "
+            + "and r.status in :statuses")
     boolean existsByScheduleIdAndScheduleSeatIdAndStatusIn(
-            Long scheduleId,
-            Long scheduleSeatId,
-            Collection<ReservationStatus> statuses
+            @Param("scheduleId") Long scheduleId,
+            @Param("scheduleSeatId") Long scheduleSeatId,
+            @Param("statuses") Collection<ReservationStatus> statuses
     );
 
     boolean existsByScheduleIdAndScheduleSeatIdAndStatus(

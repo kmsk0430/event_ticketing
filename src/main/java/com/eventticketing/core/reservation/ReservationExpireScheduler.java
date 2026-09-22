@@ -42,16 +42,18 @@ public class ReservationExpireScheduler {
             for (Reservation reservation : expiredReservations) {
                 reservation.expire();
 
-                ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(reservation.getScheduleSeatId())
-                        .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
-                scheduleSeat.available();
-                cancelReadyPayments(reservation.getId());
+                for (Long seatId : reservation.getScheduleSeatIds()) {
+                    ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(seatId)
+                            .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+                    scheduleSeat.available();
 
-                reservationHoldKeyManager.deleteAfterCommit(
-                        reservation.getScheduleId(),
-                        reservation.getScheduleSeatId(),
-                        reservation.getHoldToken()
-                );
+                    reservationHoldKeyManager.deleteAfterCommit(
+                            reservation.getScheduleId(),
+                            seatId,
+                            reservation.getHoldToken()
+                    );
+                }
+                cancelReadyPayments(reservation.getId());
             }
         }
     }

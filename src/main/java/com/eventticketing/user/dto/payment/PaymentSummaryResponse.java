@@ -8,6 +8,7 @@ import com.eventticketing.core.venue.VenueSeatType;
 import com.eventticketing.user.dto.reservation.ReservationDisplay;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 내 결제 목록 화면용 응답. 결제 정보에 더해 어떤 공연·좌석 결제인지 표시 정보를 함께 담는다.
@@ -30,8 +31,33 @@ public record PaymentSummaryResponse(
         String cardIssuerCode,
         String cardIssuerName,
         String cardType,
-        String easyPayProvider
+        String easyPayProvider,
+        List<String> seatLabels
 ) {
+    // 다중 좌석 도입 이전 호출자 호환용. seatLabels는 빈 목록으로 채운다.
+    public PaymentSummaryResponse(
+            Long paymentId,
+            Long reservationId,
+            String orderId,
+            Long amount,
+            PaymentStatus status,
+            PaymentProvider provider,
+            LocalDateTime scheduleStartsAt,
+            String eventTitle,
+            String section,
+            String rowName,
+            String seatNumber,
+            VenueSeatType seatType,
+            String method,
+            String cardIssuerCode,
+            String cardIssuerName,
+            String cardType,
+            String easyPayProvider
+    ) {
+        this(paymentId, reservationId, orderId, amount, status, provider, scheduleStartsAt, eventTitle,
+                section, rowName, seatNumber, seatType, method, cardIssuerCode, cardIssuerName, cardType,
+                easyPayProvider, List.of());
+    }
 
     public PaymentSummaryResponse(
             Long paymentId,
@@ -86,7 +112,8 @@ public record PaymentSummaryResponse(
                 payment.getCardIssuerCode(),
                 TossCardCompany.displayNameOf(payment.getCardIssuerCode()),
                 payment.getCardType(),
-                payment.getEasyPayProvider()
+                payment.getEasyPayProvider(),
+                display == null ? List.of() : display.seatLabels()
         );
     }
 }

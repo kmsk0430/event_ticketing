@@ -4,8 +4,11 @@ import com.eventticketing.global.config.jpa.BaseEntity;
 import com.eventticketing.global.config.jpa.EnumConverters;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.BatchSize;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 @Entity
 @Getter
@@ -25,7 +28,32 @@ public class Reservation extends BaseEntity {
 
     private Long scheduleId;
 
+    // 기존 단일 좌석 예약과 API의 호환용 대표 좌석. 새 예약의 전체 좌석은 seatIds에 저장한다.
     private Long scheduleSeatId;
+
+    @ElementCollection
+    @CollectionTable(name = "reservation_seat", joinColumns = @JoinColumn(name = "reservation_id"),
+            uniqueConstraints = @UniqueConstraint(name = "uk_reservation_seat", columnNames = {"reservation_id", "schedule_seat_id"}),
+            indexes = @Index(name = "idx_reservation_seat_seat", columnList = "schedule_seat_id"))
+    @Column(name = "schedule_seat_id", nullable = false)
+    @BatchSize(size = 100)
+    @Getter(AccessLevel.NONE)
+    private List<Long> seatIds = new ArrayList<>();
+
+    public List<Long> getScheduleSeatIds() {
+        return seatIds.isEmpty() ? List.of(scheduleSeatId) : seatIds.stream().sorted().toList();
+    }
+
+    public static Reservation holdSeats(Long memberId, Long scheduleId, List<Long> ids, String holdToken) {
+        if (ids == null || ids.isEmpty() || ids.stream().anyMatch(id -> id == null || id <= 0)
+                || ids.stream().distinct().count() != ids.size()) {
+            throw new IllegalArgumentException("Valid distinct schedule seat IDs are required.");
+        }
+        List<Long> sorted = ids.stream().sorted().toList();
+        Reservation reservation = hold(memberId, scheduleId, sorted.get(0), holdToken);
+        reservation.seatIds.addAll(sorted);
+        return reservation;
+    }
 
     @Convert(converter = EnumConverters.ReservationStatusConverter.class)
     @Column(length = 30)
