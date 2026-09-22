@@ -1,5 +1,8 @@
 package com.eventticketing.user.service;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
+
 import com.eventticketing.core.event.Event;
 import com.eventticketing.core.event.EventRepository;
 import com.eventticketing.core.event.EventSchedule;
@@ -34,9 +37,9 @@ public class EventQueryService {
 
     public EventResponse getEvent(Long eventId) {
         Event event = eventRepository.findById(eventId)
-                .orElseThrow(() -> new IllegalArgumentException("Event not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.EVENT_NOT_FOUND));
         if (!event.isActive()) {
-            throw new IllegalArgumentException("Event not found.");
+            throw new BusinessException(ErrorCode.EVENT_NOT_FOUND);
         }
 
         return EventResponse.from(event);
@@ -56,10 +59,10 @@ public class EventQueryService {
 
     public EventScheduleResponse getSchedule(Long scheduleId) {
         EventSchedule schedule = eventScheduleRepository.findById(scheduleId)
-                .orElseThrow(() -> new IllegalArgumentException("Event schedule not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.EVENT_SCHEDULE_NOT_FOUND));
         getActiveEvent(schedule.getEventId());
         if (!schedule.isActive()) {
-            throw new IllegalArgumentException("Event schedule not found.");
+            throw new BusinessException(ErrorCode.EVENT_SCHEDULE_NOT_FOUND);
         }
 
         return EventScheduleResponse.from(schedule);
@@ -67,9 +70,9 @@ public class EventQueryService {
 
     private Event getActiveEvent(Long eventId) {
         Event event = eventRepository.findById(eventId)
-                .orElseThrow(() -> new IllegalArgumentException("Event not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.EVENT_NOT_FOUND));
         if (!event.isActive()) {
-            throw new IllegalArgumentException("Event not found.");
+            throw new BusinessException(ErrorCode.EVENT_NOT_FOUND);
         }
         return event;
     }

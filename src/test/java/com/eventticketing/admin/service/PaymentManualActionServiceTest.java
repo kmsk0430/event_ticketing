@@ -1,5 +1,6 @@
 package com.eventticketing.admin.service;
 
+import com.eventticketing.global.exception.BusinessException;
 import com.eventticketing.admin.dto.payment.PaymentManualActionResponse;
 import com.eventticketing.admin.dto.payment.PaymentManualActionResponse.ManualActionOutcome;
 import com.eventticketing.core.payment.Payment;
@@ -163,7 +164,7 @@ class PaymentManualActionServiceTest {
                 .thenReturn(new PaymentLookupResult("payment-key", "order-1", 99999L, PaymentGatewayStatus.DONE));
 
         assertThatThrownBy(() -> paymentManualActionService.syncConfirming(10L))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(BusinessException.class)
                 .hasMessage("Payment lookup result does not match.");
         verify(paymentTransactionService, never()).markApproved(any(), any(), any());
     }
@@ -223,7 +224,7 @@ class PaymentManualActionServiceTest {
         when(reservationRepository.findById(1L)).thenReturn(Optional.of(reserved));
 
         assertThatThrownBy(() -> paymentManualActionService.retryFinalize(10L))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(BusinessException.class)
                 .hasMessage("Approved payment reservation is not payment pending.");
         verify(paymentReservationFinalizer, never()).finalizeApprovedPayment(any());
     }

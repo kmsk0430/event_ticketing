@@ -113,8 +113,8 @@ class AuthControllerTest {
                                 }
                                 """))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("401"))
-                .andExpect(jsonPath("$.message").value("Invalid login id or password."));
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+                .andExpect(jsonPath("$.detail").value("Invalid login id or password."));
     }
 
     @DisplayName("리프레시 토큰으로 토큰 재발급에 성공한다")
@@ -145,8 +145,8 @@ class AuthControllerTest {
         mockMvc.perform(post("/auth/reissue")
                         .cookie(new jakarta.servlet.http.Cookie("refreshToken", "invalid-refresh-token")))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("401"))
-                .andExpect(jsonPath("$.message").value("Invalid refresh token."));
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+                .andExpect(jsonPath("$.detail").value("Invalid refresh token."));
     }
 
     @DisplayName("리프레시 토큰 쿠키가 없으면 401로 응답한다")
@@ -157,8 +157,8 @@ class AuthControllerTest {
         //when & then
         mockMvc.perform(post("/auth/reissue"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("401"))
-                .andExpect(jsonPath("$.message").value("Invalid refresh token."));
+                .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"))
+                .andExpect(jsonPath("$.detail").value("Invalid refresh token."));
 
         verify(authService, never()).reissue(any(TokenReissueRequest.class));
     }
@@ -195,8 +195,8 @@ class AuthControllerTest {
         mockMvc.perform(post("/auth/logout")
                         .header(HttpHeaders.AUTHORIZATION, "access-token"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("401"))
-                .andExpect(jsonPath("$.message").value("Invalid access token."));
+                .andExpect(jsonPath("$.code").value("INVALID_ACCESS_TOKEN"))
+                .andExpect(jsonPath("$.detail").value("Invalid access token."));
 
         verify(authService, never()).logout(any(), any());
     }
@@ -213,8 +213,8 @@ class AuthControllerTest {
         //when then
         mockMvc.perform(post("/auth/logout"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("401"))
-                .andExpect(jsonPath("$.message").value("Invalid access token."));
+                .andExpect(jsonPath("$.code").value("INVALID_ACCESS_TOKEN"))
+                .andExpect(jsonPath("$.detail").value("Invalid access token."));
 
         verify(authService, never()).logout(any(), any());
     }

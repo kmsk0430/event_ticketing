@@ -1,5 +1,8 @@
 package com.eventticketing.core.reservation;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
+
 import com.eventticketing.global.config.jpa.BaseEntity;
 import com.eventticketing.global.config.jpa.EnumConverters;
 import jakarta.persistence.*;
@@ -47,7 +50,7 @@ public class Reservation extends BaseEntity {
     public static Reservation holdSeats(Long memberId, Long scheduleId, List<Long> ids, String holdToken) {
         if (ids == null || ids.isEmpty() || ids.stream().anyMatch(id -> id == null || id <= 0)
                 || ids.stream().distinct().count() != ids.size()) {
-            throw new IllegalArgumentException("Valid distinct schedule seat IDs are required.");
+            throw new BusinessException(ErrorCode.INVALID_SEAT_SELECTION, "Valid distinct schedule seat IDs are required.");
         }
         List<Long> sorted = ids.stream().sorted().toList();
         Reservation reservation = hold(memberId, scheduleId, sorted.get(0), holdToken);
@@ -102,28 +105,28 @@ public class Reservation extends BaseEntity {
 
     public void confirmPaid() {
         if (this.status != ReservationStatus.PAYMENT_PENDING) {
-            throw new IllegalStateException("Only payment pending reservation can be confirmed.");
+            throw new BusinessException(ErrorCode.RESERVATION_STATE_INVALID, "Only payment pending reservation can be confirmed.");
         }
         this.status = ReservationStatus.RESERVED;
     }
 
     public void expire() {
         if (this.status != ReservationStatus.HOLD) {
-            throw new IllegalStateException("Only hold reservation can be expired.");
+            throw new BusinessException(ErrorCode.RESERVATION_STATE_INVALID, "Only hold reservation can be expired.");
         }
         this.status = ReservationStatus.EXPIRED;
     }
 
     public void cancelHold() {
         if (this.status != ReservationStatus.HOLD) {
-            throw new IllegalStateException("Only hold reservation can be canceled.");
+            throw new BusinessException(ErrorCode.RESERVATION_NOT_CANCELABLE);
         }
         this.status = ReservationStatus.CANCELED;
     }
 
     public void cancelAfterPaymentFailure() {
         if (this.status != ReservationStatus.HOLD && this.status != ReservationStatus.PAYMENT_PENDING) {
-            throw new IllegalStateException("Only hold or payment pending reservation can be canceled after payment failure.");
+            throw new BusinessException(ErrorCode.RESERVATION_STATE_INVALID, "Only hold or payment pending reservation can be canceled after payment failure.");
         }
         this.status = ReservationStatus.CANCELED;
     }
@@ -135,7 +138,7 @@ public class Reservation extends BaseEntity {
 
     public void validateRefundable() {
         if (this.status != ReservationStatus.RESERVED) {
-            throw new IllegalStateException("Only reserved reservation can be refunded.");
+            throw new BusinessException(ErrorCode.RESERVATION_NOT_REFUNDABLE);
         }
     }
 
@@ -145,10 +148,10 @@ public class Reservation extends BaseEntity {
 
     public void validatePayable() {
         if (this.status != ReservationStatus.HOLD) {
-            throw new IllegalStateException("Only hold reservation can be paid.");
+            throw new BusinessException(ErrorCode.RESERVATION_NOT_PAYABLE);
         }
         if (this.holdExpiredAt.isBefore(LocalDateTime.now())) {
-            throw new IllegalStateException("Reservation hold has expired.");
+            throw new BusinessException(ErrorCode.RESERVATION_HOLD_EXPIRED);
         }
     }
 
@@ -159,7 +162,7 @@ public class Reservation extends BaseEntity {
 
     public void paymentFail() {
         if (this.status != ReservationStatus.PAYMENT_PENDING) {
-            throw new IllegalStateException("Only payment pending reservation can fail payment.");
+            throw new BusinessException(ErrorCode.RESERVATION_STATE_INVALID, "Only payment pending reservation can fail payment.");
         }
         this.status = ReservationStatus.HOLD;
     }

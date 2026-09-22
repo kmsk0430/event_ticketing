@@ -1,5 +1,7 @@
 package com.eventticketing.user.service;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
 import com.eventticketing.core.reservation.Reservation;
 import com.eventticketing.core.reservation.ReservationStatus;
 
@@ -153,8 +155,8 @@ class ReservationServiceTest {
         reservationService.confirmPaid(member.getId(), holdResponse.id());
 
         assertThatThrownBy(() -> reservationService.cancel(member.getId(), holdResponse.id()))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Only hold reservation can be canceled.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.RESERVATION_NOT_CANCELABLE);
     }
 
     @DisplayName("확정 전 선점(HOLD) 상태인 예약도 취소할 수 있다")
@@ -194,8 +196,8 @@ class ReservationServiceTest {
         reservation.paymentPending();
 
         assertThatThrownBy(() -> reservationService.cancel(member.getId(), reservation.getId()))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Only hold reservation can be canceled.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.RESERVATION_NOT_CANCELABLE);
 
         entityManager.flush();
         entityManager.clear();
@@ -221,8 +223,8 @@ class ReservationServiceTest {
         );
 
         assertThatThrownBy(() -> reservationService.cancel(otherMember.getId(), holdResponse.id()))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Reservation not found.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.RESERVATION_NOT_FOUND);
     }
 
     @DisplayName("이미 만료된 예약은 취소할 수 없다")
@@ -239,8 +241,8 @@ class ReservationServiceTest {
         reservation.expire();
 
         assertThatThrownBy(() -> reservationService.cancel(member.getId(), holdResponse.id()))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Only hold reservation can be canceled.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.RESERVATION_NOT_CANCELABLE);
     }
 
     @DisplayName("내 예약 목록 조회에 성공한다")
@@ -298,8 +300,8 @@ class ReservationServiceTest {
         );
 
         assertThatThrownBy(() -> reservationService.getReservation(otherMember.getId(), holdResponse.id()))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Reservation not found.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.RESERVATION_NOT_FOUND);
     }
 
     @DisplayName("이미 선점된 좌석이면 선점에 실패한다")
@@ -312,8 +314,8 @@ class ReservationServiceTest {
         reservationConcurrencyExperimentService.holdWithConditionalUpdate(member.getId(), request);
 
         assertThatThrownBy(() -> reservationConcurrencyExperimentService.holdWithConditionalUpdate(member.getId(), request))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Schedule seat is not available.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.SCHEDULE_SEAT_NOT_AVAILABLE);
     }
 
     @DisplayName("존재하지 않는 회원이면 좌석 선점에 실패한다")
@@ -324,8 +326,8 @@ class ReservationServiceTest {
         ReservationHoldRequest request = createHoldRequest(schedule.getId(), scheduleSeat.getId());
 
         assertThatThrownBy(() -> reservationConcurrencyExperimentService.holdWithConditionalUpdate(1000L, request))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Member not found.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.MEMBER_NOT_FOUND);
     }
 
     @DisplayName("존재하지 않는 스케줄이면 좌석 선점에 실패한다")
@@ -336,8 +338,8 @@ class ReservationServiceTest {
         ReservationHoldRequest request = createHoldRequest(1000L, scheduleSeat.getId());
 
         assertThatThrownBy(() -> reservationConcurrencyExperimentService.holdWithConditionalUpdate(member.getId(), request))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Event schedule not found.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.EVENT_SCHEDULE_NOT_FOUND);
     }
 
     @DisplayName("환불 마무리는 결제 CANCELED, 예약 REFUNDED, 좌석 AVAILABLE을 한 트랜잭션으로 반영한다")

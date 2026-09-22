@@ -1,5 +1,7 @@
 package com.eventticketing.core.auth;
 
+import com.eventticketing.global.response.ErrorCode;
+
 import com.eventticketing.core.member.Member;
 import com.eventticketing.core.member.MemberRepository;
 import com.eventticketing.core.member.MemberStatus;
@@ -33,10 +35,10 @@ public class AuthService {
     public AuthToken login(LoginRequest request) {
         Member member = memberRepository.findByLoginId(request.loginId())
                 .filter(found -> found.getStatus() == MemberStatus.ACTIVE)
-                .orElseThrow(() -> new AuthException("Invalid login id or password."));
+                .orElseThrow(() -> new AuthException(ErrorCode.LOGIN_FAILED, "Invalid login id or password."));
 
         if (!passwordEncoder.matches(request.password(), member.getPassword())) {
-            throw new AuthException("Invalid login id or password.");
+            throw new AuthException(ErrorCode.LOGIN_FAILED, "Invalid login id or password.");
         }
 
         String sessionId = UUID.randomUUID().toString();
@@ -58,19 +60,19 @@ public class AuthService {
         String refreshToken = request.refreshToken();
 
         if (!jwtTokenProvider.validateToken(refreshToken) || !jwtTokenProvider.isRefreshToken(refreshToken)) {
-            throw new AuthException("Invalid refresh token.");
+            throw new AuthException(ErrorCode.INVALID_REFRESH_TOKEN, "Invalid refresh token.");
         }
 
         Long memberId = jwtTokenProvider.getMemberId(refreshToken);
         String sessionId = jwtTokenProvider.getSessionId(refreshToken);
         if (tokenRedisRepository.isMemberRevoked(memberId)
                 || !tokenRedisRepository.matchesRefreshToken(memberId, sessionId, refreshToken)) {
-            throw new AuthException("Invalid refresh token.");
+            throw new AuthException(ErrorCode.INVALID_REFRESH_TOKEN, "Invalid refresh token.");
         }
 
         Member member = memberRepository.findById(memberId)
                 .filter(found -> found.getStatus() == MemberStatus.ACTIVE)
-                .orElseThrow(() -> new AuthException("Invalid refresh token."));
+                .orElseThrow(() -> new AuthException(ErrorCode.INVALID_REFRESH_TOKEN, "Invalid refresh token."));
 
         JwtToken token = jwtTokenProvider.createToken(
                 member.getId(), member.getLoginId(), member.getRole(), member.getPermissions(), member.getTokenVersion(),

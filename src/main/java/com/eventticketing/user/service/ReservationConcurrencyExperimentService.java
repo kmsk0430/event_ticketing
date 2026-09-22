@@ -1,5 +1,8 @@
 package com.eventticketing.user.service;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
+
 import com.eventticketing.core.reservation.ReservationStatus;
 
 import com.eventticketing.core.reservation.Reservation;
@@ -31,7 +34,7 @@ public class ReservationConcurrencyExperimentService {
 
     public ReservationResponse holdWithConditionalUpdate(Long memberId, ReservationHoldRequest request) {
         if (request.validatedSeatIds().size() != 1 || request.scheduleSeatId() == null) {
-            throw new IllegalArgumentException("Benchmark endpoint requires one scheduleSeatId.");
+            throw new BusinessException(ErrorCode.INVALID_SEAT_SELECTION, "Benchmark endpoint requires one scheduleSeatId.");
         }
         validateMemberAndSchedule(memberId, request.scheduleId());
 
@@ -43,12 +46,12 @@ public class ReservationConcurrencyExperimentService {
         );
         if (updated == 0) {
             if (!scheduleSeatRepository.existsById(request.scheduleSeatId())) {
-                throw new IllegalArgumentException("Schedule seat not found.");
+                throw new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_FOUND);
             }
             if (!scheduleSeatRepository.existsByIdAndScheduleId(request.scheduleSeatId(), request.scheduleId())) {
-                throw new IllegalArgumentException("Schedule seat does not belong to event schedule.");
+                throw new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_FOUND, "Schedule seat does not belong to event schedule.");
             }
-            throw new IllegalStateException("Schedule seat is not available.");
+            throw new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_AVAILABLE);
         }
 
         validateNoActiveReservation(request);
@@ -57,17 +60,17 @@ public class ReservationConcurrencyExperimentService {
 
     public ReservationResponse holdWithPessimisticLock(Long memberId, ReservationHoldRequest request) {
         if (request.validatedSeatIds().size() != 1 || request.scheduleSeatId() == null) {
-            throw new IllegalArgumentException("Benchmark endpoint requires one scheduleSeatId.");
+            throw new BusinessException(ErrorCode.INVALID_SEAT_SELECTION, "Benchmark endpoint requires one scheduleSeatId.");
         }
         validateMemberAndSchedule(memberId, request.scheduleId());
 
         ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(request.scheduleSeatId())
-                .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_FOUND));
         if (!scheduleSeat.getScheduleId().equals(request.scheduleId())) {
-            throw new IllegalArgumentException("Schedule seat does not belong to event schedule.");
+            throw new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_FOUND, "Schedule seat does not belong to event schedule.");
         }
         if (scheduleSeat.getStatus() != ScheduleSeatStatus.AVAILABLE) {
-            throw new IllegalStateException("Schedule seat is not available.");
+            throw new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_AVAILABLE);
         }
 
         validateNoActiveReservation(request);
@@ -77,10 +80,10 @@ public class ReservationConcurrencyExperimentService {
 
     private void validateMemberAndSchedule(Long memberId, Long scheduleId) {
         if (!memberRepository.existsById(memberId)) {
-            throw new IllegalArgumentException("Member not found.");
+            throw new BusinessException(ErrorCode.MEMBER_NOT_FOUND);
         }
         if (!eventScheduleRepository.existsById(scheduleId)) {
-            throw new IllegalArgumentException("Event schedule not found.");
+            throw new BusinessException(ErrorCode.EVENT_SCHEDULE_NOT_FOUND);
         }
     }
 
@@ -90,7 +93,7 @@ public class ReservationConcurrencyExperimentService {
                 request.scheduleSeatId(),
                 List.of(ReservationStatus.HOLD, ReservationStatus.RESERVED)
         )) {
-            throw new IllegalStateException("Schedule seat is not available.");
+            throw new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_AVAILABLE);
         }
     }
 

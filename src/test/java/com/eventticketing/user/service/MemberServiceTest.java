@@ -1,5 +1,7 @@
 package com.eventticketing.user.service;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
 import com.eventticketing.core.member.Member;
 import com.eventticketing.core.member.MemberRole;
 import com.eventticketing.core.member.MemberStatus;
@@ -85,8 +87,8 @@ public class MemberServiceTest {
 
         //then
         assertThatThrownBy(() -> memberService.create(request))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Login id already exists.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.LOGIN_ID_ALREADY_EXISTS);
 
     }
 
@@ -143,8 +145,8 @@ public class MemberServiceTest {
 
         //when & then
         assertThatThrownBy(() -> memberService.update(1000L, request))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Member not found.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.MEMBER_NOT_FOUND);
     }
 
     @DisplayName("회원 삭제에 성공한다")
@@ -175,8 +177,8 @@ public class MemberServiceTest {
     void memberDelete_missingMember_fail() {
         //when & then
         assertThatThrownBy(() -> memberService.delete(1000L))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Member not found.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.MEMBER_NOT_FOUND);
     }
 
 
@@ -195,7 +197,7 @@ public class MemberServiceTest {
     @Test
     void getMyInfo_notFound_fail() {
         assertThatThrownBy(() -> memberService.getMyInfo(999999L))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Member not found.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.MEMBER_NOT_FOUND);
     }
 }

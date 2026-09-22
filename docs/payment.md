@@ -12,6 +12,10 @@
 - 내 예약/내 결제 목록의 `seatLabels`는 전체 좌석 표시 목록이다. Redis 없는 비교용 벤치마크 API는 기존 단일 `scheduleSeatId` 계약을 유지하며 다중 요청을 거절한다.
 - 운영 DB에는 `docs/sql/2026-09-22-multi-seat-reservation.sql`을 먼저 적용한다. 구버전 앱은 대표 좌석만 처리하므로 다중 예약 생성 후 구버전 혼용/롤백은 지원하지 않는다. local은 `ddl-auto=update`로 테이블을 생성한다.
 
+## 오류 코드 (2026-09-22)
+
+결제·예약 오류 응답의 `code`는 `ErrorCode` 이름이다. 프론트는 `code`로 사용자 문구를 고르고 `message`는 진단용이다. 코드 목록과 설계 메모는 `docs/error-codes.md`.
+
 ## Architecture (먼저 읽기)
 
 결제가 복잡해 보이는 이유는 세 가지다. 이 셋만 이해하면 나머지는 흐름을 따라가면 된다.

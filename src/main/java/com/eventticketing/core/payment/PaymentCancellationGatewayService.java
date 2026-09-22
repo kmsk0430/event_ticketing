@@ -1,5 +1,8 @@
 package com.eventticketing.core.payment;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
+
 import com.eventticketing.core.payment.gateway.PaymentCancelResult;
 import com.eventticketing.core.payment.gateway.PaymentGateway;
 import com.eventticketing.core.payment.gateway.PaymentGatewayUncertainException;
@@ -62,7 +65,7 @@ public class PaymentCancellationGatewayService {
                 || !payment.getOrderId().equals(result.orderId())
                 || !payment.getAmount().equals(result.totalAmount())
                 || result.status() != PaymentGatewayStatus.CANCELED) {
-            throw new IllegalStateException("Payment cancel result does not match or is not fully canceled.");
+            throw new BusinessException(ErrorCode.PAYMENT_CANCEL_MISMATCH);
         }
     }
 
@@ -71,7 +74,7 @@ public class PaymentCancellationGatewayService {
                 || !payment.getPaymentKey().equals(result.paymentKey())
                 || !payment.getOrderId().equals(result.orderId())
                 || !payment.getAmount().equals(result.amount())) {
-            throw new IllegalStateException("Payment lookup result does not match.");
+            throw new BusinessException(ErrorCode.PAYMENT_LOOKUP_MISMATCH);
         }
     }
 }

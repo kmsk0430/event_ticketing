@@ -1,5 +1,8 @@
 package com.eventticketing.core.payment;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
+
 import com.eventticketing.global.config.jpa.BaseEntity;
 import com.eventticketing.global.config.jpa.EnumConverters;
 import jakarta.persistence.Column;
@@ -147,7 +150,7 @@ public class Payment extends BaseEntity {
 
     public void validateReady() {
         if (this.status != PaymentStatus.READY) {
-            throw new IllegalStateException("Only ready payment can be approved.");
+            throw new BusinessException(ErrorCode.PAYMENT_STATE_INVALID, "Only ready payment can be approved.");
         }
     }
 
@@ -162,7 +165,7 @@ public class Payment extends BaseEntity {
             return;
         }
         if (this.status != PaymentStatus.CONFIRMING) {
-            throw new IllegalStateException("Only confirming payment can fail confirm.");
+            throw new BusinessException(ErrorCode.PAYMENT_STATE_INVALID, "Only confirming payment can fail confirm.");
         }
         this.paymentKey = paymentKey;
         this.status = PaymentStatus.CONFIRM_FAILED;
@@ -171,7 +174,7 @@ public class Payment extends BaseEntity {
     public void canceling(PaymentCancellationType cancellationType) {
         if (this.status != PaymentStatus.APPROVED
                 && this.status != PaymentStatus.CANCEL_FAILED) {
-            throw new IllegalStateException("Only approved or cancel failed payment can be canceling.");
+            throw new BusinessException(ErrorCode.PAYMENT_STATE_INVALID, "Only approved or cancel failed payment can be canceling.");
         }
         if (cancellationType == null) {
             throw new IllegalArgumentException("Payment cancellation type is required.");
@@ -185,21 +188,21 @@ public class Payment extends BaseEntity {
 
     public void cancel() {
         if (this.status != PaymentStatus.READY && this.status != PaymentStatus.CANCELING) {
-            throw new IllegalStateException("Only ready or canceling payment can be canceled.");
+            throw new BusinessException(ErrorCode.PAYMENT_STATE_INVALID, "Only ready or canceling payment can be canceled.");
         }
         this.status = PaymentStatus.CANCELED;
     }
 
     public void cancelFail() {
         if (this.status != PaymentStatus.CANCELING) {
-            throw new IllegalStateException("Only canceling payment can fail cancel.");
+            throw new BusinessException(ErrorCode.PAYMENT_STATE_INVALID, "Only canceling payment can fail cancel.");
         }
         this.status = PaymentStatus.CANCEL_FAILED;
     }
 
     private void validateConfirming() {
         if (this.status != PaymentStatus.CONFIRMING) {
-            throw new IllegalStateException("Only confirming payment can be approved.");
+            throw new BusinessException(ErrorCode.PAYMENT_STATE_INVALID, "Only confirming payment can be approved.");
         }
     }
 

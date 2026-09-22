@@ -1,5 +1,7 @@
 package com.eventticketing.docs;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
 import com.eventticketing.user.controller.EventController;
 import com.eventticketing.user.service.EventQueryService;
 import com.eventticketing.user.service.ScheduleSeatQueryService;
@@ -420,7 +422,7 @@ class FrontendApiDocumentationTest {
     void errorBadRequest() throws Exception {
         authenticate();
         when(reservationService.getReservation(1L, 9999L))
-                .thenThrow(new IllegalArgumentException("Reservation not found."));
+                .thenThrow(new BusinessException(ErrorCode.RESERVATION_NOT_FOUND));
 
         mockMvc.perform(apiGet("/reservations/9999")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN))
@@ -431,7 +433,7 @@ class FrontendApiDocumentationTest {
     @Test
     void errorUnauthorized() throws Exception {
         when(authService.login(any(LoginRequest.class)))
-                .thenThrow(new AuthException("Invalid login id or password."));
+                .thenThrow(new AuthException(ErrorCode.LOGIN_FAILED, "Invalid login id or password."));
 
         mockMvc.perform(apiPost("/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -450,7 +452,7 @@ class FrontendApiDocumentationTest {
     void errorConflict() throws Exception {
         authenticate();
         when(reservationService.holdWithRedis(eq(1L), any(ReservationHoldRequest.class)))
-                .thenThrow(new IllegalStateException("Schedule seat is not available."));
+                .thenThrow(new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_AVAILABLE));
 
         mockMvc.perform(apiPost("/reservations/hold")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN)

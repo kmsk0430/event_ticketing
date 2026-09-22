@@ -1,5 +1,7 @@
 package com.eventticketing.user.service;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
 import com.eventticketing.core.event.Event;
 import com.eventticketing.core.event.EventRepository;
 import com.eventticketing.core.event.EventSchedule;
@@ -96,8 +98,8 @@ class EventQueryServiceTest {
     void getEvent_notFound_fail() {
         //when then
         assertThatThrownBy(() -> eventQueryService.getEvent(999L))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Event not found.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.EVENT_NOT_FOUND);
     }
 
     @DisplayName("종료된 회차를 제외하고 회차 목록을 조회한다")
@@ -139,8 +141,8 @@ class EventQueryServiceTest {
     void getSchedules_eventNotFound_fail() {
         //when then
         assertThatThrownBy(() -> eventQueryService.getSchedules(999L, false))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Event not found.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.EVENT_NOT_FOUND);
     }
 
     @DisplayName("회차 단건 조회에 성공한다")
@@ -165,8 +167,8 @@ class EventQueryServiceTest {
     void getSchedule_notFound_fail() {
         //when then
         assertThatThrownBy(() -> eventQueryService.getSchedule(999L))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Event schedule not found.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.EVENT_SCHEDULE_NOT_FOUND);
     }
 
     // 조회 전용 서비스 테스트라 픽스처는 admin 서비스가 아니라 repository로 직접 만든다.

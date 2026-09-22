@@ -1,5 +1,6 @@
 package com.eventticketing.admin.service;
 
+import com.eventticketing.global.exception.BusinessException;
 import com.eventticketing.core.scheduleseat.ScheduleSeat;
 import com.eventticketing.core.scheduleseat.ScheduleSeatRepository;
 import com.eventticketing.core.scheduleseat.ScheduleSeatStatus;
@@ -85,7 +86,7 @@ class ScheduleSeatAdminServiceTest {
 
         //when, then
         assertThatThrownBy(() -> scheduleSeatAdminService.create(request))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(BusinessException.class)
                 .hasMessage("Venue seat already exists in event schedule.");
     }
 
@@ -118,7 +119,7 @@ class ScheduleSeatAdminServiceTest {
         EventSchedule schedule = eventScheduleRepository.save(createSchedule());
 
         assertThatThrownBy(() -> scheduleSeatAdminService.updateSectionPrice(schedule.getId(), "Z", 20000L))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(BusinessException.class)
                 .hasMessage("Schedule seat section not found.");
     }
 
@@ -145,7 +146,7 @@ class ScheduleSeatAdminServiceTest {
         scheduleSeatRepository.saveAndFlush(seat);
 
         assertThatThrownBy(() -> scheduleSeatAdminService.updateSeatPrice(seat.getId(), 15000L))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(BusinessException.class)
                 .hasMessage("Only available schedule seat price can be changed.");
         assertThat(scheduleSeatRepository.findById(seat.getId()).orElseThrow().getPrice()).isEqualTo(12000L);
     }
@@ -154,7 +155,7 @@ class ScheduleSeatAdminServiceTest {
     @Test
     void updateSeatPrice_notFound_fail() {
         assertThatThrownBy(() -> scheduleSeatAdminService.updateSeatPrice(999999L, 15000L))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(BusinessException.class)
                 .hasMessage("Schedule seat not found.");
     }
 

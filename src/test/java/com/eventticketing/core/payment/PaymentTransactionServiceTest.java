@@ -1,5 +1,7 @@
 package com.eventticketing.core.payment;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
 import com.eventticketing.core.event.EventSchedule;
 import com.eventticketing.core.event.EventScheduleRepository;
 import com.eventticketing.core.payment.failure.PaymentFailureRepository;
@@ -135,8 +137,8 @@ class PaymentTransactionServiceTest {
 
         assertThatThrownBy(() -> service.startConfirm(
                 1L, new PaymentConfirmRequest("different-key", "order-1", 10000L)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Payment key does not match.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.PAYMENT_KEY_MISMATCH);
     }
 
     @DisplayName("첫 환불 요청은 APPROVED를 CANCELING으로 바꾸고 PG 취소가 필요함을 반환한다")
@@ -169,8 +171,8 @@ class PaymentTransactionServiceTest {
         when(eventScheduleRepository.findById(1L)).thenReturn(Optional.of(scheduleStartingIn(Duration.ofMinutes(-1))));
 
         assertThatThrownBy(() -> service.startRefund(1L, 2L))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Refund is not allowed after the event has started.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.REFUND_NOT_ALLOWED_AFTER_START);
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.APPROVED);
         assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.RESERVED);
     }
@@ -241,8 +243,8 @@ class PaymentTransactionServiceTest {
                 .thenReturn(Optional.of(payment));
 
         assertThatThrownBy(() -> service.startRefund(1L, 2L))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Payment refund requires manual review.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.REFUND_REQUIRES_MANUAL_REVIEW);
     }
 
     @DisplayName("CANCEL_FAILED 운영 재개는 기존 멱등키를 유지하며 CANCELING으로 전환한다")

@@ -1,5 +1,6 @@
 package com.eventticketing.core.event;
 
+import com.eventticketing.global.exception.BusinessException;
 import com.eventticketing.core.scheduleseat.ScheduleSeatRepository;
 import com.eventticketing.user.service.ScheduleSeatQueryService;
 import org.junit.jupiter.api.Test;
@@ -29,7 +30,7 @@ class EventScheduleAvailabilityTest {
         assertThat(schedules.existsBookableById(schedule.getId())).isFalse();
         ScheduleSeatRepository seats = mock(ScheduleSeatRepository.class);
         assertThatThrownBy(() -> new ScheduleSeatQueryService(seats, schedules).getSeats(schedule.getId()))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(BusinessException.class);
         verifyNoInteractions(seats);
         assertThat(schedules.existsBookableById(-1L)).isFalse();
     }

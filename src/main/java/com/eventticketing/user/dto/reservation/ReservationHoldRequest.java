@@ -1,5 +1,8 @@
 package com.eventticketing.user.dto.reservation;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
+
 import jakarta.validation.constraints.NotNull;
 import lombok.Builder;
 import java.util.List;
@@ -17,13 +20,13 @@ public record ReservationHoldRequest(
 
     public List<Long> validatedSeatIds() {
         if (scheduleSeatId != null && scheduleSeatIds != null) {
-            throw new IllegalArgumentException("Specify scheduleSeatIds or scheduleSeatId, not both.");
+            throw new BusinessException(ErrorCode.INVALID_SEAT_SELECTION, "Specify scheduleSeatIds or scheduleSeatId, not both.");
         }
         List<Long> ids = scheduleSeatIds != null ? scheduleSeatIds
                 : scheduleSeatId == null ? List.of() : List.of(scheduleSeatId);
         if (ids.isEmpty() || ids.size() > 10 || ids.stream().anyMatch(id -> id == null || id <= 0)
                 || ids.stream().distinct().count() != ids.size()) {
-            throw new IllegalArgumentException("Select 1 to 10 distinct seats.");
+            throw new BusinessException(ErrorCode.INVALID_SEAT_SELECTION);
         }
         return ids.stream().sorted().toList();
     }

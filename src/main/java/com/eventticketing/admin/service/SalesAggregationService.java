@@ -1,5 +1,9 @@
 package com.eventticketing.admin.service;
 
+import com.eventticketing.global.response.ErrorCode;
+
+import com.eventticketing.global.exception.BusinessException;
+
 import com.eventticketing.admin.dto.payment.SalesBreakdownResponse;
 import com.eventticketing.admin.dto.payment.SalesGroupBy;
 import com.eventticketing.admin.dto.payment.SalesSummaryResponse;
@@ -26,7 +30,7 @@ public class SalesAggregationService {
 
     public SalesSummaryResponse summarize(LocalDate from, LocalDate to, SalesGroupBy groupBy) {
         if (from.isAfter(to)) {
-            throw new IllegalArgumentException("from must be before or equal to to.");
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "from must be before or equal to to.");
         }
         LocalDateTime start = from.atStartOfDay();
         LocalDateTime endExclusive = to.plusDays(1).atStartOfDay();

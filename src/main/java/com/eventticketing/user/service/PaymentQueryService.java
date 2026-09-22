@@ -1,5 +1,8 @@
 package com.eventticketing.user.service;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
+
 import com.eventticketing.core.payment.Payment;
 
 import com.eventticketing.core.payment.PaymentRepository;
@@ -52,7 +55,7 @@ public class PaymentQueryService {
 
     public PaymentResponse getPayment(Long memberId, Long paymentId) {
         Payment payment = paymentRepository.findByIdAndMemberId(paymentId, memberId)
-                .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_NOT_FOUND));
 
         return PaymentResponse.from(payment);
     }

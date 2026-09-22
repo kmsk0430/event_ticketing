@@ -1,5 +1,6 @@
 package com.eventticketing.admin.service;
 
+import com.eventticketing.global.exception.BusinessException;
 import com.eventticketing.admin.dto.event.EventCreateRequest;
 import com.eventticketing.admin.dto.event.EventResponse;
 import com.eventticketing.admin.dto.event.EventScheduleCreateRequest;
@@ -120,7 +121,7 @@ class EventAdminServiceTest {
 
         //when then
         assertThatThrownBy(() -> eventAdminService.createSchedule(request))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(BusinessException.class)
                 .hasMessage("Event not found.");
     }
 
@@ -139,7 +140,7 @@ class EventAdminServiceTest {
 
         //when then
         assertThatThrownBy(() -> eventAdminService.createSchedule(request))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(BusinessException.class)
                 .hasMessage("Event schedule startsAt must be before endsAt.");
     }
 
@@ -153,7 +154,7 @@ class EventAdminServiceTest {
 
         assertThatThrownBy(() -> eventAdminService.update(
                 event.id(), new EventUpdateRequest(secondVenue.getId(), "Spring Concert")
-        )).isInstanceOf(IllegalStateException.class)
+        )).isInstanceOf(BusinessException.class)
                 .hasMessage("Event venue cannot be changed after a schedule is created.");
     }
 
@@ -171,7 +172,7 @@ class EventAdminServiceTest {
         LocalDateTime newStart = LocalDateTime.now().plusDays(3);
         assertThatThrownBy(() -> eventAdminService.updateSchedule(
                 schedule.id(), new EventScheduleUpdateRequest(newStart, newStart.plusHours(2))
-        )).isInstanceOf(IllegalStateException.class)
+        )).isInstanceOf(BusinessException.class)
                 .hasMessage("Event schedule with reservation history cannot be changed.");
     }
 
@@ -187,7 +188,7 @@ class EventAdminServiceTest {
         reservationRepository.save(Reservation.hold(1L, schedule.id(), scheduleSeatId));
 
         assertThatThrownBy(() -> eventAdminService.deactivate(event.id()))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(BusinessException.class)
                 .hasMessage("Event with reservation history cannot be deactivated.");
     }
 

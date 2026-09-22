@@ -1,5 +1,6 @@
 package com.eventticketing.admin.service;
 
+import com.eventticketing.global.exception.BusinessException;
 import com.eventticketing.admin.dto.payment.SalesGroupBy;
 import com.eventticketing.admin.dto.payment.SalesSummaryResponse;
 import com.eventticketing.core.event.Event;
@@ -124,7 +125,7 @@ class SalesAggregationServiceTest {
     void summarize_invalidPeriod_rejected() {
         assertThatThrownBy(() -> salesAggregationService.summarize(
                 LocalDate.now(), LocalDate.now().minusDays(1), SalesGroupBy.EVENT))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(BusinessException.class)
                 .hasMessage("from must be before or equal to to.");
     }
 }

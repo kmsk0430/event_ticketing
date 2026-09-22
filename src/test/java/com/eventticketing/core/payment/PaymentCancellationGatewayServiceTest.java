@@ -1,5 +1,7 @@
 package com.eventticketing.core.payment;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
 import com.eventticketing.core.payment.gateway.PaymentCancelResult;
 import com.eventticketing.core.payment.gateway.PaymentGateway;
 import com.eventticketing.core.payment.gateway.PaymentGatewayStatus;
@@ -47,8 +49,8 @@ class PaymentCancellationGatewayServiceTest {
                 .thenReturn(cancelResult(PaymentGatewayStatus.PARTIAL_CANCELED));
 
         assertThatThrownBy(() -> service().cancel(payment, CANCEL_REASON))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Payment cancel result does not match or is not fully canceled.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.PAYMENT_CANCEL_MISMATCH);
     }
 
     @DisplayName("취소 timeout 후 조회가 CANCELED면 PG 재호출 없이 성공으로 확정한다")
@@ -108,8 +110,8 @@ class PaymentCancellationGatewayServiceTest {
                         "payment-key", "different-order", 10000L, PaymentGatewayStatus.CANCELED));
 
         assertThatThrownBy(() -> service().cancel(payment, CANCEL_REASON))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Payment lookup result does not match.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.PAYMENT_LOOKUP_MISMATCH);
     }
 
     private PaymentCancellationGatewayService service() {

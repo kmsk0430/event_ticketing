@@ -1,6 +1,7 @@
 package com.eventticketing.global.exception;
 
 import com.eventticketing.global.response.ApiResponse;
+import com.eventticketing.global.response.ErrorCode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -11,6 +12,7 @@ import org.springframework.web.bind.MissingRequestCookieException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 
@@ -18,93 +20,91 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 @Slf4j
 public class GlobalExceptionHandler {
 
+    /**
+     * 도메인 오류. 코드가 HTTP 상태·응답 code·사용자용 한글 message를 정하고,
+     * 예외 message(영어 진단)는 코드 문구와 다를 때만 detail로 나간다.
+     */
+    @ExceptionHandler(BusinessException.class)
+    public ResponseEntity<ApiResponse<Void>> handleBusinessException(BusinessException exception) {
+        return error(exception.getErrorCode(), exception.getMessage());
+    }
+
     @ExceptionHandler(AuthException.class)
     public ResponseEntity<ApiResponse<Void>> handleAuthException(AuthException exception) {
-        return ResponseEntity
-                .status(HttpStatus.UNAUTHORIZED)
-                .body(ApiResponse.of(HttpStatus.UNAUTHORIZED, exception.getMessage()));
+        return error(exception.getErrorCode(), exception.getMessage());
     }
 
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ApiResponse<Void>> handleAccessDeniedException(AccessDeniedException exception) {
-        return ResponseEntity
-                .status(HttpStatus.FORBIDDEN)
-                .body(ApiResponse.of(HttpStatus.FORBIDDEN, "Forbidden."));
+        return error(ErrorCode.FORBIDDEN, "Forbidden.");
     }
 
+    // 아직 도메인 코드로 옮기지 않은 상태 오류. 사용자 화면은 CONFLICT의 기본 문구를, 관리자 화면은 detail까지 본다.
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<ApiResponse<Void>> handleIllegalStateException(IllegalStateException exception) {
-        return ResponseEntity
-                .status(HttpStatus.CONFLICT)
-                .body(ApiResponse.of(HttpStatus.CONFLICT, exception.getMessage()));
+        return error(ErrorCode.CONFLICT, exception.getMessage());
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ApiResponse<Void>> handleIllegalArgumentException(IllegalArgumentException exception) {
-        return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .body(ApiResponse.of(HttpStatus.BAD_REQUEST, exception.getMessage()));
+        return error(ErrorCode.INVALID_REQUEST, exception.getMessage());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiResponse<Void>> handleMethodArgumentNotValidException(MethodArgumentNotValidException exception) {
-        String message = exception.getBindingResult().getFieldErrors().stream()
+        String detail = exception.getBindingResult().getFieldErrors().stream()
                 .findFirst()
                 .map(error -> error.getDefaultMessage())
                 .orElse("Invalid request.");
-
-        return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .body(ApiResponse.of(HttpStatus.BAD_REQUEST, message));
+        return error(ErrorCode.INVALID_REQUEST, detail);
     }
 
     @ExceptionHandler(HandlerMethodValidationException.class)
     public ResponseEntity<ApiResponse<Void>> handleHandlerMethodValidationException(
             HandlerMethodValidationException exception
     ) {
-        String message = exception.getParameterValidationResults().stream()
+        String detail = exception.getParameterValidationResults().stream()
                 .flatMap(result -> result.getResolvableErrors().stream())
                 .findFirst()
                 .map(MessageSourceResolvable::getDefaultMessage)
                 .orElse("Invalid request.");
-
-        return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .body(ApiResponse.of(HttpStatus.BAD_REQUEST, message));
+        return error(ErrorCode.INVALID_REQUEST, detail);
     }
 
     @ExceptionHandler(MissingRequestHeaderException.class)
     public ResponseEntity<ApiResponse<Void>> handleMissingRequestHeaderException(MissingRequestHeaderException exception) {
-        return ResponseEntity
-                .status(HttpStatus.UNAUTHORIZED)
-                .body(ApiResponse.of(HttpStatus.UNAUTHORIZED, "Invalid access token."));
+        return error(ErrorCode.INVALID_ACCESS_TOKEN, "Invalid access token.");
     }
 
     /**
      * refresh token 쿠키가 없는 요청이다. 아직 로그인한 적 없는 브라우저가 토큰 재발급을 시도하면
      * 정상적으로 발생하므로, 서버 오류(500)가 아니라 인증 실패(401)로 다룬다.
-     * 토큰이 있지만 유효하지 않은 경우({@link AuthException})와 같은 상태 코드·메시지를 쓴다.
+     * 토큰이 있지만 유효하지 않은 경우({@link AuthException})와 같은 코드를 쓴다.
      */
     @ExceptionHandler(MissingRequestCookieException.class)
     public ResponseEntity<ApiResponse<Void>> handleMissingRequestCookieException(MissingRequestCookieException exception) {
-        return ResponseEntity
-                .status(HttpStatus.UNAUTHORIZED)
-                .body(ApiResponse.of(HttpStatus.UNAUTHORIZED, "Invalid refresh token."));
+        return error(ErrorCode.INVALID_REFRESH_TOKEN, "Invalid refresh token.");
+    }
+
+    // 잘못된 HTTP 메서드는 서버 오류가 아니다. 기존에는 Exception 폴백으로 500이 나갔다.
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMethodNotSupported(HttpRequestMethodNotSupportedException exception) {
+        return error(ErrorCode.METHOD_NOT_ALLOWED, exception.getMessage());
     }
 
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ApiResponse<Void>> handleNoResourceFoundException(NoResourceFoundException exception) {
-        return ResponseEntity
-                .status(HttpStatus.NOT_FOUND)
-                .body(ApiResponse.of(HttpStatus.NOT_FOUND, "Resource not found."));
+        return error(ErrorCode.NOT_FOUND, "Resource not found.");
     }
 
+    // 예상하지 못한 예외는 내부 정보를 응답에 싣지 않는다.
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleException(Exception exception) {
         log.error("Unhandled exception", exception);
+        return error(ErrorCode.INTERNAL_ERROR, null);
+    }
 
-        return ResponseEntity
-                .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(ApiResponse.of(HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error."));
+    private static ResponseEntity<ApiResponse<Void>> error(ErrorCode code, String detail) {
+        return ResponseEntity.status(code.status()).body(ApiResponse.error(code, detail));
     }
 }
