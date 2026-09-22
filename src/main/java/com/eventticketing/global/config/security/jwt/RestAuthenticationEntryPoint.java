@@ -2,6 +2,7 @@ package com.eventticketing.global.config.security.jwt;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.eventticketing.global.response.ApiResponse;
+import com.eventticketing.global.response.ErrorCode;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +29,6 @@ public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
         response.setStatus(HttpStatus.UNAUTHORIZED.value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
-        objectMapper.writeValue(response.getWriter(), ApiResponse.of(HttpStatus.UNAUTHORIZED, "Unauthorized."));
+        objectMapper.writeValue(response.getWriter(), ApiResponse.error(ErrorCode.UNAUTHORIZED, "Unauthorized."));
     }
 }

@@ -1,5 +1,9 @@
 package com.eventticketing.admin.service;
 
+import com.eventticketing.global.response.ErrorCode;
+
+import com.eventticketing.global.exception.BusinessException;
+
 import com.eventticketing.admin.dto.scheduleseat.ScheduleSeatCreateRequest;
 import com.eventticketing.admin.dto.scheduleseat.ScheduleSeatResponse;
 import com.eventticketing.admin.dto.scheduleseat.SectionPriceUpdateResponse;
@@ -24,12 +28,12 @@ public class ScheduleSeatAdminService {
 
     public ScheduleSeatResponse create(ScheduleSeatCreateRequest request) {
         if (!eventScheduleRepository.existsById(request.scheduleId())) {
-            throw new IllegalArgumentException("Event schedule not found.");
+            throw new BusinessException(ErrorCode.EVENT_SCHEDULE_NOT_FOUND, "Event schedule not found.");
         }
         VenueSeat venueSeat = venueSeatRepository.findById(request.venueSeatId())
-                .orElseThrow(() -> new IllegalArgumentException("Venue seat not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.VENUE_SEAT_NOT_FOUND, "Venue seat not found."));
         if (scheduleSeatRepository.existsByScheduleIdAndVenueSeatId(request.scheduleId(), request.venueSeatId())) {
-            throw new IllegalArgumentException("Venue seat already exists in event schedule.");
+            throw new BusinessException(ErrorCode.SCHEDULE_SEAT_ALREADY_EXISTS, "Venue seat already exists in event schedule.");
         }
 
         ScheduleSeat scheduleSeat = ScheduleSeat.createFromVenueSeat(request.scheduleId(), venueSeat, request.price());
@@ -45,11 +49,11 @@ public class ScheduleSeatAdminService {
      */
     public SectionPriceUpdateResponse updateSectionPrice(Long scheduleId, String section, Long price) {
         if (!eventScheduleRepository.existsById(scheduleId)) {
-            throw new IllegalArgumentException("Event schedule not found.");
+            throw new BusinessException(ErrorCode.EVENT_SCHEDULE_NOT_FOUND, "Event schedule not found.");
         }
         long sectionSeats = scheduleSeatRepository.countByScheduleIdAndSection(scheduleId, section);
         if (sectionSeats == 0) {
-            throw new IllegalArgumentException("Schedule seat section not found.");
+            throw new BusinessException(ErrorCode.SCHEDULE_SEAT_SECTION_NOT_FOUND, "Schedule seat section not found.");
         }
 
         int updated = scheduleSeatRepository.updateSectionPriceIfAvailable(
@@ -63,17 +67,17 @@ public class ScheduleSeatAdminService {
      */
     public ScheduleSeatResponse updateSeatPrice(Long scheduleSeatId, Long price) {
         if (!scheduleSeatRepository.existsById(scheduleSeatId)) {
-            throw new IllegalArgumentException("Schedule seat not found.");
+            throw new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_FOUND, "Schedule seat not found.");
         }
 
         int updated = scheduleSeatRepository.updatePriceIfAvailable(
                 scheduleSeatId, price, ScheduleSeatStatus.AVAILABLE);
         if (updated == 0) {
-            throw new IllegalStateException("Only available schedule seat price can be changed.");
+            throw new BusinessException(ErrorCode.SCHEDULE_SEAT_PRICE_LOCKED, "Only available schedule seat price can be changed.");
         }
 
         ScheduleSeat scheduleSeat = scheduleSeatRepository.findById(scheduleSeatId)
-                .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_FOUND, "Schedule seat not found."));
 
         return ScheduleSeatResponse.from(scheduleSeat);
     }

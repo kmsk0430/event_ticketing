@@ -1,5 +1,6 @@
 package com.eventticketing.user.service;
 
+import com.eventticketing.global.exception.BusinessException;
 import com.eventticketing.core.event.*;
 import com.eventticketing.core.payment.*;
 import com.eventticketing.core.payment.ledger.PaymentLedgerEntryRepository;
@@ -111,7 +112,7 @@ class MultiSeatReservationTest {
     void conflictOnSecondSeatRollsBackFirstSeatAndCreatesNoReservation() {
         tx.executeWithoutResult(status -> seats.findById(second).orElseThrow().hold());
         long count = reservations.count();
-        assertThatThrownBy(this::hold).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(this::hold).isInstanceOf(BusinessException.class);
         assertThat(seats.findById(first).orElseThrow().getStatus()).isEqualTo(ScheduleSeatStatus.AVAILABLE);
         assertThat(reservations.count()).isEqualTo(count);
         verify(keys).deleteIfOwned(eq(scheduleId), eq(first), anyString());
@@ -122,7 +123,7 @@ class MultiSeatReservationTest {
     void redisConflictReleasesEarlierKeysWithoutTouchingDatabase() {
         when(values.setIfAbsent(eq(ReservationHoldKeyManager.holdKey(scheduleId, second)), anyString(), any(java.time.Duration.class)))
                 .thenReturn(false);
-        assertThatThrownBy(this::hold).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(this::hold).isInstanceOf(BusinessException.class);
         assertSeats(ScheduleSeatStatus.AVAILABLE);
         verify(keys).deleteIfOwned(eq(scheduleId), eq(first), anyString());
     }
@@ -149,7 +150,7 @@ class MultiSeatReservationTest {
         for (List<Long> ids : List.of(List.<Long>of(), List.of(first, first), List.of(-1L),
                 java.util.stream.LongStream.rangeClosed(1, 11).boxed().toList())) {
             assertThatThrownBy(() -> service.holdWithRedis(1L, new ReservationHoldRequest(scheduleId, null, ids)))
-                    .isInstanceOf(IllegalArgumentException.class);
+                    .isInstanceOf(BusinessException.class);
         }
         verifyNoInteractions(values);
     }
@@ -160,7 +161,7 @@ class MultiSeatReservationTest {
         CountDownLatch start = new CountDownLatch(1);
         Callable<Boolean> attempt = () -> {
             start.await();
-            try { hold(); return true; } catch (IllegalStateException conflict) { return false; }
+            try { hold(); return true; } catch (BusinessException conflict) { return false; }
         };
         try {
             Future<Boolean> a = executor.submit(attempt);
@@ -182,7 +183,7 @@ class MultiSeatReservationTest {
 
         assertThatThrownBy(() -> service.holdWithRedis(1L,
                 new ReservationHoldRequest(scheduleId, null, List.of(first, foreign))))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(BusinessException.class);
 
         assertThat(seats.findAllById(List.of(first, foreign))).extracting(ScheduleSeat::getStatus)
                 .containsOnly(ScheduleSeatStatus.AVAILABLE);
@@ -195,7 +196,7 @@ class MultiSeatReservationTest {
     void requestWithBothSeatFieldsIsRejected() {
         assertThatThrownBy(() -> service.holdWithRedis(1L,
                 new ReservationHoldRequest(scheduleId, first, List.of(second))))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(BusinessException.class);
         verifyNoInteractions(values);
     }
 

@@ -1,5 +1,9 @@
 package com.eventticketing.admin.service;
 
+import com.eventticketing.global.response.ErrorCode;
+
+import com.eventticketing.global.exception.BusinessException;
+
 import com.eventticketing.admin.dto.payment.PaymentFailureResponse;
 import com.eventticketing.admin.dto.payment.PaymentGatewayComparisonResponse;
 import com.eventticketing.admin.dto.payment.PaymentGatewayComparisonResponse.GatewayComparison;
@@ -87,7 +91,7 @@ public class PaymentRecoveryQueryService {
      */
     public PaymentGatewayComparisonResponse compareWithGateway(Long paymentId) {
         Payment payment = paymentRepository.findById(paymentId)
-                .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_NOT_FOUND, "Payment not found."));
         validateGatewayComparisonTarget(payment);
 
         return compare(payment);
@@ -99,7 +103,7 @@ public class PaymentRecoveryQueryService {
      */
     public PaymentGatewayComparisonResponse reconcile(Long paymentId) {
         Payment payment = paymentRepository.findById(paymentId)
-                .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_NOT_FOUND, "Payment not found."));
         return compare(payment);
     }
 

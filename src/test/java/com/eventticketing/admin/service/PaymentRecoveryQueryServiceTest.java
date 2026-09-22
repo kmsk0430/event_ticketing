@@ -1,5 +1,6 @@
 package com.eventticketing.admin.service;
 
+import com.eventticketing.global.exception.BusinessException;
 import com.eventticketing.admin.dto.payment.PaymentGatewayComparisonResponse;
 import com.eventticketing.admin.dto.payment.PaymentGatewayComparisonResponse.GatewayLookupOutcome;
 import com.eventticketing.core.payment.Payment;
@@ -225,7 +226,7 @@ class PaymentRecoveryQueryServiceTest {
         when(paymentRepository.findById(10L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> paymentRecoveryQueryService.compareWithGateway(10L))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(BusinessException.class)
                 .hasMessage("Payment not found.");
     }
 

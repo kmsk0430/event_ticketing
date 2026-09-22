@@ -1,5 +1,9 @@
 package com.eventticketing.admin.service;
 
+import com.eventticketing.global.response.ErrorCode;
+
+import com.eventticketing.global.exception.BusinessException;
+
 import com.eventticketing.admin.dto.event.EventCreateRequest;
 import com.eventticketing.admin.dto.event.EventResponse;
 import com.eventticketing.admin.dto.event.EventScheduleCreateRequest;
@@ -35,9 +39,9 @@ public class EventAdminService {
 
     public EventResponse create(EventCreateRequest request) {
         var venue = venueRepository.findById(request.venueId())
-                .orElseThrow(() -> new IllegalArgumentException("Venue not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.VENUE_NOT_FOUND, "Venue not found."));
         if (!venue.isActive()) {
-            throw new IllegalStateException("Inactive venue cannot be used.");
+            throw new BusinessException(ErrorCode.VENUE_INACTIVE, "Inactive venue cannot be used.");
         }
 
         Event event = Event.create(request.title(), request.venueId());
@@ -48,9 +52,9 @@ public class EventAdminService {
 
     public EventScheduleResponse createSchedule(EventScheduleCreateRequest request) {
         Event event = eventRepository.findById(request.eventId())
-                .orElseThrow(() -> new IllegalArgumentException("Event not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.EVENT_NOT_FOUND, "Event not found."));
         if (!event.isActive()) {
-            throw new IllegalStateException("Inactive event cannot have a new schedule.");
+            throw new BusinessException(ErrorCode.EVENT_INACTIVE, "Inactive event cannot have a new schedule.");
         }
 
         EventSchedule eventSchedule = EventSchedule.create(request.eventId(), request.startsAt(), request.endsAt());
@@ -68,10 +72,10 @@ public class EventAdminService {
     public EventResponse update(Long eventId, EventUpdateRequest request) {
         Event event = getEvent(eventId);
         if (!venueRepository.existsById(request.venueId())) {
-            throw new IllegalArgumentException("Venue not found.");
+            throw new BusinessException(ErrorCode.VENUE_NOT_FOUND, "Venue not found.");
         }
         if (!event.getVenueId().equals(request.venueId()) && eventScheduleRepository.existsByEventId(eventId)) {
-            throw new IllegalStateException("Event venue cannot be changed after a schedule is created.");
+            throw new BusinessException(ErrorCode.EVENT_VENUE_LOCKED, "Event venue cannot be changed after a schedule is created.");
         }
         event.update(request.title(), request.venueId());
         return EventResponse.from(event);
@@ -83,7 +87,7 @@ public class EventAdminService {
                 .map(EventSchedule::getId)
                 .toList();
         if (!scheduleIds.isEmpty() && reservationRepository.existsByScheduleIdIn(scheduleIds)) {
-            throw new IllegalStateException("Event with reservation history cannot be deactivated.");
+            throw new BusinessException(ErrorCode.EVENT_HAS_RESERVATIONS, "Event with reservation history cannot be deactivated.");
         }
         event.deactivate();
         return EventResponse.from(event);
@@ -113,17 +117,17 @@ public class EventAdminService {
 
     private Event getEvent(Long eventId) {
         return eventRepository.findById(eventId)
-                .orElseThrow(() -> new IllegalArgumentException("Event not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.EVENT_NOT_FOUND, "Event not found."));
     }
 
     private EventSchedule getSchedule(Long scheduleId) {
         return eventScheduleRepository.findById(scheduleId)
-                .orElseThrow(() -> new IllegalArgumentException("Event schedule not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.EVENT_SCHEDULE_NOT_FOUND, "Event schedule not found."));
     }
 
     private void validateScheduleHasNoReservations(Long scheduleId) {
         if (reservationRepository.existsByScheduleId(scheduleId)) {
-            throw new IllegalStateException("Event schedule with reservation history cannot be changed.");
+            throw new BusinessException(ErrorCode.EVENT_HAS_RESERVATIONS, "Event schedule with reservation history cannot be changed.");
         }
     }
 

@@ -1,5 +1,8 @@
 package com.eventticketing.core.event;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
+
 import com.eventticketing.global.config.jpa.BaseEntity;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Column;
@@ -41,7 +44,7 @@ public class EventSchedule extends BaseEntity {
 
     public static EventSchedule create(Long eventId, LocalDateTime startsAt, LocalDateTime endsAt) {
         if (!startsAt.isBefore(endsAt)) {
-            throw new IllegalArgumentException("Event schedule startsAt must be before endsAt.");
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "Event schedule startsAt must be before endsAt.");
         }
 
         return EventSchedule.builder()
@@ -68,13 +71,13 @@ public class EventSchedule extends BaseEntity {
      */
     public void validateUserRefundable(LocalDateTime now) {
         if (!now.isBefore(startsAt)) {
-            throw new IllegalStateException("Refund is not allowed after the event has started.");
+            throw new BusinessException(ErrorCode.REFUND_NOT_ALLOWED_AFTER_START);
         }
     }
 
     private static void validatePeriod(LocalDateTime startsAt, LocalDateTime endsAt) {
         if (!startsAt.isBefore(endsAt)) {
-            throw new IllegalArgumentException("Event schedule startsAt must be before endsAt.");
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "Event schedule startsAt must be before endsAt.");
         }
     }
 }

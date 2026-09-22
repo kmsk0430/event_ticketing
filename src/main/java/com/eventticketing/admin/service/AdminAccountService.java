@@ -1,5 +1,9 @@
 package com.eventticketing.admin.service;
 
+import com.eventticketing.global.response.ErrorCode;
+
+import com.eventticketing.global.exception.BusinessException;
+
 import com.eventticketing.core.admin.AdminAuditAction;
 import com.eventticketing.core.admin.AdminAuditLog;
 
@@ -39,7 +43,7 @@ public class AdminAccountService {
         Member actor = requireActor(actorMemberId, AdminPermission.ADMIN_ACCOUNT_CREATE);
         validateGrantablePermissions(actor, request.permissions());
         memberRepository.findByLoginId(request.loginId()).ifPresent(member -> {
-            throw new IllegalArgumentException("Login id already exists.");
+            throw new BusinessException(ErrorCode.LOGIN_ID_ALREADY_EXISTS, "Login id already exists.");
         });
 
         Member admin = memberRepository.save(Member.createAdmin(
@@ -67,13 +71,13 @@ public class AdminAccountService {
     ) {
         Member actor = requireActor(actorMemberId, AdminPermission.ADMIN_ACCOUNT_UPDATE);
         if (actorMemberId.equals(targetMemberId)) {
-            throw new IllegalArgumentException("Administrators cannot change their own permissions.");
+            throw new BusinessException(ErrorCode.ADMIN_PERMISSION_NOT_ALLOWED, "Administrators cannot change their own permissions.");
         }
         validateGrantablePermissions(actor, request.permissions());
 
         Member target = memberRepository.findById(targetMemberId)
                 .filter(member -> member.getRole() == MemberRole.ADMIN)
-                .orElseThrow(() -> new IllegalArgumentException("Admin member not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.ADMIN_MEMBER_NOT_FOUND, "Admin member not found."));
         target.updateAdminPermissions(request.permissions());
         recordAudit(actorMemberId, targetMemberId, AdminAuditAction.ADMIN_PERMISSIONS_UPDATED, request.permissions());
         return AdminMemberResponse.from(target);

@@ -1,5 +1,6 @@
 package com.eventticketing.admin.service;
 
+import com.eventticketing.global.exception.BusinessException;
 import com.eventticketing.core.venue.Venue;
 import com.eventticketing.core.venue.VenueSeat;
 import com.eventticketing.core.venue.VenueSeatType;
@@ -108,7 +109,7 @@ class VenueAdminServiceTest {
 
         //when then
         assertThatThrownBy(() -> venueService.createSeat(999L, request))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(BusinessException.class)
                 .hasMessage("Venue not found.");
     }
 
@@ -129,7 +130,7 @@ class VenueAdminServiceTest {
 
         //when then
         assertThatThrownBy(() -> venueService.createSeat(venue.id(), request))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(BusinessException.class)
                 .hasMessage("Venue seat already exists.");
     }
 
@@ -178,7 +179,7 @@ class VenueAdminServiceTest {
 
         //when then
         assertThatThrownBy(() -> venueService.createSeats(venue.id(), request))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(BusinessException.class)
                 .hasMessage("startNumber must be less than or equal to endNumber.");
     }
 
@@ -225,7 +226,7 @@ class VenueAdminServiceTest {
         eventRepository.save(Event.create("Spring Concert", venue.id()));
 
         assertThatThrownBy(() -> venueService.deactivate(venue.id()))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(BusinessException.class)
                 .hasMessage("Venue with active events cannot be deactivated.");
     }
 

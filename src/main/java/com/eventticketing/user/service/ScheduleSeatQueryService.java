@@ -1,5 +1,8 @@
 package com.eventticketing.user.service;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
+
 import com.eventticketing.core.event.EventScheduleRepository;
 import com.eventticketing.core.scheduleseat.ScheduleSeatRepository;
 import com.eventticketing.user.dto.scheduleseat.ScheduleSeatResponse;
@@ -19,7 +22,7 @@ public class ScheduleSeatQueryService {
 
     public List<ScheduleSeatResponse> getSeats(Long scheduleId) {
         if (!eventScheduleRepository.existsBookableById(scheduleId)) {
-            throw new IllegalArgumentException("Event schedule not found.");
+            throw new BusinessException(ErrorCode.EVENT_SCHEDULE_NOT_FOUND);
         }
 
         return scheduleSeatRepository.findAllByScheduleIdOrderBySectionAscRowNameAscSeatNumberAsc(scheduleId).stream()

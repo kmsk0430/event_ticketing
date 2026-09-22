@@ -1,5 +1,6 @@
 package com.eventticketing.admin.service;
 
+import com.eventticketing.global.exception.BusinessException;
 import com.eventticketing.core.admin.AdminAuditAction;
 import com.eventticketing.core.admin.AdminAuditLog;
 
@@ -115,7 +116,7 @@ class AdminAccountServiceTest {
 
         assertThatThrownBy(() -> adminAccountService.updatePermissions(
                 actor.getId(), actor.getId(), new AdminPermissionUpdateRequest(Set.of())
-        )).isInstanceOf(IllegalArgumentException.class)
+        )).isInstanceOf(BusinessException.class)
                 .hasMessage("Administrators cannot change their own permissions.");
     }
 

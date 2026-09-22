@@ -1,5 +1,8 @@
 package com.eventticketing.core.payment;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
+
 import com.eventticketing.core.reservation.Reservation;
 import com.eventticketing.core.reservation.ReservationRepository;
 import com.eventticketing.core.reservation.ReservationHoldKeyManager;
@@ -24,12 +27,12 @@ public class PaymentReservationFinalizer {
 
     public Payment finalizeApprovedPayment(Long paymentId) {
         Payment payment = paymentRepository.findByIdForUpdate(paymentId)
-                .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_NOT_FOUND));
         if (payment.getStatus() != PaymentStatus.APPROVED) {
-            throw new IllegalStateException("Only approved payment can finalize reservation.");
+            throw new BusinessException(ErrorCode.PAYMENT_STATE_INVALID, "Only approved payment can finalize reservation.");
         }
         Reservation reservation = reservationRepository.findByIdForUpdate(payment.getReservationId())
-                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESERVATION_NOT_FOUND));
         if (reservation.getStatus() == ReservationStatus.RESERVED) {
             return payment;
         }
@@ -40,11 +43,11 @@ public class PaymentReservationFinalizer {
 
     public Payment releaseConfirmFailed(Long paymentId) {
         Payment payment = paymentRepository.findByIdForUpdate(paymentId)
-                .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_NOT_FOUND));
         payment.confirmFail(payment.getPaymentKey());
 
         Reservation reservation = reservationRepository.findByIdForUpdate(payment.getReservationId())
-                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESERVATION_NOT_FOUND));
         if (reservation.getStatus() == ReservationStatus.PAYMENT_PENDING) {
             reservation.paymentFail();
         }
@@ -54,18 +57,18 @@ public class PaymentReservationFinalizer {
 
     public Payment finalizeRefund(Long paymentId) {
         Payment payment = paymentRepository.findByIdForUpdate(paymentId)
-                .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_NOT_FOUND));
         if (payment.getStatus() != PaymentStatus.CANCELED) {
             payment.cancel();
         }
 
         Reservation reservation = reservationRepository.findByIdForUpdate(payment.getReservationId())
-                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESERVATION_NOT_FOUND));
         if (reservation.getStatus() != ReservationStatus.REFUNDED) {
             reservation.refund();
             for (Long seatId : reservation.getScheduleSeatIds()) {
                 ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(seatId)
-                        .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+                        .orElseThrow(() -> new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_FOUND));
                 scheduleSeat.available();
                 reservationHoldKeyManager.deleteAfterCommit(
                         reservation.getScheduleId(),
@@ -82,13 +85,13 @@ public class PaymentReservationFinalizer {
 
     public Payment finalizeFulfillmentCompensation(Long paymentId) {
         Payment payment = paymentRepository.findByIdForUpdate(paymentId)
-                .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_NOT_FOUND));
         if (payment.getStatus() != PaymentStatus.CANCELED) {
             payment.cancel();
         }
 
         Reservation reservation = reservationRepository.findByIdForUpdate(payment.getReservationId())
-                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESERVATION_NOT_FOUND));
         if (reservation.getStatus() == ReservationStatus.HOLD
                 || reservation.getStatus() == ReservationStatus.PAYMENT_PENDING) {
             reservation.cancelAfterPaymentFailure();
@@ -102,13 +105,13 @@ public class PaymentReservationFinalizer {
             return payment;
         }
 
-        throw new IllegalStateException("Fulfillment compensation reservation is already finalized.");
+        throw new BusinessException(ErrorCode.RESERVATION_STATE_INVALID, "Fulfillment compensation reservation is already finalized.");
     }
 
     private void releaseSeatAndHoldKey(Reservation reservation) {
         for (Long seatId : reservation.getScheduleSeatIds()) {
             ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(seatId)
-                    .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+                    .orElseThrow(() -> new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_FOUND));
             scheduleSeat.available();
             reservationHoldKeyManager.deleteAfterCommit(
                     reservation.getScheduleId(),
@@ -122,7 +125,7 @@ public class PaymentReservationFinalizer {
         reservation.confirmPaid();
         for (Long seatId : reservation.getScheduleSeatIds()) {
             ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(seatId)
-                    .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+                    .orElseThrow(() -> new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_FOUND));
             scheduleSeat.reserve();
             reservationHoldKeyManager.deleteAfterCommit(
                     reservation.getScheduleId(),

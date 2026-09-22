@@ -1,5 +1,7 @@
 package com.eventticketing.user.service;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
 import com.eventticketing.core.payment.PaymentCancellationType;
 import com.eventticketing.core.payment.PaymentConfirmOperation;
 import com.eventticketing.core.payment.PaymentMetrics;
@@ -124,7 +126,7 @@ class PaymentServiceTest {
                 .thenReturn(Optional.of(holdReservation(1L, 1L)));
         when(eventScheduleRepository.existsBookableById(any())).thenReturn(false);
         assertThatThrownBy(() -> paymentService.ready(1L, new PaymentReadyRequest(1L)))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("Event schedule not found.");
+                .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("errorCode", ErrorCode.EVENT_SCHEDULE_NOT_FOUND);
         verify(paymentRepository, never()).save(any());
     }
 
@@ -191,8 +193,8 @@ class PaymentServiceTest {
                 .thenReturn(List.of(confirmingPayment));
 
         assertThatThrownBy(() -> paymentService.ready(1L, new PaymentReadyRequest(1L)))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Payment already exists.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.PAYMENT_ALREADY_EXISTS);
 
         verify(paymentRepository, never()).save(any());
     }
@@ -210,8 +212,8 @@ class PaymentServiceTest {
                 .thenReturn(List.of(existingPayment));
 
         assertThatThrownBy(() -> paymentService.ready(1L, new PaymentReadyRequest(1L)))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Existing ready payment does not match current checkout.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.PAYMENT_READY_MISMATCH);
 
         verify(paymentRepository, never()).save(any());
     }
@@ -221,15 +223,15 @@ class PaymentServiceTest {
     void confirm_amountMismatch_fail() {
         //given
         when(paymentTransactionService.startConfirm(1L, new PaymentConfirmRequest("payment-key", "order-1", 9000L)))
-                .thenThrow(new IllegalArgumentException("Payment amount does not match."));
+                .thenThrow(new BusinessException(ErrorCode.PAYMENT_AMOUNT_MISMATCH));
 
         //when then
         assertThatThrownBy(() -> paymentService.confirm(
                 1L,
                 new PaymentConfirmRequest("payment-key", "order-1", 9000L)
         ))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Payment amount does not match.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.PAYMENT_AMOUNT_MISMATCH);
     }
 
     @DisplayName("Toss 결제 승인 후 예약을 확정한다")
@@ -619,12 +621,12 @@ class PaymentServiceTest {
     void refund_notReserved_fail() {
         //given
         when(paymentTransactionService.startRefund(1L, 1L))
-                .thenThrow(new IllegalStateException("Only reserved reservation can be refunded."));
+                .thenThrow(new BusinessException(ErrorCode.RESERVATION_NOT_REFUNDABLE));
 
         //when then
         assertThatThrownBy(() -> paymentService.refund(1L, 1L))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Only reserved reservation can be refunded.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.RESERVATION_NOT_REFUNDABLE);
 
         verify(paymentGateway, never()).cancel(any(), any(), any());
         verify(paymentReservationFinalizer, never()).finalizeRefund(any());
@@ -719,8 +721,8 @@ class PaymentServiceTest {
 
         //when then
         assertThatThrownBy(() -> paymentQueryService.getPayment(1L, 10L))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Payment not found.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.PAYMENT_NOT_FOUND);
     }
 
     private Payment canceledPayment(Long id, Long memberId, Long reservationId, String orderId, Long amount, String paymentKey) {

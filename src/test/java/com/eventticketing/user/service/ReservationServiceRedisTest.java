@@ -1,5 +1,7 @@
 package com.eventticketing.user.service;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
 import com.eventticketing.core.reservation.ReservationStatus;
 
 import com.eventticketing.core.reservation.Reservation;
@@ -97,7 +99,7 @@ class ReservationServiceRedisTest {
     void inactiveProductDoesNotAcquireHold() {
         when(eventScheduleRepository.existsBookableById(1L)).thenReturn(false);
         assertThatThrownBy(() -> reservationService.holdWithRedis(1L, new ReservationHoldRequest(1L, 1L)))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(BusinessException.class);
         org.mockito.Mockito.verifyNoInteractions(redisTemplate, reservationRepository, scheduleSeatRepository);
     }
 
@@ -177,8 +179,8 @@ class ReservationServiceRedisTest {
 
         //when then
         assertThatThrownBy(() -> reservationService.holdWithRedis(1L, request))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Schedule seat is not available.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.SCHEDULE_SEAT_NOT_AVAILABLE);
     }
 
     @DisplayName("조건부 좌석 UPDATE에 실패하면 Redis 선점 키를 삭제한다")
@@ -196,8 +198,8 @@ class ReservationServiceRedisTest {
 
         //when then
         assertThatThrownBy(() -> reservationService.holdWithRedis(1L, request))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Schedule seat is not available.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.SCHEDULE_SEAT_NOT_AVAILABLE);
 
         verify(reservationHoldKeyManager).deleteIfOwned(eq(1L), eq(1L), anyString());
         verify(redisTemplate, never()).delete(anyString());
@@ -274,8 +276,8 @@ class ReservationServiceRedisTest {
 
         //when then
         assertThatThrownBy(() -> reservationService.confirmPaid(2L, 1L))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Reservation not found.");
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.RESERVATION_NOT_FOUND);
 
         verify(reservationHoldKeyManager, never()).deleteAfterCommit(anyLong(), anyLong(), any());
     }

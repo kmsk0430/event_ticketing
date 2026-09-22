@@ -1,5 +1,8 @@
 package com.eventticketing.core.payment.recovery;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
+
 import com.eventticketing.core.payment.Payment;
 import com.eventticketing.core.payment.PaymentCancellationType;
 import com.eventticketing.core.payment.PaymentFailureClassifier;
@@ -248,7 +251,7 @@ public class PaymentRecoveryService {
     }
 
     private void failConfirming(Payment payment) {
-        RuntimeException cause = new IllegalStateException("Confirming payment was not approved by gateway.");
+        RuntimeException cause = new BusinessException(ErrorCode.PAYMENT_GATEWAY_NOT_APPROVED);
         // 결제 CONFIRM_FAILED + 예약 HOLD 복원을 한 트랜잭션으로 묶는다. recordFailure는 전이 뒤에 두어
         // (전이가 커밋되면 더는 CONFIRMING이 아니라 재선택되지 않으므로) 재시도 시 이력 중복을 피한다.
         paymentReservationFinalizer.releaseConfirmFailed(payment.getId());
@@ -280,7 +283,7 @@ public class PaymentRecoveryService {
                 || !payment.getPaymentKey().equals(result.paymentKey())
                 || !payment.getOrderId().equals(result.orderId())
                 || !payment.getAmount().equals(result.amount())) {
-            throw new IllegalStateException("Payment lookup result does not match.");
+            throw new BusinessException(ErrorCode.PAYMENT_LOOKUP_MISMATCH);
         }
     }
 

@@ -1,5 +1,7 @@
 package com.eventticketing.user.controller;
 
+import com.eventticketing.global.response.ErrorCode;
+
 import com.eventticketing.core.auth.AuthService;
 import com.eventticketing.core.auth.dto.AuthToken;
 import com.eventticketing.core.auth.dto.LoginRequest;
@@ -67,7 +69,7 @@ public class AuthController {
     private String resolveBearerToken(String authorization) {
         if (authorization == null || !authorization.startsWith(BEARER_PREFIX)
                 || authorization.length() == BEARER_PREFIX.length()) {
-            throw new AuthException("Invalid access token.");
+            throw new AuthException(ErrorCode.INVALID_ACCESS_TOKEN, "Invalid access token.");
         }
 
         return authorization.substring(BEARER_PREFIX.length());

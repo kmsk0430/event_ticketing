@@ -121,7 +121,7 @@ class PaymentRecoveryControllerTest {
         mockMvc.perform(post("/admin/payments/recovery/cancelations")
                         .param("minAgeSeconds", "-1"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("minAgeSeconds must be zero or positive"));
+                .andExpect(jsonPath("$.detail").value("minAgeSeconds must be zero or positive"));
 
         verifyNoInteractions(paymentRecoveryService);
     }
@@ -168,7 +168,7 @@ class PaymentRecoveryControllerTest {
                         .param("status", "CANCELING")
                         .param("minAgeSeconds", "-1"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("minAgeSeconds must be zero or positive"));
+                .andExpect(jsonPath("$.detail").value("minAgeSeconds must be zero or positive"));
 
         verifyNoInteractions(paymentRecoveryService);
     }
@@ -286,7 +286,7 @@ class PaymentRecoveryControllerTest {
 
         mockMvc.perform(get("/admin/payments/recovery/10/gateway-comparison"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value(
+                .andExpect(jsonPath("$.detail").value(
                         "Only manual review required or CANCEL_FAILED payment can be compared with gateway."));
     }
 
@@ -354,7 +354,7 @@ class PaymentRecoveryControllerTest {
                                 {"reason": "  "}
                                 """))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("Manual refund reason is required."));
+                .andExpect(jsonPath("$.detail").value("Manual refund reason is required."));
 
         verifyNoInteractions(paymentManualActionService);
     }
@@ -365,6 +365,6 @@ class PaymentRecoveryControllerTest {
         mockMvc.perform(post("/payments/recovery/cancelations"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value("NOT_FOUND"))
-                .andExpect(jsonPath("$.message").value("Resource not found."));
+                .andExpect(jsonPath("$.detail").value("Resource not found."));
     }
 }

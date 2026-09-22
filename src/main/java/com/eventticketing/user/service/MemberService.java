@@ -1,5 +1,8 @@
 package com.eventticketing.user.service;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
+
 import com.eventticketing.core.member.Member;
 
 import com.eventticketing.core.member.MemberRepository;
@@ -29,7 +32,7 @@ public class MemberService {
 
         memberRepository.findByLoginId(request.loginId())
                 .ifPresent(member -> {
-                    throw new IllegalStateException("Login id already exists.");
+                    throw new BusinessException(ErrorCode.LOGIN_ID_ALREADY_EXISTS);
                 });
 
         Member member = Member.create(
@@ -42,7 +45,7 @@ public class MemberService {
         try {
             savedMember = memberRepository.saveAndFlush(member);
         } catch (DataIntegrityViolationException exception) {
-            throw new IllegalStateException("Login id already exists.", exception);
+            throw new BusinessException(ErrorCode.LOGIN_ID_ALREADY_EXISTS, exception);
         }
 
         return MemberResponse.from(savedMember);
@@ -50,14 +53,14 @@ public class MemberService {
 
     public MemberResponse getMyInfo(Long memberId) {
         Member member = memberRepository.findById(memberId)
-                .orElseThrow(() -> new IllegalArgumentException("Member not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
 
         return MemberResponse.from(member);
     }
 
     public MemberResponse update(Long memberId, MemberUpdateRequest request) {
         Member member = memberRepository.findById(memberId)
-                .orElseThrow(() -> new IllegalArgumentException("Member not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
 
         member.updateProfile(passwordEncoder.encode(request.password()), request.name(), request.phoneNumber());
 
@@ -66,7 +69,7 @@ public class MemberService {
 
     public MemberResponse delete(Long memberId) {
         Member member = memberRepository.findById(memberId)
-                .orElseThrow(() -> new IllegalArgumentException("Member not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
 
         tokenRedisRepository.revokeMember(memberId, jwtProperties.accessTokenExpiration().toMillis());
         member.delete();

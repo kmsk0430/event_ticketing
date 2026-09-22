@@ -1,5 +1,8 @@
 package com.eventticketing.core.payment;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
+
 import com.eventticketing.core.event.EventSchedule;
 import com.eventticketing.core.event.EventScheduleRepository;
 import com.eventticketing.core.payment.failure.PaymentFailure;
@@ -37,13 +40,13 @@ public class PaymentTransactionService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public PaymentConfirmOperation startConfirm(Long memberId, PaymentConfirmRequest request) {
         Payment payment = paymentRepository.findByOrderIdAndMemberId(request.orderId(), memberId)
-                .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_NOT_FOUND));
 
         if (!payment.getAmount().equals(request.amount())) {
-            throw new IllegalArgumentException("Payment amount does not match.");
+            throw new BusinessException(ErrorCode.PAYMENT_AMOUNT_MISMATCH);
         }
         Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(payment.getReservationId(), memberId)
-                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESERVATION_NOT_FOUND));
 
         boolean gatewayConfirmRequired;
         if (payment.getStatus() == PaymentStatus.READY) {
@@ -53,18 +56,18 @@ public class PaymentTransactionService {
         } else if (payment.getStatus() == PaymentStatus.CONFIRMING) {
             validateSamePaymentKey(payment, request.paymentKey());
             if (reservation.getStatus() != ReservationStatus.PAYMENT_PENDING) {
-                throw new IllegalStateException("Confirming payment reservation is not payment pending.");
+                throw new BusinessException(ErrorCode.PAYMENT_NOT_CONFIRMABLE, "Confirming payment reservation is not payment pending.");
             }
             gatewayConfirmRequired = false;
         } else if (payment.getStatus() == PaymentStatus.APPROVED) {
             validateSamePaymentKey(payment, request.paymentKey());
             if (reservation.getStatus() != ReservationStatus.PAYMENT_PENDING
                     && reservation.getStatus() != ReservationStatus.RESERVED) {
-                throw new IllegalStateException("Approved payment reservation cannot be finalized.");
+                throw new BusinessException(ErrorCode.PAYMENT_NOT_CONFIRMABLE, "Approved payment reservation cannot be finalized.");
             }
             gatewayConfirmRequired = false;
         } else {
-            throw new IllegalStateException("Payment cannot be confirmed in the current status.");
+            throw new BusinessException(ErrorCode.PAYMENT_NOT_CONFIRMABLE);
         }
 
         return new PaymentConfirmOperation(
@@ -81,7 +84,7 @@ public class PaymentTransactionService {
 
     private void validateSamePaymentKey(Payment payment, String paymentKey) {
         if (!Objects.equals(payment.getPaymentKey(), paymentKey)) {
-            throw new IllegalArgumentException("Payment key does not match.");
+            throw new BusinessException(ErrorCode.PAYMENT_KEY_MISMATCH);
         }
     }
 
@@ -98,9 +101,9 @@ public class PaymentTransactionService {
                                 PaymentStatus.CANCEL_FAILED
                         )
                 )
-                .orElseThrow(() -> new IllegalStateException("Refundable payment not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.REFUNDABLE_PAYMENT_NOT_FOUND));
         Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(reservationId, memberId)
-                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESERVATION_NOT_FOUND));
 
         boolean gatewayCancelRequired;
         if (payment.getStatus() == PaymentStatus.APPROVED) {
@@ -112,18 +115,18 @@ public class PaymentTransactionService {
         } else if (payment.getStatus() == PaymentStatus.CANCELING) {
             validateUserRefund(payment);
             if (reservation.getStatus() != ReservationStatus.RESERVED) {
-                throw new IllegalStateException("Canceling payment reservation is not reserved.");
+                throw new BusinessException(ErrorCode.PAYMENT_STATE_INVALID, "Canceling payment reservation is not reserved.");
             }
             gatewayCancelRequired = false;
         } else if (payment.getStatus() == PaymentStatus.CANCELED) {
             validateUserRefund(payment);
             if (reservation.getStatus() != ReservationStatus.REFUNDED) {
-                throw new IllegalStateException("Canceled payment reservation is not refunded.");
+                throw new BusinessException(ErrorCode.PAYMENT_STATE_INVALID, "Canceled payment reservation is not refunded.");
             }
             gatewayCancelRequired = false;
         } else {
             validateUserRefund(payment);
-            throw new IllegalStateException("Payment refund requires manual review.");
+            throw new BusinessException(ErrorCode.REFUND_REQUIRES_MANUAL_REVIEW);
         }
 
         return new PaymentRefundOperation(
@@ -136,7 +139,7 @@ public class PaymentTransactionService {
 
     private void validateUserRefund(Payment payment) {
         if (payment.getCancellationType() != PaymentCancellationType.USER_REFUND) {
-            throw new IllegalStateException("Payment is not a user refund.");
+            throw new BusinessException(ErrorCode.PAYMENT_NOT_USER_REFUND);
         }
     }
 
@@ -207,7 +210,7 @@ public class PaymentTransactionService {
         }
         if (expectedStatus == PaymentStatus.APPROVED) {
             Reservation reservation = reservationRepository.findByIdForUpdate(payment.getReservationId())
-                    .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+                    .orElseThrow(() -> new BusinessException(ErrorCode.RESERVATION_NOT_FOUND));
             entityManager.refresh(reservation, LockModeType.PESSIMISTIC_WRITE);
             if (reservation.getStatus() != ReservationStatus.PAYMENT_PENDING) {
                 return false;
@@ -267,13 +270,13 @@ public class PaymentTransactionService {
 
     private void validateBeforeShowtime(Reservation reservation) {
         EventSchedule schedule = eventScheduleRepository.findById(reservation.getScheduleId())
-                .orElseThrow(() -> new IllegalArgumentException("Event schedule not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.EVENT_SCHEDULE_NOT_FOUND));
         schedule.validateUserRefundable(LocalDateTime.now());
     }
 
     private Payment findPaymentForUpdate(Long paymentId) {
         Payment payment = paymentRepository.findByIdForUpdate(paymentId)
-                .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_NOT_FOUND));
         // OSIV에서 후보 조회가 캐시한 엔티티는 락 획득만으로 최신 값이 되지 않는다.
         // 잠금을 유지한 채 DB 값을 다시 읽어 token과 retry count의 덮어쓰기를 막는다.
         entityManager.refresh(payment, LockModeType.PESSIMISTIC_WRITE);

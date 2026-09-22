@@ -1,5 +1,8 @@
 package com.eventticketing.user.service;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
+
 import com.eventticketing.core.reservation.Reservation;
 import com.eventticketing.core.reservation.ReservationHoldKeyManager;
 import com.eventticketing.core.reservation.ReservationRepository;
@@ -52,7 +55,7 @@ public class ReservationService {
      */
     public ReservationResponse holdWithRedis(Long memberId, ReservationHoldRequest request) {
         if (!eventScheduleRepository.existsBookableById(request.scheduleId())) {
-            throw new IllegalArgumentException("Event schedule not found.");
+            throw new BusinessException(ErrorCode.EVENT_SCHEDULE_NOT_FOUND);
         }
         List<Long> seatIds = request.validatedSeatIds();
         String holdToken = UUID.randomUUID().toString();
@@ -64,7 +67,7 @@ public class ReservationService {
                 Boolean acquired = redisTemplate.opsForValue().setIfAbsent(
                         ReservationHoldKeyManager.holdKey(request.scheduleId(), seatId), holdToken, HOLD_TTL);
                 if (!Boolean.TRUE.equals(acquired)) {
-                    throw new IllegalStateException("Schedule seat is not available.");
+                    throw new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_AVAILABLE);
                 }
             }
             return transactionTemplate.execute(status -> {
@@ -72,7 +75,7 @@ public class ReservationService {
                     int updated = scheduleSeatRepository.holdIfAvailable(
                             seatId, request.scheduleId(), ScheduleSeatStatus.AVAILABLE, ScheduleSeatStatus.HOLD);
                     if (updated == 0) {
-                        throw new IllegalStateException("Schedule seat is not available.");
+                        throw new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_AVAILABLE);
                     }
                 }
                 Reservation reservation = Reservation.holdSeats(memberId, request.scheduleId(), seatIds, holdToken);
@@ -93,7 +96,7 @@ public class ReservationService {
     @Transactional
     public ReservationResponse confirmPaid(Long memberId, Long reservationId) {
         Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(reservationId, memberId)
-                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESERVATION_NOT_FOUND));
 
         completePaidReservation(reservation);
 
@@ -114,7 +117,7 @@ public class ReservationService {
     @Transactional
     public ReservationResponse getReservation(Long memberId, Long reservationId) {
         Reservation reservation = reservationRepository.findByIdAndMemberId(reservationId, memberId)
-                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESERVATION_NOT_FOUND));
 
         return ReservationResponse.from(reservation);
     }
@@ -122,13 +125,13 @@ public class ReservationService {
     @Transactional
     public ReservationResponse cancel(Long memberId, Long reservationId) {
         Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(reservationId, memberId)
-                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESERVATION_NOT_FOUND));
 
         reservation.cancelHold();
         cancelReadyPayments(reservation.getId());
         for (Long seatId : reservation.getScheduleSeatIds()) {
             ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(seatId)
-                    .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+                    .orElseThrow(() -> new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_FOUND));
             scheduleSeat.available();
             reservationHoldKeyManager.deleteAfterCommit(
                     reservation.getScheduleId(),
@@ -155,7 +158,7 @@ public class ReservationService {
         reservation.confirmPaid();
         for (Long seatId : reservation.getScheduleSeatIds()) {
             ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(seatId)
-                    .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+                    .orElseThrow(() -> new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_FOUND));
             scheduleSeat.reserve();
             reservationHoldKeyManager.deleteAfterCommit(
                     reservation.getScheduleId(),

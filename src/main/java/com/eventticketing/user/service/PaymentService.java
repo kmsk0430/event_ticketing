@@ -1,5 +1,8 @@
 package com.eventticketing.user.service;
 
+import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
+
 import com.eventticketing.core.event.EventScheduleRepository;
 import com.eventticketing.core.payment.PaymentCancellationType;
 import com.eventticketing.core.payment.PaymentFailureClassifier;
@@ -73,15 +76,15 @@ public class PaymentService {
     @Transactional
     public PaymentReadyResponse ready(Long memberId, PaymentReadyRequest request) {
         Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(request.reservationId(), memberId)
-                .orElseThrow(() -> new IllegalArgumentException("Reservation not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESERVATION_NOT_FOUND));
         reservation.validatePayable();
         if (!eventScheduleRepository.existsBookableById(reservation.getScheduleId())) {
-            throw new IllegalArgumentException("Event schedule not found.");
+            throw new BusinessException(ErrorCode.EVENT_SCHEDULE_NOT_FOUND);
         }
         long totalAmount = 0;
         for (Long seatId : reservation.getScheduleSeatIds()) {
             ScheduleSeat seat = scheduleSeatRepository.findById(seatId)
-                    .orElseThrow(() -> new IllegalArgumentException("Schedule seat not found."));
+                    .orElseThrow(() -> new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_FOUND));
             totalAmount = Math.addExact(totalAmount, seat.getPrice());
         }
 
@@ -94,7 +97,7 @@ public class PaymentService {
                 .anyMatch(payment -> payment.getStatus() != PaymentStatus.READY);
 
         if (progressedPaymentExists || readyPayments.size() > 1) {
-            throw new IllegalStateException("Payment already exists.");
+            throw new BusinessException(ErrorCode.PAYMENT_ALREADY_EXISTS);
         }
 
         if (readyPayments.size() == 1) {
@@ -130,7 +133,7 @@ public class PaymentService {
         if (!payment.getMemberId().equals(memberId)
                 || !payment.getAmount().equals(currentAmount)
                 || payment.getProvider() != PaymentProvider.TOSS) {
-            throw new IllegalStateException("Existing ready payment does not match current checkout.");
+            throw new BusinessException(ErrorCode.PAYMENT_READY_MISMATCH);
         }
     }
 
@@ -295,7 +298,7 @@ public class PaymentService {
                 || !request.paymentKey().equals(result.paymentKey())
                 || !request.orderId().equals(result.orderId())
                 || !request.amount().equals(result.amount())) {
-            throw new IllegalStateException("Payment confirm result does not match.");
+            throw new BusinessException(ErrorCode.PAYMENT_CONFIRM_MISMATCH);
         }
     }
 
@@ -343,7 +346,7 @@ public class PaymentService {
                 || !operation.paymentKey().equals(result.paymentKey())
                 || !operation.orderId().equals(result.orderId())
                 || !operation.amount().equals(result.amount())) {
-            throw new IllegalStateException("Payment lookup result does not match.");
+            throw new BusinessException(ErrorCode.PAYMENT_LOOKUP_MISMATCH);
         }
     }
 

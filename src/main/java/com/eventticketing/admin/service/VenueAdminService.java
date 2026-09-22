@@ -1,5 +1,9 @@
 package com.eventticketing.admin.service;
 
+import com.eventticketing.global.response.ErrorCode;
+
+import com.eventticketing.global.exception.BusinessException;
+
 import com.eventticketing.core.venue.Venue;
 import com.eventticketing.core.venue.VenueSeat;
 
@@ -70,7 +74,7 @@ public class VenueAdminService {
     public VenueResponse deactivate(Long venueId) {
         Venue venue = getVenue(venueId);
         if (eventRepository.existsByVenueIdAndActiveTrue(venueId)) {
-            throw new IllegalStateException("Venue with active events cannot be deactivated.");
+            throw new BusinessException(ErrorCode.VENUE_HAS_ACTIVE_EVENTS, "Venue with active events cannot be deactivated.");
         }
         venue.deactivate();
         return VenueResponse.from(venue);
@@ -79,7 +83,7 @@ public class VenueAdminService {
     public List<VenueSeatResponse> createSeats(Long venueId, VenueSeatBulkCreateRequest request) {
         validateVenueExists(venueId);
         if (request.startNumber() > request.endNumber()) {
-            throw new IllegalArgumentException("startNumber must be less than or equal to endNumber.");
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "startNumber must be less than or equal to endNumber.");
         }
 
         List<VenueSeat> venueSeats = new ArrayList<>();
@@ -117,7 +121,7 @@ public class VenueAdminService {
         if (venueSeatRepository.existsByVenueIdAndSectionAndRowNameAndSeatNumberAndIdNot(
                 venueId, request.section(), request.rowName(), request.seatNumber(), seatId
         )) {
-            throw new IllegalArgumentException("Venue seat already exists.");
+            throw new BusinessException(ErrorCode.VENUE_SEAT_ALREADY_EXISTS, "Venue seat already exists.");
         }
         seat.update(request.section(), request.rowName(), request.seatNumber(), request.x(), request.y(), request.seatType());
         return VenueSeatResponse.from(seat);
@@ -132,20 +136,20 @@ public class VenueAdminService {
 
     private void validateVenueExists(Long venueId) {
         if (!venueRepository.existsById(venueId)) {
-            throw new IllegalArgumentException("Venue not found.");
+            throw new BusinessException(ErrorCode.VENUE_NOT_FOUND, "Venue not found.");
         }
     }
 
     private Venue getVenue(Long venueId) {
         return venueRepository.findById(venueId)
-                .orElseThrow(() -> new IllegalArgumentException("Venue not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.VENUE_NOT_FOUND, "Venue not found."));
     }
 
     private VenueSeat getVenueSeat(Long venueId, Long seatId) {
         VenueSeat seat = venueSeatRepository.findById(seatId)
-                .orElseThrow(() -> new IllegalArgumentException("Venue seat not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.VENUE_SEAT_NOT_FOUND, "Venue seat not found."));
         if (!seat.getVenueId().equals(venueId)) {
-            throw new IllegalArgumentException("Venue seat not found.");
+            throw new BusinessException(ErrorCode.VENUE_SEAT_NOT_FOUND, "Venue seat not found.");
         }
         return seat;
     }
@@ -157,7 +161,7 @@ public class VenueAdminService {
                 rowName,
                 seatNumber
         )) {
-            throw new IllegalArgumentException("Venue seat already exists.");
+            throw new BusinessException(ErrorCode.VENUE_SEAT_ALREADY_EXISTS, "Venue seat already exists.");
         }
     }
 }

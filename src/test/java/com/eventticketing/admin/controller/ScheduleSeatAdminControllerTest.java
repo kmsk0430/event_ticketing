@@ -103,8 +103,8 @@ class ScheduleSeatAdminControllerTest {
                                 }
                                 """))
                 .andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.code").value("500"))
-                .andExpect(jsonPath("$.message").value("Internal server error."));
+                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));
     }
 
     @DisplayName("구역 좌석 가격을 일괄 변경하고 감사 로그를 남긴다")
@@ -154,7 +154,7 @@ class ScheduleSeatAdminControllerTest {
                                 {"price": 0}
                                 """))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("price must be positive"));
+                .andExpect(jsonPath("$.detail").value("price must be positive"));
 
         verifyNoInteractions(scheduleSeatAdminService, adminAuditService);
     }

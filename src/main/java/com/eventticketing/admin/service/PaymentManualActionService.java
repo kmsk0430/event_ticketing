@@ -1,5 +1,9 @@
 package com.eventticketing.admin.service;
 
+import com.eventticketing.global.response.ErrorCode;
+
+import com.eventticketing.global.exception.BusinessException;
+
 import com.eventticketing.admin.dto.payment.PaymentManualActionResponse;
 import com.eventticketing.admin.dto.payment.PaymentManualActionResponse.ManualActionOutcome;
 import com.eventticketing.core.payment.Payment;
@@ -94,7 +98,7 @@ public class PaymentManualActionService {
         if (lookupResult.isFailedOrNotFound()) {
             // 스케줄러의 failConfirming과 같은 순서: 전이(HOLD 복원) 뒤 실패 이력 기록.
             RuntimeException cause =
-                    new IllegalStateException("Confirming payment was not approved by gateway.");
+                    new BusinessException(ErrorCode.PAYMENT_GATEWAY_NOT_APPROVED, "Confirming payment was not approved by gateway.");
             paymentReservationFinalizer.releaseConfirmFailed(payment.getId());
             paymentTransactionService.recordFailure(
                     payment.getId(), PaymentFailureType.CONFIRM_FAILED, cause);
@@ -120,7 +124,7 @@ public class PaymentManualActionService {
         }
         ReservationStatus reservationStatus = reservationStatus(payment);
         if (reservationStatus != ReservationStatus.PAYMENT_PENDING) {
-            throw new IllegalStateException("Approved payment reservation is not payment pending.");
+            throw new BusinessException(ErrorCode.PAYMENT_STATE_INVALID, "Approved payment reservation is not payment pending.");
         }
 
         try {
@@ -221,7 +225,7 @@ public class PaymentManualActionService {
                 || !payment.getPaymentKey().equals(result.paymentKey())
                 || !payment.getOrderId().equals(result.orderId())
                 || !payment.getAmount().equals(result.amount())) {
-            throw new IllegalStateException("Payment lookup result does not match.");
+            throw new BusinessException(ErrorCode.PAYMENT_LOOKUP_MISMATCH, "Payment lookup result does not match.");
         }
     }
 
@@ -232,7 +236,7 @@ public class PaymentManualActionService {
 
     private Payment loadPayment(Long paymentId) {
         return paymentRepository.findById(paymentId)
-                .orElseThrow(() -> new IllegalArgumentException("Payment not found."));
+                .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_NOT_FOUND, "Payment not found."));
     }
 
     private ReservationStatus reservationStatus(Payment payment) {

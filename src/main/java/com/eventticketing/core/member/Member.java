@@ -1,5 +1,9 @@
 package com.eventticketing.core.member;
 
+import com.eventticketing.global.response.ErrorCode;
+
+import com.eventticketing.global.exception.BusinessException;
+
 import com.eventticketing.global.config.jpa.BaseEntity;
 import com.eventticketing.global.config.jpa.EnumConverters;
 import jakarta.persistence.Entity;
@@ -135,7 +139,7 @@ public class Member extends BaseEntity {
 
     public void updateAdminPermissions(Set<AdminPermission> permissions) {
         if (getRole() != MemberRole.ADMIN) {
-            throw new IllegalStateException("Only ADMIN permissions can be changed.");
+            throw new BusinessException(ErrorCode.ADMIN_PERMISSION_NOT_ALLOWED, "Only ADMIN permissions can be changed.");
         }
         this.permissions = new HashSet<>(permissions);
         this.tokenVersion++;
