@@ -13,6 +13,8 @@ import com.eventticketing.core.venue.VenueSeatRepository;
 import com.eventticketing.admin.dto.venue.VenueCreateRequest;
 import com.eventticketing.admin.dto.venue.VenueResponse;
 import com.eventticketing.admin.dto.venue.VenueSeatBulkCreateRequest;
+import com.eventticketing.admin.dto.venue.VenueSeatBatchCreateRequest;
+import com.eventticketing.admin.dto.venue.VenueSeatBatchUpdateRequest;
 import com.eventticketing.admin.dto.venue.VenueSeatCreateRequest;
 import com.eventticketing.admin.dto.venue.VenueSeatResponse;
 import com.eventticketing.admin.dto.venue.VenueSeatUpdateRequest;
@@ -24,7 +26,13 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -107,6 +115,91 @@ public class VenueAdminService {
     }
 
     @Transactional(propagation = Propagation.SUPPORTS)
+    /**
+     * 좌석 목록 원자 생성. 요청 안 중복과 기존 좌석과의 중복을 Set 비교 한 번으로 찾고, 어느 좌석이 문제인지 index로 알려 준다.
+     */
+    public List<VenueSeatResponse> createSeatsBatch(Long venueId, VenueSeatBatchCreateRequest request) {
+        Venue venue = getVenue(venueId);
+        if (!venue.isActive()) {
+            throw new BusinessException(ErrorCode.VENUE_INACTIVE, "Inactive venue cannot have new seats.");
+        }
+        Set<String> existing = venueSeatRepository.findAllByVenueIdOrderBySectionAscRowNameAscSeatNumberAsc(venueId).stream()
+                .map(seat -> seatKey(seat.getSection(), seat.getRowName(), seat.getSeatNumber()))
+                .collect(Collectors.toSet());
+        Set<String> inRequest = new HashSet<>();
+        List<VenueSeat> seats = new ArrayList<>();
+        for (int index = 0; index < request.seats().size(); index++) {
+            VenueSeatCreateRequest item = request.seats().get(index);
+            if (item.x() < 0 || item.y() < 0) {
+                throw new BusinessException(ErrorCode.INVALID_REQUEST,
+                        "seats[" + index + "] has a negative coordinate.");
+            }
+            String key = seatKey(item.section(), item.rowName(), item.seatNumber());
+            if (!inRequest.add(key)) {
+                throw new BusinessException(ErrorCode.VENUE_SEAT_ALREADY_EXISTS,
+                        "seats[" + index + "] " + key + " is duplicated in the request.");
+            }
+            if (existing.contains(key)) {
+                throw new BusinessException(ErrorCode.VENUE_SEAT_ALREADY_EXISTS,
+                        "seats[" + index + "] " + key + " already exists in the venue.");
+            }
+            seats.add(VenueSeat.create(venueId, item.section(), item.rowName(), item.seatNumber(),
+                    item.x(), item.y(), item.seatType()));
+        }
+        return venueSeatRepository.saveAll(seats).stream().map(VenueSeatResponse::from).toList();
+    }
+
+    /**
+     * 좌석 목록 원자 수정. 수정 후의 전체 (구역·열·번호)가 공연장 안에서 유일한지 메모리에서 확인한 뒤 적용한다.
+     */
+    public List<VenueSeatResponse> updateSeatsBatch(Long venueId, VenueSeatBatchUpdateRequest request) {
+        validateVenueExists(venueId);
+        Map<Long, VenueSeat> seatsById = venueSeatRepository.findAllByVenueIdOrderBySectionAscRowNameAscSeatNumberAsc(venueId)
+                .stream().collect(Collectors.toMap(VenueSeat::getId, seat -> seat));
+        Map<Long, VenueSeatBatchUpdateRequest.Item> itemsById = new LinkedHashMap<>();
+        for (int index = 0; index < request.seats().size(); index++) {
+            VenueSeatBatchUpdateRequest.Item item = request.seats().get(index);
+            if (!seatsById.containsKey(item.seatId())) {
+                throw new BusinessException(ErrorCode.VENUE_SEAT_NOT_FOUND,
+                        "seats[" + index + "] seatId " + item.seatId() + " does not belong to venue " + venueId + ".");
+            }
+            if (item.x() < 0 || item.y() < 0) {
+                throw new BusinessException(ErrorCode.INVALID_REQUEST,
+                        "seats[" + index + "] has a negative coordinate.");
+            }
+            if (itemsById.put(item.seatId(), item) != null) {
+                throw new BusinessException(ErrorCode.INVALID_REQUEST,
+                        "seats[" + index + "] seatId " + item.seatId() + " appears more than once.");
+            }
+        }
+        Map<String, Long> keyOwners = new HashMap<>();
+        for (VenueSeat seat : seatsById.values()) {
+            VenueSeatBatchUpdateRequest.Item item = itemsById.get(seat.getId());
+            String key = item == null
+                    ? seatKey(seat.getSection(), seat.getRowName(), seat.getSeatNumber())
+                    : seatKey(item.section(), item.rowName(), item.seatNumber());
+            Long other = keyOwners.putIfAbsent(key, seat.getId());
+            if (other != null) {
+                throw new BusinessException(ErrorCode.VENUE_SEAT_ALREADY_EXISTS,
+                        key + " would be shared by seats " + other + " and " + seat.getId() + ".");
+            }
+        }
+        List<VenueSeatResponse> updated = new ArrayList<>();
+        for (VenueSeatBatchUpdateRequest.Item item : itemsById.values()) {
+            VenueSeat seat = seatsById.get(item.seatId());
+            seat.update(item.section(), item.rowName(), item.seatNumber(), item.x(), item.y(), item.seatType());
+            if (Boolean.FALSE.equals(item.active())) {
+                seat.deactivate();
+            }
+            updated.add(VenueSeatResponse.from(seat));
+        }
+        return updated;
+    }
+
+    private static String seatKey(String section, String rowName, String seatNumber) {
+        return section + "/" + rowName + "/" + seatNumber;
+    }
+
     public List<VenueSeatResponse> getSeats(Long venueId) {
         validateVenueExists(venueId);
 

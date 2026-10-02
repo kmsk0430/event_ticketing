@@ -1,5 +1,8 @@
 package com.eventticketing.admin.controller;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import com.eventticketing.admin.dto.venue.VenueSeatBatchUpdateRequest;
+import com.eventticketing.admin.dto.venue.VenueSeatBatchCreateRequest;
 import com.eventticketing.core.venue.VenueSeatType;
 import com.eventticketing.admin.service.VenueAdminService;
 import com.eventticketing.admin.dto.venue.VenueCreateRequest;
@@ -143,5 +146,39 @@ class VenueAdminControllerTest {
                 .andExpect(jsonPath("$.data[1].seatNumber").value("2"));
 
         verify(venueService).getSeats(1L);
+    }
+
+    @DisplayName("좌석 목록 원자 생성·수정 API 호출에 성공한다")
+    @Test
+    void seatsBatch_success() throws Exception {
+        VenueSeatResponse seat = new VenueSeatResponse(10L, 1L, "A", "1", "1", 60, 80, VenueSeatType.NORMAL, true);
+        when(venueService.createSeatsBatch(eq(1L), any(VenueSeatBatchCreateRequest.class))).thenReturn(List.of(seat));
+        when(venueService.updateSeatsBatch(eq(1L), any(VenueSeatBatchUpdateRequest.class))).thenReturn(List.of(seat));
+
+        mockMvc.perform(post("/admin/venues/1/seats/batch")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "seats": [ { "section": "A", "rowName": "1", "seatNumber": "1", "x": 60, "y": 80, "seatType": "NORMAL" } ] }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].id").value(10));
+
+        mockMvc.perform(patch("/admin/venues/1/seats/batch")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "seats": [ { "seatId": 10, "section": "A", "rowName": "1", "seatNumber": "1", "x": 60, "y": 144, "seatType": "VIP", "active": null } ] }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].id").value(10));
+    }
+
+    @DisplayName("좌석 목록이 비어 있으면 400으로 거절한다")
+    @Test
+    void seatsBatch_empty_fail() throws Exception {
+        mockMvc.perform(post("/admin/venues/1/seats/batch")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{ \"seats\": [] }"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
     }
 }
