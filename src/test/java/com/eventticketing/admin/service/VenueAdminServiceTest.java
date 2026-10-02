@@ -1,5 +1,8 @@
 package com.eventticketing.admin.service;
 
+import com.eventticketing.global.response.ErrorCode;
+import com.eventticketing.admin.dto.venue.VenueSeatBatchUpdateRequest;
+import com.eventticketing.admin.dto.venue.VenueSeatBatchCreateRequest;
 import com.eventticketing.global.exception.BusinessException;
 import com.eventticketing.core.venue.Venue;
 import com.eventticketing.core.venue.VenueSeat;
@@ -235,5 +238,86 @@ class VenueAdminServiceTest {
                 .name("Concert Hall A")
                 .address("Seoul")
                 .build());
+    }
+
+    @DisplayName("좌석 목록 원자 생성은 요청 안 중복이 있으면 409로 거절하고 아무것도 저장하지 않는다")
+    @Test
+    void createSeatsBatch_duplicateInRequest_fail() {
+        Venue venue = venueRepository.save(Venue.create("Batch Hall", "Seoul"));
+        VenueSeatBatchCreateRequest request = new VenueSeatBatchCreateRequest(List.of(
+                new VenueSeatCreateRequest("A", "1", "1", 60, 80, VenueSeatType.NORMAL),
+                new VenueSeatCreateRequest("A", "1", "1", 96, 80, VenueSeatType.NORMAL)
+        ));
+
+        assertThatThrownBy(() -> venueService.createSeatsBatch(venue.getId(), request))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.VENUE_SEAT_ALREADY_EXISTS)
+                .hasMessageContaining("seats[1]");
+        assertThat(venueSeatRepository.findAllByVenueIdOrderBySectionAscRowNameAscSeatNumberAsc(venue.getId())).isEmpty();
+    }
+
+    @DisplayName("좌석 목록 원자 생성은 기존 좌석과 겹치면 index와 위치를 알려 주고, 정상이면 전부 저장한다")
+    @Test
+    void createSeatsBatch_existingDuplicateAndSuccess() {
+        Venue venue = venueRepository.save(Venue.create("Batch Hall", "Seoul"));
+        venueService.createSeat(venue.getId(), new VenueSeatCreateRequest("A", "1", "1", 60, 80, VenueSeatType.NORMAL));
+
+        assertThatThrownBy(() -> venueService.createSeatsBatch(venue.getId(), new VenueSeatBatchCreateRequest(List.of(
+                new VenueSeatCreateRequest("A", "1", "2", 96, 80, VenueSeatType.NORMAL),
+                new VenueSeatCreateRequest("A", "1", "1", 132, 80, VenueSeatType.NORMAL)))))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.VENUE_SEAT_ALREADY_EXISTS)
+                .hasMessageContaining("seats[1] A/1/1");
+
+        List<VenueSeatResponse> created = venueService.createSeatsBatch(venue.getId(), new VenueSeatBatchCreateRequest(List.of(
+                new VenueSeatCreateRequest("A", "1", "2", 96, 80, VenueSeatType.VIP),
+                new VenueSeatCreateRequest("A", "2", "1", 60, 112, VenueSeatType.NORMAL))));
+
+        assertThat(created).hasSize(2);
+        assertThat(venueSeatRepository.findAllByVenueIdOrderBySectionAscRowNameAscSeatNumberAsc(venue.getId())).hasSize(3);
+    }
+
+    @DisplayName("좌석 목록 원자 수정은 좌표·등급·비활성화를 한 번에 적용한다")
+    @Test
+    void updateSeatsBatch_success() {
+        Venue venue = venueRepository.save(Venue.create("Batch Hall", "Seoul"));
+        List<VenueSeatResponse> seats = venueService.createSeatsBatch(venue.getId(), new VenueSeatBatchCreateRequest(List.of(
+                new VenueSeatCreateRequest("A", "1", "1", 60, 80, VenueSeatType.NORMAL),
+                new VenueSeatCreateRequest("A", "1", "2", 96, 80, VenueSeatType.NORMAL))));
+
+        List<VenueSeatResponse> updated = venueService.updateSeatsBatch(venue.getId(), new VenueSeatBatchUpdateRequest(List.of(
+                new VenueSeatBatchUpdateRequest.Item(seats.get(0).id(), "A", "1", "1", 60, 144, VenueSeatType.VIP, null),
+                new VenueSeatBatchUpdateRequest.Item(seats.get(1).id(), "A", "1", "2", 96, 144, VenueSeatType.NORMAL, false))));
+
+        assertThat(updated).extracting(VenueSeatResponse::y).containsExactly(144, 144);
+        VenueSeat first = venueSeatRepository.findById(seats.get(0).id()).orElseThrow();
+        VenueSeat second = venueSeatRepository.findById(seats.get(1).id()).orElseThrow();
+        assertThat(first.getSeatType()).isEqualTo(VenueSeatType.VIP);
+        assertThat(first.isActive()).isTrue();
+        assertThat(second.isActive()).isFalse();
+    }
+
+    @DisplayName("좌석 목록 원자 수정은 수정 결과가 다른 좌석과 겹치거나 남의 공연장 좌석이면 거절한다")
+    @Test
+    void updateSeatsBatch_conflicts_fail() {
+        Venue venue = venueRepository.save(Venue.create("Batch Hall", "Seoul"));
+        Venue other = venueRepository.save(Venue.create("Other Hall", "Busan"));
+        List<VenueSeatResponse> seats = venueService.createSeatsBatch(venue.getId(), new VenueSeatBatchCreateRequest(List.of(
+                new VenueSeatCreateRequest("A", "1", "1", 60, 80, VenueSeatType.NORMAL),
+                new VenueSeatCreateRequest("A", "1", "2", 96, 80, VenueSeatType.NORMAL))));
+        VenueSeatResponse foreign = venueService.createSeat(other.getId(),
+                new VenueSeatCreateRequest("B", "1", "1", 60, 80, VenueSeatType.NORMAL));
+
+        // 1번 좌석의 번호를 2로 바꾸면 수정하지 않은 2번 좌석과 겹친다.
+        assertThatThrownBy(() -> venueService.updateSeatsBatch(venue.getId(), new VenueSeatBatchUpdateRequest(List.of(
+                new VenueSeatBatchUpdateRequest.Item(seats.get(0).id(), "A", "1", "2", 60, 80, VenueSeatType.NORMAL, null)))))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.VENUE_SEAT_ALREADY_EXISTS);
+
+        assertThatThrownBy(() -> venueService.updateSeatsBatch(venue.getId(), new VenueSeatBatchUpdateRequest(List.of(
+                new VenueSeatBatchUpdateRequest.Item(foreign.id(), "B", "1", "1", 60, 80, VenueSeatType.NORMAL, null)))))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.VENUE_SEAT_NOT_FOUND);
+        assertThat(venueSeatRepository.findById(seats.get(0).id()).orElseThrow().getSeatNumber()).isEqualTo("1");
     }
 }

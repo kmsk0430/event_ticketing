@@ -4,6 +4,8 @@ import com.eventticketing.admin.service.VenueAdminService;
 import com.eventticketing.admin.dto.venue.VenueCreateRequest;
 import com.eventticketing.admin.dto.venue.VenueResponse;
 import com.eventticketing.admin.dto.venue.VenueSeatBulkCreateRequest;
+import com.eventticketing.admin.dto.venue.VenueSeatBatchCreateRequest;
+import com.eventticketing.admin.dto.venue.VenueSeatBatchUpdateRequest;
 import com.eventticketing.admin.dto.venue.VenueSeatCreateRequest;
 import com.eventticketing.admin.dto.venue.VenueSeatResponse;
 import com.eventticketing.admin.dto.venue.VenueSeatUpdateRequest;
@@ -63,6 +65,22 @@ public class VenueAdminController {
             @RequestBody @Valid VenueSeatBulkCreateRequest request
     ) {
         return ApiResponse.ok(venueService.createSeats(venueId, request));
+    }
+
+    @PostMapping("/admin/venues/{venueId}/seats/batch")
+    public ApiResponse<List<VenueSeatResponse>> createSeatsBatch(
+            @PathVariable Long venueId,
+            @RequestBody @Valid VenueSeatBatchCreateRequest request
+    ) {
+        return ApiResponse.ok(venueService.createSeatsBatch(venueId, request));
+    }
+
+    @PatchMapping("/admin/venues/{venueId}/seats/batch")
+    public ApiResponse<List<VenueSeatResponse>> updateSeatsBatch(
+            @PathVariable Long venueId,
+            @RequestBody @Valid VenueSeatBatchUpdateRequest request
+    ) {
+        return ApiResponse.ok(venueService.updateSeatsBatch(venueId, request));
     }
 
     @GetMapping("/admin/venues/{venueId}/seats")
