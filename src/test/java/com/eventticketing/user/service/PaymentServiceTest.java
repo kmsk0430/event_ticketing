@@ -130,6 +130,37 @@ class PaymentServiceTest {
         verify(paymentRepository, never()).save(any());
     }
 
+    @Test
+    @DisplayName("스케줄러 실행 전후 만료 예약의 결제 준비는 같은 만료 코드로 거절한다")
+    void ready_expiredHoldBeforeAndAfterScheduler() {
+        for (boolean schedulerRan : new boolean[]{false, true}) {
+            Reservation reservation = holdReservation(1L, 1L);
+            ReflectionTestUtils.setField(reservation, "holdExpiredAt", LocalDateTime.now().minusMinutes(1));
+            if (schedulerRan) reservation.expire();
+            when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L)).thenReturn(Optional.of(reservation));
+            assertThatThrownBy(() -> paymentService.ready(1L, new PaymentReadyRequest(1L)))
+                    .isInstanceOf(BusinessException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.RESERVATION_HOLD_EXPIRED);
+        }
+        verify(paymentRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("만료 이외 상태는 시각이 지나도 결제 불가 코드로 거절하고 재선택으로 오인하지 않는다")
+    void ready_nonHoldStatesAreNotExpiry() {
+        for (ReservationStatus status : new ReservationStatus[]{ReservationStatus.PAYMENT_PENDING,
+                ReservationStatus.RESERVED, ReservationStatus.CANCELED, ReservationStatus.REFUNDED}) {
+            Reservation reservation = holdReservation(1L, 1L);
+            ReflectionTestUtils.setField(reservation, "status", status);
+            ReflectionTestUtils.setField(reservation, "holdExpiredAt", LocalDateTime.now().minusMinutes(1));
+            when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L)).thenReturn(Optional.of(reservation));
+            assertThatThrownBy(() -> paymentService.ready(1L, new PaymentReadyRequest(1L)))
+                    .isInstanceOf(BusinessException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.RESERVATION_NOT_PAYABLE);
+        }
+        verify(paymentRepository, never()).save(any());
+    }
+
     @DisplayName("Toss 결제 준비에 성공한다")
     @Test
     void ready_success() {

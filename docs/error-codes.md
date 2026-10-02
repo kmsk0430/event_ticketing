@@ -13,6 +13,7 @@ API 오류 응답은 `{ code, status, message, detail, data: null }` 형태다.
 ## 설계 메모
 
 - 이전에는 `IllegalStateException`이면 전부 409, `IllegalArgumentException`이면 전부 400으로 내려가고 프론트가 영어 메시지를 그대로 노출하거나 메시지 문자열을 매칭했다. 409 하나에 "좌석 이미 선점", "선점 만료", "PG 응답 불일치"가 섞여 화면이 다음 행동을 안내할 수 없었다.
+- 만료 스케줄러 실행 전의 HOLD 시각 만료와 실행 후 EXPIRED 상태는 모두 `RESERVATION_HOLD_EXPIRED`로 응답한다. PAYMENT_PENDING·RESERVED·CANCELED·REFUNDED는 `RESERVATION_NOT_PAYABLE`로 구분해 재선택 대상으로 오인하지 않는다.
 - 조회 대상 없음(`*_NOT_FOUND`)은 기존 계약을 유지해 400으로 둔다. 404로 바꾸는 것은 별도 결정이다.
 - 아직 코드로 옮기지 않은 예외(PG 클라이언트 설정 오류, 복구 내부 불변식 등)는 `CONFLICT`/`INVALID_REQUEST`로 내려가며 그때 예외 메시지가 `detail`에 실린다. 프론트는 HTTP 상태 기준 기본 문구를 쓴다.
 - 관리자 서비스도 코드로 옮겼다. 영어 진단 문장은 `detail`로 함께 내려가 관리자 화면에 "한글 문구 (영어 진단)"으로 보인다.

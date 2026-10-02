@@ -147,6 +147,10 @@ public class Reservation extends BaseEntity {
     }
 
     public void validatePayable() {
+        // 스케줄러가 상태를 바꾸기 전후 모두 같은 만료 원인을 안내한다.
+        if (this.status == ReservationStatus.EXPIRED) {
+            throw new BusinessException(ErrorCode.RESERVATION_HOLD_EXPIRED);
+        }
         if (this.status != ReservationStatus.HOLD) {
             throw new BusinessException(ErrorCode.RESERVATION_NOT_PAYABLE);
         }
