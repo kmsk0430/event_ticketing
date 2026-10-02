@@ -72,8 +72,12 @@ Refresh Token은 JavaScript에서 읽지 않는 HttpOnly 쿠키로 전달되며 
 |HTTP 상태 |대표 상황 |화면 처리
 
 |400 Bad Request
-|요청값 오류, 존재하지 않거나 소유하지 않은 리소스
+|요청값 형식·조건 오류, 다른 회차의 좌석 선택
 |`message`를 사용자 메시지로 표시
+
+|404 Not Found
+|존재하지 않거나 본인 소유가 아닌 대상, 비공개 상품
+|대상별 안내 표시
 
 |401 Unauthorized
 |토큰 누락·만료·무효
@@ -81,20 +85,20 @@ Refresh Token은 JavaScript에서 읽지 않는 HttpOnly 쿠키로 전달되며 
 
 |409 Conflict
 |이미 선점된 좌석, 허용되지 않는 상태 전이
-|최신 데이터를 다시 조회하고 `message` 표시
+|`code`에 따라 최신 조회·재선택 안내, `message` 표시
 
 |500 Internal Server Error
 |처리되지 않은 서버 오류
 |일반 오류 안내 및 재시도 제공
 |===
 
-대표 오류 응답 예시다. 모든 오류는 위 공통 응답 형식(`code`, `status`, `message`, `data`=null)을 따르므로 화면에서는 `status`/`message`로 분기·표시한다.
+대표 오류 응답 예시다. 모든 오류는 위 공통 응답 형식(`code`, `status`, `message`, `data`=null)을 따르므로 화면에서는 `code`로 구체적인 행동을 판단하고 `message`를 표시한다. 공통 인증 처리는 실제 HTTP 상태를 사용한다. 본문의 `status`는 상태 이름이다.
 
-==== 400 Bad Request
+==== 404 Not Found
 
 존재하지 않거나 본인 소유가 아닌 리소스를 요청한 경우다.
 
-operation::error-bad-request[snippets='http-response']
+operation::error-not-found[snippets='http-response']
 
 ==== 401 Unauthorized
 

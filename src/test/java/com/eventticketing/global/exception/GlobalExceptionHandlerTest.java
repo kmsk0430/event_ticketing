@@ -59,6 +59,36 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getBody().code()).isEqualTo("METHOD_NOT_ALLOWED");
     }
 
+    @DisplayName("대상 없음은 404, 잘못된 좌석 회차는 400, 좌석 충돌은 409로 응답한다")
+    @Test
+    void missingTargetsAndInvalidSelectionsHaveDistinctStatuses() {
+        for (ErrorCode code : new ErrorCode[]{ErrorCode.EVENT_NOT_FOUND, ErrorCode.EVENT_SCHEDULE_NOT_FOUND,
+                ErrorCode.SCHEDULE_SEAT_NOT_FOUND, ErrorCode.RESERVATION_NOT_FOUND, ErrorCode.PAYMENT_NOT_FOUND,
+                ErrorCode.MEMBER_NOT_FOUND, ErrorCode.VENUE_NOT_FOUND, ErrorCode.VENUE_SEAT_NOT_FOUND,
+                ErrorCode.SCHEDULE_SEAT_SECTION_NOT_FOUND, ErrorCode.ADMIN_MEMBER_NOT_FOUND}) {
+            ResponseEntity<ApiResponse<Void>> response = handler.handleBusinessException(new BusinessException(code));
+            assertThat(response.getStatusCode()).as(code.name()).isEqualTo(HttpStatus.NOT_FOUND);
+            assertThat(response.getBody().status()).isEqualTo(HttpStatus.NOT_FOUND);
+            assertThat(response.getBody().code()).isEqualTo(code.name());
+        }
+        assertThat(handler.handleBusinessException(new BusinessException(ErrorCode.SCHEDULE_SEAT_MISMATCH))
+                .getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(handler.handleBusinessException(new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_AVAILABLE))
+                .getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(handler.handleBusinessException(new BusinessException(ErrorCode.REFUNDABLE_PAYMENT_NOT_FOUND))
+                .getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+    }
+
+    @DisplayName("예상 밖 오류는 내부 진단을 노출하지 않고 500으로 응답한다")
+    @Test
+    void unexpectedExceptionHidesInternalDetails() {
+        ResponseEntity<ApiResponse<Void>> response = handler.handleException(new RuntimeException("private database details"));
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        assertThat(response.getBody().code()).isEqualTo("INTERNAL_ERROR");
+        assertThat(response.getBody().detail()).isNull();
+        assertThat(response.getBody().message()).doesNotContain("private database details");
+    }
+
     @DisplayName("모든 ErrorCode는 이름이 응답 code와 같고 상태와 메시지를 가진다")
     @Test
     void everyErrorCodeIsComplete() {

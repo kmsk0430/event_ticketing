@@ -84,6 +84,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 @WebMvcTest({
         AuthController.class,
@@ -419,15 +420,17 @@ class FrontendApiDocumentationTest {
     }
 
     @Test
-    void errorBadRequest() throws Exception {
+    void errorNotFound() throws Exception {
         authenticate();
         when(reservationService.getReservation(1L, 9999L))
                 .thenThrow(new BusinessException(ErrorCode.RESERVATION_NOT_FOUND));
 
         mockMvc.perform(apiGet("/reservations/9999")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN))
-                .andExpect(status().isBadRequest())
-                .andDo(document("error-bad-request", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RESERVATION_NOT_FOUND"))
+                .andExpect(jsonPath("$.status").value("NOT_FOUND"))
+                .andDo(document("error-not-found", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
     }
 
     @Test

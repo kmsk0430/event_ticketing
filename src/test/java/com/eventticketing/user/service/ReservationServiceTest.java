@@ -30,6 +30,8 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.PageRequest;
@@ -316,6 +318,27 @@ class ReservationServiceTest {
         assertThatThrownBy(() -> reservationConcurrencyExperimentService.holdWithConditionalUpdate(member.getId(), request))
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("errorCode", ErrorCode.SCHEDULE_SEAT_NOT_AVAILABLE);
+    }
+
+    @DisplayName("비교용 두 선점 방식은 다른 회차의 좌석을 400 회차 불일치 코드로 거절한다")
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void hold_wrongScheduleSeat_fail(boolean pessimistic) {
+        Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
+        EventSchedule schedule = eventScheduleRepository.save(createSchedule());
+        EventSchedule otherSchedule = eventScheduleRepository.save(createSchedule());
+        ScheduleSeat foreignSeat = scheduleSeatRepository.save(ScheduleSeat.create(otherSchedule.getId(), "A1", 10000L));
+        ReservationHoldRequest request = createHoldRequest(schedule.getId(), foreignSeat.getId());
+        assertThatThrownBy(() -> {
+            if (pessimistic) {
+                reservationConcurrencyExperimentService.holdWithPessimisticLock(member.getId(), request);
+            } else {
+                reservationConcurrencyExperimentService.holdWithConditionalUpdate(member.getId(), request);
+            }
+        }).isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.SCHEDULE_SEAT_MISMATCH);
+        assertThat(scheduleSeatRepository.findById(foreignSeat.getId()).orElseThrow().getStatus())
+                .isEqualTo(ScheduleSeatStatus.AVAILABLE);
     }
 
     @DisplayName("존재하지 않는 회원이면 좌석 선점에 실패한다")

@@ -186,6 +186,8 @@ class ReservationServiceRedisTest {
     @DisplayName("조건부 좌석 UPDATE에 실패하면 Redis 선점 키를 삭제한다")
     @Test
     void holdWithRedis_updateFailed_fail() {
+        when(scheduleSeatRepository.existsById(1L)).thenReturn(true);
+        when(scheduleSeatRepository.existsByIdAndScheduleId(1L, 1L)).thenReturn(true);
         //given
         ReservationHoldRequest request = createHoldRequest(1L);
         givenRedisHoldAcquired(1L, 1L);

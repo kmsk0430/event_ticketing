@@ -76,7 +76,7 @@ class SecurityConfigTest {
     @Test
     void getScheduleSeats_permitAll() throws Exception {
         mockMvc.perform(get("/event-schedules/999/seats"))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isNotFound());
     }
 
     @DisplayName("비로그인 사용자가 Prometheus 메트릭을 조회할 수 있다")
@@ -168,7 +168,7 @@ class SecurityConfigTest {
                         .content("""
                                 {"venueId": 999, "title": "Spring Concert"}
                                 """))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isNotFound());
     }
 
     @DisplayName("복구 조회 권한만 있는 관리자는 복구를 실행할 수 없다")
@@ -214,7 +214,7 @@ class SecurityConfigTest {
                         .content("""
                                 {"price": 20000}
                                 """))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isNotFound());
     }
 
     @DisplayName("복구 조회 권한만 있는 관리자는 CANCEL_FAILED 수동 재개를 실행할 수 없다")
@@ -320,7 +320,7 @@ class SecurityConfigTest {
 
         mockMvc.perform(get("/admin/payments/10/reconciliation")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isNotFound());
     }
 
     private Member member(MemberRole role, Set<AdminPermission> permissions) {

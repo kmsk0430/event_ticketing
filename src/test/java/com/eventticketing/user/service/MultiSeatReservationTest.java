@@ -1,6 +1,7 @@
 package com.eventticketing.user.service;
 
 import com.eventticketing.global.exception.BusinessException;
+import com.eventticketing.global.response.ErrorCode;
 import com.eventticketing.core.event.*;
 import com.eventticketing.core.payment.*;
 import com.eventticketing.core.payment.ledger.PaymentLedgerEntryRepository;
@@ -174,6 +175,20 @@ class MultiSeatReservationTest {
     }
 
     @Test
+    void missingSeatFailsWholeRequestAndRollsBackHeldSeat() {
+        long count = reservations.count();
+        Long missing = Long.MAX_VALUE;
+        assertThatThrownBy(() -> service.holdWithRedis(1L,
+                new ReservationHoldRequest(scheduleId, null, List.of(first, missing))))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.SCHEDULE_SEAT_NOT_FOUND);
+        assertThat(seats.findById(first).orElseThrow().getStatus()).isEqualTo(ScheduleSeatStatus.AVAILABLE);
+        assertThat(reservations.count()).isEqualTo(count);
+        verify(keys).deleteIfOwned(eq(scheduleId), eq(first), anyString());
+        verify(keys).deleteIfOwned(eq(scheduleId), eq(missing), anyString());
+    }
+
+    @Test
     void seatFromAnotherScheduleFailsWholeRequestAndRollsBackHeldSeat() {
         Event other = events.save(Event.create("Other", 1L));
         Long otherScheduleId = schedules.save(EventSchedule.create(other.getId(), LocalDateTime.now().plusDays(2),
@@ -183,7 +198,8 @@ class MultiSeatReservationTest {
 
         assertThatThrownBy(() -> service.holdWithRedis(1L,
                 new ReservationHoldRequest(scheduleId, null, List.of(first, foreign))))
-                .isInstanceOf(BusinessException.class);
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.SCHEDULE_SEAT_MISMATCH);
 
         assertThat(seats.findAllById(List.of(first, foreign))).extracting(ScheduleSeat::getStatus)
                 .containsOnly(ScheduleSeatStatus.AVAILABLE);

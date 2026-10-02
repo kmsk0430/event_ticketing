@@ -49,7 +49,7 @@ public class ReservationConcurrencyExperimentService {
                 throw new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_FOUND);
             }
             if (!scheduleSeatRepository.existsByIdAndScheduleId(request.scheduleSeatId(), request.scheduleId())) {
-                throw new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_FOUND, "Schedule seat does not belong to event schedule.");
+                throw new BusinessException(ErrorCode.SCHEDULE_SEAT_MISMATCH, "Schedule seat does not belong to event schedule.");
             }
             throw new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_AVAILABLE);
         }
@@ -67,7 +67,7 @@ public class ReservationConcurrencyExperimentService {
         ScheduleSeat scheduleSeat = scheduleSeatRepository.findByIdForUpdate(request.scheduleSeatId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_FOUND));
         if (!scheduleSeat.getScheduleId().equals(request.scheduleId())) {
-            throw new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_FOUND, "Schedule seat does not belong to event schedule.");
+            throw new BusinessException(ErrorCode.SCHEDULE_SEAT_MISMATCH, "Schedule seat does not belong to event schedule.");
         }
         if (scheduleSeat.getStatus() != ScheduleSeatStatus.AVAILABLE) {
             throw new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_AVAILABLE);

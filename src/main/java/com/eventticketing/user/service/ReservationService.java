@@ -75,6 +75,12 @@ public class ReservationService {
                     int updated = scheduleSeatRepository.holdIfAvailable(
                             seatId, request.scheduleId(), ScheduleSeatStatus.AVAILABLE, ScheduleSeatStatus.HOLD);
                     if (updated == 0) {
+                        if (!scheduleSeatRepository.existsById(seatId)) {
+                            throw new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_FOUND);
+                        }
+                        if (!scheduleSeatRepository.existsByIdAndScheduleId(seatId, request.scheduleId())) {
+                            throw new BusinessException(ErrorCode.SCHEDULE_SEAT_MISMATCH);
+                        }
                         throw new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_AVAILABLE);
                     }
                 }
