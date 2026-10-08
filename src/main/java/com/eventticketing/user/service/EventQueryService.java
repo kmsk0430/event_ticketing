@@ -1,5 +1,7 @@
 package com.eventticketing.user.service;
 
+import java.util.stream.Collectors;
+import java.util.Map;
 import com.eventticketing.global.exception.BusinessException;
 import com.eventticketing.global.response.ErrorCode;
 
@@ -28,11 +30,11 @@ public class EventQueryService {
     private final EventScheduleRepository eventScheduleRepository;
 
     public PageResponse<EventResponse> getEvents(String title, Pageable pageable) {
-        Page<EventResponse> events = eventRepository
-                .findByActiveTrueAndTitleContainingIgnoreCase(title == null ? "" : title, pageable)
-                .map(EventResponse::from);
+        Page<Event> events = eventRepository
+                .findByActiveTrueAndTitleContainingIgnoreCase(title == null ? "" : title, pageable);
+        Map<Long, LocalDateTime> nextStarts = nextStartsAt(events.getContent().stream().map(Event::getId).toList());
 
-        return PageResponse.from(events);
+        return PageResponse.from(events.map(event -> EventResponse.from(event, nextStarts.get(event.getId()))));
     }
 
     public EventResponse getEvent(Long eventId) {
@@ -42,7 +44,16 @@ public class EventQueryService {
             throw new BusinessException(ErrorCode.EVENT_NOT_FOUND);
         }
 
-        return EventResponse.from(event);
+        return EventResponse.from(event, nextStartsAt(List.of(eventId)).get(eventId));
+    }
+
+    // 판매 중 회차가 없는(끝났거나 진행 중만 남은) 이벤트는 nextStartsAt이 null이다. 목록 한 페이지당 쿼리 한 번.
+    private Map<Long, LocalDateTime> nextStartsAt(List<Long> eventIds) {
+        if (eventIds.isEmpty()) return Map.of();
+        return eventScheduleRepository.findNextStartsAtByEventIds(eventIds, LocalDateTime.now()).stream()
+                .collect(Collectors.toMap(
+                        EventScheduleRepository.EventNextStart::getEventId,
+                        EventScheduleRepository.EventNextStart::getNextStartsAt));
     }
 
     public List<EventScheduleResponse> getSchedules(Long eventId, boolean includeEnded) {

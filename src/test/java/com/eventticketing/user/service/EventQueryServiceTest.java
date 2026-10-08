@@ -77,6 +77,26 @@ class EventQueryServiceTest {
         assertThat(response.content().get(0).title()).isEqualTo("Spring Concert");
     }
 
+    @DisplayName("이벤트 목록과 단건은 판매 중인 가장 이른 회차 시각을 nextStartsAt으로, 판매 중 회차가 없으면 null을 준다")
+    @Test
+    void getEvents_nextStartsAt() {
+        Event upcoming = eventRepository.save(Event.create("Upcoming", 1L));
+        Event ended = eventRepository.save(Event.create("Ended", 1L));
+        eventScheduleRepository.save(EventSchedule.create(upcoming.getId(), LocalDateTime.now().plusDays(3), LocalDateTime.now().plusDays(3).plusHours(2)));
+        eventScheduleRepository.save(EventSchedule.create(upcoming.getId(), LocalDateTime.now().plusDays(1), LocalDateTime.now().plusDays(1).plusHours(2)));
+        eventScheduleRepository.save(EventSchedule.create(ended.getId(), LocalDateTime.now().minusDays(2), LocalDateTime.now().minusDays(2).plusHours(2)));
+        // 진행 중인 회차(시작했지만 안 끝남)는 판매가 마감됐으므로 "다음 회차"에 세지 않는다.
+        eventScheduleRepository.save(EventSchedule.create(ended.getId(), LocalDateTime.now().minusMinutes(10), LocalDateTime.now().plusHours(1)));
+
+        PageResponse<EventResponse> page = eventQueryService.getEvents(null, PageRequest.of(0, 50));
+        EventResponse upcomingResponse = page.content().stream().filter(e -> e.id().equals(upcoming.getId())).findFirst().orElseThrow();
+        EventResponse endedResponse = page.content().stream().filter(e -> e.id().equals(ended.getId())).findFirst().orElseThrow();
+
+        assertThat(upcomingResponse.nextStartsAt()).isBetween(LocalDateTime.now().plusDays(1).minusMinutes(1), LocalDateTime.now().plusDays(1).plusMinutes(1));
+        assertThat(endedResponse.nextStartsAt()).isNull();
+        assertThat(eventQueryService.getEvent(ended.getId()).nextStartsAt()).isNull();
+    }
+
     @DisplayName("이벤트 단건 조회에 성공한다")
     @Test
     void getEvent_success() {

@@ -1,5 +1,6 @@
 package com.eventticketing.core.reservation;
 
+import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -119,5 +120,36 @@ class ReservationHoldKeyManagerTest {
         JdbcDataSource dataSource = new JdbcDataSource();
         dataSource.setURL("jdbc:h2:mem:hold-key-manager;DB_CLOSE_DELAY=-1");
         return new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+    }
+
+    @DisplayName("extendIfOwned는 토큰이 있는 키의 TTL을 ms 단위로 늘리는 스크립트를 실행한다")
+    @Test
+    void extendIfOwned_runsExpireScript() {
+        when(redisTemplate.execute(any(org.springframework.data.redis.core.script.RedisScript.class), eq(java.util.List.of(HOLD_KEY)), eq(TOKEN), eq("360000")))
+                .thenReturn(1L);
+
+        holdKeyManager.extendIfOwned(1L, 2L, TOKEN, java.time.Duration.ofMinutes(6));
+
+        verify(redisTemplate).execute(any(org.springframework.data.redis.core.script.RedisScript.class), eq(java.util.List.of(HOLD_KEY)), eq(TOKEN), eq("360000"));
+    }
+
+    @DisplayName("extendIfOwned는 토큰이 없거나 TTL이 0 이하이면 Redis를 호출하지 않는다")
+    @Test
+    void extendIfOwned_skipsWithoutTokenOrTtl() {
+        holdKeyManager.extendIfOwned(1L, 2L, null, java.time.Duration.ofMinutes(6));
+        holdKeyManager.extendIfOwned(1L, 2L, " ", java.time.Duration.ofMinutes(6));
+        holdKeyManager.extendIfOwned(1L, 2L, TOKEN, java.time.Duration.ZERO);
+        holdKeyManager.extendIfOwned(1L, 2L, TOKEN, java.time.Duration.ofSeconds(-1));
+
+        verifyNoInteractions(redisTemplate);
+    }
+
+    @DisplayName("extendIfOwned는 Redis 실패를 삼키고 호출자를 멈추지 않는다")
+    @Test
+    void extendIfOwned_swallowsRedisFailure() {
+        when(redisTemplate.execute(any(org.springframework.data.redis.core.script.RedisScript.class), any(java.util.List.class), any(), any()))
+                .thenThrow(new RuntimeException("redis down"));
+
+        holdKeyManager.extendIfOwned(1L, 2L, TOKEN, java.time.Duration.ofMinutes(6));
     }
 }

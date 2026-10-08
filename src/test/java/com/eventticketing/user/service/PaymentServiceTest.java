@@ -53,6 +53,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -89,6 +90,9 @@ class PaymentServiceTest {
     @Mock
     private com.eventticketing.core.event.EventScheduleRepository eventScheduleRepository;
 
+    @Mock
+    private com.eventticketing.core.reservation.ReservationHoldKeyManager reservationHoldKeyManager;
+
     private PaymentService paymentService;
     private PaymentQueryService paymentQueryService;
 
@@ -96,7 +100,7 @@ class PaymentServiceTest {
 
     @BeforeEach
     void setUp() {
-        org.mockito.Mockito.lenient().when(eventScheduleRepository.existsBookableById(any())).thenReturn(true);
+        org.mockito.Mockito.lenient().when(eventScheduleRepository.findBookableStartsAtById(any())).thenReturn(Optional.of(LocalDateTime.now().plusDays(1)));
         meterRegistry = new SimpleMeterRegistry();
         paymentCancellationGatewayService = new PaymentCancellationGatewayService(paymentGateway);
         paymentService = new PaymentService(
@@ -107,7 +111,8 @@ class PaymentServiceTest {
                 paymentCancellationGatewayService,
                 paymentTransactionService,
                 scheduleSeatRepository,
-                new PaymentMetrics(meterRegistry), eventScheduleRepository
+                new PaymentMetrics(meterRegistry), eventScheduleRepository,
+                reservationHoldKeyManager
         );
         paymentQueryService = new PaymentQueryService(
                 paymentRepository,
@@ -124,7 +129,7 @@ class PaymentServiceTest {
     void ready_inactiveProduct() {
         when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L))
                 .thenReturn(Optional.of(holdReservation(1L, 1L)));
-        when(eventScheduleRepository.existsBookableById(any())).thenReturn(false);
+        when(eventScheduleRepository.findBookableStartsAtById(any())).thenReturn(Optional.empty());
         assertThatThrownBy(() -> paymentService.ready(1L, new PaymentReadyRequest(1L)))
                 .isInstanceOf(BusinessException.class).hasFieldOrPropertyWithValue("errorCode", ErrorCode.EVENT_SCHEDULE_NOT_FOUND);
         verify(paymentRepository, never()).save(any());
@@ -187,6 +192,112 @@ class PaymentServiceTest {
         assertThat(response.status()).isEqualTo(PaymentStatus.READY);
         assertThat(response.clientKey()).isEqualTo("test_ck_sample");
         assertThat(response.orderId()).startsWith("reservation-1-");
+    }
+
+    @DisplayName("첫 결제 준비는 남은 선점 시간에 5분을 더하고 좌석 키 TTL을 같이 늘린다")
+    @Test
+    void ready_extendsHoldAndKeyTtl() {
+        Reservation reservation = holdReservation(1L, 1L);
+        ReflectionTestUtils.setField(reservation, "createdAt", LocalDateTime.now().minusMinutes(4));
+        ReflectionTestUtils.setField(reservation, "holdExpiredAt", LocalDateTime.now().plusMinutes(1));
+        ReflectionTestUtils.setField(reservation, "holdToken", "token-1");
+        when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L)).thenReturn(Optional.of(reservation));
+        when(scheduleSeatRepository.findById(1L)).thenReturn(Optional.of(ScheduleSeat.create(1L, "A1", 12000L)));
+        when(paymentRepository.findAllByReservationIdAndStatusIn(eq(1L), any())).thenReturn(List.of());
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        PaymentReadyResponse response = paymentService.ready(1L, new PaymentReadyRequest(1L));
+
+        // 남은 1분에 5분을 더해 약 6분. "지금 + 5분"으로 다시 채우는 것이 아니다.
+        assertThat(response.holdExpiredAt()).isBetween(LocalDateTime.now().plusMinutes(5).plusSeconds(50), LocalDateTime.now().plusMinutes(6).plusSeconds(5));
+        assertThat(reservation.getHoldExpiredAt()).isEqualTo(response.holdExpiredAt());
+        verify(reservationHoldKeyManager).extendIfOwned(eq(1L), eq(1L), eq("token-1"), argThat(ttl -> ttl.toSeconds() > 350));
+    }
+
+    @DisplayName("createdAt이 없는 예약은 연장 여부를 판정할 수 없어 연장하지 않는다")
+    @Test
+    void ready_doesNotExtendWithoutCreatedAt() {
+        Reservation reservation = holdReservation(1L, 1L);
+        LocalDateTime expiry = LocalDateTime.now().plusMinutes(1);
+        ReflectionTestUtils.setField(reservation, "holdExpiredAt", expiry);
+        when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L)).thenReturn(Optional.of(reservation));
+        when(scheduleSeatRepository.findById(1L)).thenReturn(Optional.of(ScheduleSeat.create(1L, "A1", 12000L)));
+        when(paymentRepository.findAllByReservationIdAndStatusIn(eq(1L), any())).thenReturn(List.of());
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        PaymentReadyResponse first = paymentService.ready(1L, new PaymentReadyRequest(1L));
+        PaymentReadyResponse second = paymentService.ready(1L, new PaymentReadyRequest(1L));
+
+        assertThat(first.holdExpiredAt()).isEqualTo(expiry);
+        assertThat(second.holdExpiredAt()).isEqualTo(expiry);
+    }
+
+    @DisplayName("결제 준비가 거절되면(진행 중 결제 존재) 선점을 연장하지 않는다")
+    @Test
+    void ready_rejected_doesNotExtend() {
+        Reservation reservation = holdReservation(1L, 1L);
+        ReflectionTestUtils.setField(reservation, "createdAt", LocalDateTime.now().minusMinutes(1));
+        LocalDateTime expiry = LocalDateTime.now().plusMinutes(4);
+        ReflectionTestUtils.setField(reservation, "holdExpiredAt", expiry);
+        Payment confirming = readyPayment(10L, 1L, 1L, "order-1", 12000L);
+        confirming.confirming("pk");
+        when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L)).thenReturn(Optional.of(reservation));
+        when(scheduleSeatRepository.findById(1L)).thenReturn(Optional.of(ScheduleSeat.create(1L, "A1", 12000L)));
+        when(paymentRepository.findAllByReservationIdAndStatusIn(eq(1L), any())).thenReturn(List.of(confirming));
+
+        assertThatThrownBy(() -> paymentService.ready(1L, new PaymentReadyRequest(1L)))
+                .isInstanceOf(BusinessException.class);
+        assertThat(reservation.getHoldExpiredAt()).isEqualTo(expiry);
+        verify(reservationHoldKeyManager, never()).extendIfOwned(any(), any(), any(), any());
+    }
+
+    @DisplayName("공연이 시작된 회차의 결제 준비는 EVENT_SCHEDULE_CLOSED로 거절한다")
+    @Test
+    void ready_startedSchedule_closed() {
+        when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L)).thenReturn(Optional.of(holdReservation(1L, 1L)));
+        when(eventScheduleRepository.findBookableStartsAtById(1L)).thenReturn(Optional.of(LocalDateTime.now().minusMinutes(1)));
+
+        assertThatThrownBy(() -> paymentService.ready(1L, new PaymentReadyRequest(1L)))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.EVENT_SCHEDULE_CLOSED);
+        verify(paymentRepository, never()).save(any());
+    }
+
+    @DisplayName("이미 연장된 선점은 결제 준비를 다시 눌러도 더 늘어나지 않는다")
+    @Test
+    void ready_extendsOnlyOnce() {
+        Reservation reservation = holdReservation(1L, 1L);
+        ReflectionTestUtils.setField(reservation, "createdAt", LocalDateTime.now().minusMinutes(1));
+        // 생성 30초 뒤 연장된 상태(만료 = 지금 + 4분 30초, 원래 만료인 생성 + 5분 = 지금 + 4분보다 뒤)
+        LocalDateTime alreadyExtended = LocalDateTime.now().plusMinutes(4).plusSeconds(30);
+        ReflectionTestUtils.setField(reservation, "holdExpiredAt", alreadyExtended);
+        when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L)).thenReturn(Optional.of(reservation));
+        when(scheduleSeatRepository.findById(1L)).thenReturn(Optional.of(ScheduleSeat.create(1L, "A1", 12000L)));
+        when(paymentRepository.findAllByReservationIdAndStatusIn(eq(1L), any())).thenReturn(List.of());
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        PaymentReadyResponse response = paymentService.ready(1L, new PaymentReadyRequest(1L));
+
+        assertThat(response.holdExpiredAt()).isEqualTo(alreadyExtended);
+    }
+
+    @DisplayName("1회 연장은 생성 시각 기준 10분 상한 안에서 끝난다")
+    @Test
+    void ready_extensionStaysWithinTenMinutesFromCreation() {
+        Reservation reservation = holdReservation(1L, 1L);
+        // 생성 4분 뒤, 아직 연장되지 않은 상태(만료 = 생성 + 5분 = 지금 + 1분)
+        LocalDateTime createdAt = LocalDateTime.now().minusMinutes(4);
+        ReflectionTestUtils.setField(reservation, "createdAt", createdAt);
+        ReflectionTestUtils.setField(reservation, "holdExpiredAt", createdAt.plusMinutes(5));
+        when(reservationRepository.findByIdAndMemberIdForUpdate(1L, 1L)).thenReturn(Optional.of(reservation));
+        when(scheduleSeatRepository.findById(1L)).thenReturn(Optional.of(ScheduleSeat.create(1L, "A1", 12000L)));
+        when(paymentRepository.findAllByReservationIdAndStatusIn(eq(1L), any())).thenReturn(List.of());
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        PaymentReadyResponse response = paymentService.ready(1L, new PaymentReadyRequest(1L));
+
+        // 원래 만료(생성+5) + 5분 = 생성+10. 상한과 정확히 맞는다.
+        assertThat(response.holdExpiredAt()).isEqualTo(createdAt.plusMinutes(Reservation.MAX_HOLD_MINUTES));
     }
 
     @DisplayName("동일 예약의 결제 준비 재요청은 기존 READY 결제를 그대로 반환한다")

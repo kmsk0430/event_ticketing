@@ -93,6 +93,35 @@ class ReservationControllerTest {
         verify(reservationService).getMyReservations(eq(1L), any());
     }
 
+    @DisplayName("회차별 내 선점 예약 조회 API 호출에 성공한다")
+    @Test
+    void getMyHolds_success() throws Exception {
+        MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
+        SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
+        when(reservationService.getMyHolds(1L, 10L)).thenReturn(List.of(summaryResponse()));
+
+        mockMvc.perform(get("/reservations/me/holds").param("scheduleId", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].id").value(1L))
+                .andExpect(jsonPath("$.data[0].status").value("HOLD"));
+
+        verify(reservationService).getMyHolds(1L, 10L);
+    }
+
+    @DisplayName("내 선점 조회에 scheduleId가 없거나 숫자가 아니면 400 INVALID_REQUEST다")
+    @Test
+    void getMyHolds_badParameter() throws Exception {
+        MemberPrincipal principal = new MemberPrincipal(1L, "test1", "", List.of());
+        SecurityContextHolder.getContext().setAuthentication(authenticationToken(principal));
+
+        mockMvc.perform(get("/reservations/me/holds"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        mockMvc.perform(get("/reservations/me/holds").param("scheduleId", "abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
     @DisplayName("예약 상세 조회 API 호출에 성공한다")
     @Test
     void getReservation_success() throws Exception {

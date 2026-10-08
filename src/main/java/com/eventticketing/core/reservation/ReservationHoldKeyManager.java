@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Duration;
 import java.util.List;
 
 /**
@@ -31,7 +32,34 @@ public class ReservationHoldKeyManager {
             return 0
             """, Long.class);
 
+    private static final RedisScript<Long> EXPIRE_IF_OWNED = RedisScript.of("""
+            if redis.call('get', KEYS[1]) == ARGV[1] then
+                return redis.call('pexpire', KEYS[1], ARGV[2])
+            end
+            return 0
+            """, Long.class);
+
     private final StringRedisTemplate redisTemplate;
+
+    /**
+     * 결제 준비로 DB 만료 시각이 늘어났을 때 선점 키 TTL도 같이 늘린다. 내 토큰이 들어 있는 키만 건드린다.
+     * 키가 이미 TTL로 사라졌으면 되살리지 않는다. 좌석의 진짜 상태는 DB(schedule_seat.status)가 정하므로
+     * 키가 없어도 조건부 UPDATE가 남의 선점을 막는다.
+     */
+    public void extendIfOwned(Long scheduleId, Long scheduleSeatId, String holdToken, Duration ttl) {
+        String holdKey = holdKey(scheduleId, scheduleSeatId);
+        if (holdToken == null || holdToken.isBlank() || ttl == null || ttl.isNegative() || ttl.isZero()) {
+            return;
+        }
+        try {
+            Long extended = redisTemplate.execute(EXPIRE_IF_OWNED, List.of(holdKey), holdToken, String.valueOf(ttl.toMillis()));
+            if (extended == null || extended == 0L) {
+                log.debug("Hold key {} was absent or owned by another hold. TTL not extended.", holdKey);
+            }
+        } catch (RuntimeException exception) {
+            log.warn("Failed to extend reservation hold key {}.", holdKey, exception);
+        }
+    }
 
     /**
      * DB 커밋 뒤에 소유권이 확인된 선점 키를 지운다. 활성 트랜잭션이 없으면 즉시 지운다.

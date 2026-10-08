@@ -32,7 +32,9 @@ import com.eventticketing.core.payment.recovery.PaymentRecoveryClaimLostExceptio
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Table(name = "payment", indexes = {
         // 복구 스케줄러가 CANCELING에 오래 머문 결제를 조회하는 경로. 데이터 증가 시 풀스캔 방지.
-        @Index(name = "idx_payment_status_updated_at", columnList = "status, updated_at")
+        @Index(name = "idx_payment_status_updated_at", columnList = "status, updated_at"),
+        // 결제 준비·예약 취소·만료 스케줄러가 예약별 READY/진행 중 결제를 찾는 경로. 락 조회가 범위 락으로 번지지 않게 한다.
+        @Index(name = "idx_payment_reservation_status", columnList = "reservation_id, status")
 })
 public class Payment extends BaseEntity {
 

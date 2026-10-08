@@ -302,6 +302,18 @@ class FrontendApiDocumentationTest {
     }
 
     @Test
+    void reservationHolds() throws Exception {
+        authenticate();
+        when(reservationService.getMyHolds(1L, 10L))
+                .thenReturn(List.of(reservationSummaryResponse(ReservationStatus.HOLD)));
+
+        mockMvc.perform(apiGet("/reservations/me/holds?scheduleId=10")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN))
+                .andExpect(status().isOk())
+                .andDo(document("reservation-holds", preprocessRequest(prettyPrint()), preprocessResponse(prettyPrint())));
+    }
+
+    @Test
     void reservationList() throws Exception {
         authenticate();
         when(reservationService.getMyReservations(eq(1L), any(Pageable.class)))
@@ -543,6 +555,7 @@ class FrontendApiDocumentationTest {
     private PaymentReadyResponse paymentReadyResponse() {
         return new PaymentReadyResponse(
                 2000L, 1000L, "reservation-1000-order", 10000L, PaymentStatus.READY,
+                LocalDateTime.of(2026, 7, 11, 10, 5),
                 "test-client-key", "Reservation 1000",
                 "http://localhost:3001/payments/toss/success",
                 "http://localhost:3001/payments/toss/fail"

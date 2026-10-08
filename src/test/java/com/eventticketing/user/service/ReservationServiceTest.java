@@ -252,7 +252,8 @@ class ReservationServiceTest {
     void getMyReservations_success() {
         Member member = memberRepository.save(Member.create("member1", "1234", "test", "01011111111"));
         Event event = eventRepository.save(Event.create("Spring Concert", 1L));
-        LocalDateTime startsAt = LocalDateTime.of(2026, 8, 20, 19, 0);
+        // 판매 마감 검사 때문에 회차는 미래여야 선점할 수 있다. 분 단위로 잘라 표시 값 비교가 안정적이게 한다.
+        LocalDateTime startsAt = LocalDateTime.now().plusDays(1).withSecond(0).withNano(0);
         EventSchedule schedule = eventScheduleRepository.save(
                 EventSchedule.create(event.getId(), startsAt, startsAt.plusHours(2)));
         ScheduleSeat scheduleSeat = scheduleSeatRepository.save(ScheduleSeat.create(schedule.getId(), "A1", 10000L));

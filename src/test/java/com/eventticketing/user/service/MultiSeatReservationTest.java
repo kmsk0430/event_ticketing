@@ -32,6 +32,7 @@ import static org.mockito.Mockito.*;
 @SpringBootTest
 class MultiSeatReservationTest {
     @Autowired ReservationService service;
+    @Autowired ScheduleSeatQueryService seatQuery;
     @Autowired PaymentService payments;
     @Autowired PaymentReservationFinalizer finalizer;
     @Autowired ReservationExpireScheduler expiry;
@@ -206,6 +207,61 @@ class MultiSeatReservationTest {
         assertThat(reservations.count()).isEqualTo(count);
         verify(keys).deleteIfOwned(eq(scheduleId), eq(first), anyString());
         verify(keys).deleteIfOwned(eq(scheduleId), eq(foreign), anyString());
+    }
+
+    @Test
+    void readyExtendsHoldForEverySeatOfTheReservation() {
+        Long id = hold();
+        tx.executeWithoutResult(status -> ReflectionTestUtils.setField(reservations.findById(id).orElseThrow(),
+                "holdExpiredAt", LocalDateTime.now().plusMinutes(1)));
+
+        var ready = payments.ready(1L, new PaymentReadyRequest(id));
+
+        // 남은 1분 + 5분 ≈ 6분
+        assertThat(ready.holdExpiredAt()).isBetween(LocalDateTime.now().plusMinutes(5).plusSeconds(50), LocalDateTime.now().plusMinutes(6).plusSeconds(5));
+        assertThat(reservations.findById(id).orElseThrow().getHoldExpiredAt()).isEqualTo(ready.holdExpiredAt());
+        verify(keys).extendIfOwned(eq(scheduleId), eq(first), anyString(), any());
+        verify(keys).extendIfOwned(eq(scheduleId), eq(second), anyString(), any());
+    }
+
+    @Test
+    void myHoldsListsOnlyHoldReservationsOfTheSchedule() {
+        Long held = hold();
+        Long canceled = service.holdWithRedis(1L, new ReservationHoldRequest(scheduleId, null,
+                List.of(seats.save(ScheduleSeat.create(scheduleId, "A3", 12000L)).getId()))).id();
+        service.cancel(1L, canceled);
+
+        var holds = service.getMyHolds(1L, scheduleId);
+
+        assertThat(holds).extracting(r -> r.id()).containsExactly(held);
+        assertThat(holds.get(0).scheduleSeatIds()).containsExactly(first, second);
+        assertThat(holds.get(0).seatLabels()).hasSize(2);
+        assertThat(service.getMyHolds(1L, scheduleId + 999)).isEmpty();
+        assertThat(service.getMyHolds(2L, scheduleId)).isEmpty();
+    }
+
+    @Test
+    void startedScheduleIsClosedForSeatsHoldAndReady() {
+        Event event = events.save(Event.create("Started", 1L));
+        Long startedScheduleId = schedules.save(EventSchedule.create(event.getId(), LocalDateTime.now().minusMinutes(10),
+                LocalDateTime.now().plusHours(2))).getId();
+        Long seatId = seats.save(ScheduleSeat.create(startedScheduleId, "S1", 10000L)).getId();
+
+        assertThatThrownBy(() -> seatQuery.getSeats(startedScheduleId))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.EVENT_SCHEDULE_CLOSED);
+        assertThatThrownBy(() -> service.holdWithRedis(1L, new ReservationHoldRequest(startedScheduleId, null, List.of(seatId))))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.EVENT_SCHEDULE_CLOSED);
+        verifyNoInteractions(values);
+
+        // 시작 전에 잡아 둔 선점도 공연이 시작되면 결제 준비가 막힌다.
+        Long held = hold();
+        tx.executeWithoutResult(status -> ReflectionTestUtils.setField(schedules.findById(scheduleId).orElseThrow(),
+                "startsAt", LocalDateTime.now().minusMinutes(1)));
+        assertThatThrownBy(() -> payments.ready(1L, new PaymentReadyRequest(held)))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.EVENT_SCHEDULE_CLOSED);
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.eventticketing.user.service;
 
+import java.time.LocalDateTime;
 import com.eventticketing.global.exception.BusinessException;
 import com.eventticketing.global.response.ErrorCode;
 
@@ -9,6 +10,7 @@ import com.eventticketing.core.reservation.Reservation;
 
 import com.eventticketing.core.reservation.ReservationRepository;
 
+import com.eventticketing.core.event.EventSchedule;
 import com.eventticketing.core.event.EventScheduleRepository;
 import com.eventticketing.core.member.MemberRepository;
 import com.eventticketing.core.scheduleseat.ScheduleSeat;
@@ -82,8 +84,13 @@ public class ReservationConcurrencyExperimentService {
         if (!memberRepository.existsById(memberId)) {
             throw new BusinessException(ErrorCode.MEMBER_NOT_FOUND);
         }
-        if (!eventScheduleRepository.existsById(scheduleId)) {
-            throw new BusinessException(ErrorCode.EVENT_SCHEDULE_NOT_FOUND);
+        // 비교용 API도 시작·비활성 회차에는 HOLD를 만들지 않는다(3차 리뷰 P4). 벤치마크 픽스처는 이벤트 행 없이 회차만 만들므로
+        // 사용자 경로의 이벤트 조인 대신 회차 자체의 활성·시작 시각만 본다.
+        EventSchedule schedule = eventScheduleRepository.findById(scheduleId)
+                .filter(EventSchedule::isActive)
+                .orElseThrow(() -> new BusinessException(ErrorCode.EVENT_SCHEDULE_NOT_FOUND));
+        if (!schedule.getStartsAt().isAfter(LocalDateTime.now())) {
+            throw new BusinessException(ErrorCode.EVENT_SCHEDULE_CLOSED);
         }
     }
 

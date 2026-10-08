@@ -1,11 +1,13 @@
 package com.eventticketing.user.service;
 
+import java.time.LocalDateTime;
 import com.eventticketing.global.exception.BusinessException;
 import com.eventticketing.global.response.ErrorCode;
 
 import com.eventticketing.core.reservation.Reservation;
 import com.eventticketing.core.reservation.ReservationHoldKeyManager;
 import com.eventticketing.core.reservation.ReservationRepository;
+import com.eventticketing.core.reservation.ReservationStatus;
 
 import com.eventticketing.core.payment.PaymentRepository;
 import com.eventticketing.core.event.EventScheduleRepository;
@@ -54,8 +56,11 @@ public class ReservationService {
      * docs/seat-hold-benchmark.md). 선점 승자만 DB 트랜잭션(좌석 전이 + 예약 저장)을 연다.
      */
     public ReservationResponse holdWithRedis(Long memberId, ReservationHoldRequest request) {
-        if (!eventScheduleRepository.existsBookableById(request.scheduleId())) {
-            throw new BusinessException(ErrorCode.EVENT_SCHEDULE_NOT_FOUND);
+        // 활성 회차·이벤트인지와 판매 마감(시작 시각 경과)을 한 번의 조회로 판정한다.
+        LocalDateTime startsAt = eventScheduleRepository.findBookableStartsAtById(request.scheduleId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.EVENT_SCHEDULE_NOT_FOUND));
+        if (!startsAt.isAfter(LocalDateTime.now())) {
+            throw new BusinessException(ErrorCode.EVENT_SCHEDULE_CLOSED);
         }
         List<Long> seatIds = request.validatedSeatIds();
         String holdToken = UUID.randomUUID().toString();
@@ -130,6 +135,9 @@ public class ReservationService {
 
     @Transactional
     public ReservationResponse cancel(Long memberId, Long reservationId) {
+        // 예약 행을 먼저 잠근다(만료 스케줄러와 같은 순서). confirm(결제 행 → 예약 행)과 같은 예약에서 ms 단위로 겹치면
+        // InnoDB가 교착을 즉시 감지해 한쪽을 되돌리며, 그 경우는 409 CONCURRENT_UPDATE("다시 시도")로 안내한다.
+        // READY 결제를 FOR UPDATE로 먼저 잡는 순서는 reservation_id 인덱스 유무에 따라 범위 락이 READY 전체로 번질 수 있어 쓰지 않는다.
         Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(reservationId, memberId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESERVATION_NOT_FOUND));
 
@@ -158,6 +166,17 @@ public class ReservationService {
                 payment.cancel();
             }
         });
+    }
+
+    /** 이 회차에서 내가 가진 선점(HOLD) 예약. 이벤트 화면의 "내 선점" 패널과 선점 취소 버튼이 쓴다. */
+    @Transactional(readOnly = true)
+    public List<ReservationSummaryResponse> getMyHolds(Long memberId, Long scheduleId) {
+        List<Reservation> holds = reservationRepository.findAllByMemberIdAndScheduleIdAndStatusOrderByCreatedAtDesc(
+                memberId, scheduleId, ReservationStatus.HOLD);
+        Map<Long, ReservationDisplay> displays = reservationDisplayResolver.resolve(holds);
+        return holds.stream()
+                .map(reservation -> ReservationSummaryResponse.of(reservation, displays.get(reservation.getId())))
+                .toList();
     }
 
     private void completePaidReservation(Reservation reservation) {

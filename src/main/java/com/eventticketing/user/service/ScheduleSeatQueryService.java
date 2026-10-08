@@ -1,5 +1,6 @@
 package com.eventticketing.user.service;
 
+import java.time.LocalDateTime;
 import com.eventticketing.global.exception.BusinessException;
 import com.eventticketing.global.response.ErrorCode;
 
@@ -21,8 +22,11 @@ public class ScheduleSeatQueryService {
     private final EventScheduleRepository eventScheduleRepository;
 
     public List<ScheduleSeatResponse> getSeats(Long scheduleId) {
-        if (!eventScheduleRepository.existsBookableById(scheduleId)) {
-            throw new BusinessException(ErrorCode.EVENT_SCHEDULE_NOT_FOUND);
+        // 활성 회차·이벤트인지와 판매 마감(시작 시각 경과)을 한 번의 조회로 판정한다.
+        LocalDateTime startsAt = eventScheduleRepository.findBookableStartsAtById(scheduleId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.EVENT_SCHEDULE_NOT_FOUND));
+        if (!startsAt.isAfter(LocalDateTime.now())) {
+            throw new BusinessException(ErrorCode.EVENT_SCHEDULE_CLOSED);
         }
 
         return scheduleSeatRepository.findAllByScheduleIdOrderBySectionAscRowNameAscSeatNumberAsc(scheduleId).stream()

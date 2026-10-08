@@ -229,3 +229,5 @@ k6 run -e HOLD_IMPL=redis -e SCENARIO=once_warm -e VUS=100 -e MEMBER_COUNT=100 -
 ```
 
 런마다 전용 데이터(`K6-VENUE-*`, `K6-EVENT-*`, `k6-*` 회원)를 만들므로 측정 후 정리한다.
+
+> 전제 갱신(2026-10-02): 측정 당시에는 Redis 패자가 DB에 가지 않았지만, 2026-09-07 비활성 상품 차단과 2026-10-02 판매 마감 검사로 선점 요청마다 Redis 전에 DB 조회가 1회(`findBookableStartsAtById`) 들어간다. 패자 경로의 DB 왕복이 0회에서 1회가 되었으므로 같은 조건으로 재측정하면 처리량이 달라질 수 있다. 두 검사를 한 쿼리로 합친 이유가 이것이다.

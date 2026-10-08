@@ -72,6 +72,7 @@ class PaymentControllerTest {
                         "order-1",
                         10000L,
                         PaymentStatus.READY,
+                        LocalDateTime.now().plusMinutes(5),
                         "test_ck_sample",
                         "Reservation 1",
                         "http://localhost/success",

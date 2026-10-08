@@ -23,6 +23,11 @@ import java.util.List;
 })
 public class Reservation extends BaseEntity {
 
+    /** 선점 1회의 길이. 결제 준비에 들어가면 이 길이로 다시 채운다. */
+    public static final int HOLD_MINUTES = 5;
+    /** 연장을 포함한 총 선점 시간의 상한. 생성 시각 기준이며 넘기지 않는다. */
+    public static final int MAX_HOLD_MINUTES = 10;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -98,7 +103,7 @@ public class Reservation extends BaseEntity {
                 .scheduleId(scheduleId)
                 .scheduleSeatId(scheduleSeatId)
                 .status(ReservationStatus.HOLD)
-                .holdExpiredAt(LocalDateTime.now().plusMinutes(5))
+                .holdExpiredAt(LocalDateTime.now().plusMinutes(HOLD_MINUTES))
                 .holdToken(holdToken)
                 .build();
     }
@@ -157,6 +162,30 @@ public class Reservation extends BaseEntity {
         if (this.holdExpiredAt.isBefore(LocalDateTime.now())) {
             throw new BusinessException(ErrorCode.RESERVATION_HOLD_EXPIRED);
         }
+    }
+
+    /**
+     * 결제 준비에 처음 들어갈 때 선점 만료를 현재 만료 시각 기준으로 5분 늘린다. 결제창을 여는 동안 만료되는 일을 줄이려는 것이다.
+     * "지금 + 5분"으로 다시 채우는 방식은 선점 직후에 누르면 몇 초밖에 돌려받지 못해 의미가 없어서, 남은 시간에 5분을 더하는 방식을 쓴다.
+     * 이미 연장된 선점(만료 시각이 생성 + 5분보다 뒤)은 다시 늘리지 않으므로 결제 준비를 반복해 눌러도 시간이 계속 차지 않는다.
+     * 판정의 +1초 여유는 createdAt(감사 리스너, ms)과 holdExpiredAt(생성 직전 계산) 사이의 ms 차이와 DB datetime 초 단위 절삭을 흡수한다.
+     * createdAt이 없으면(SQL로 넣은 행, 영속화 전 엔티티) 연장 여부를 판정할 수 없으므로 연장하지 않는다.
+     * 총 선점 시간은 생성 시각 기준 10분을 넘지 않는다. 새 만료 시각을 돌려준다.
+     */
+    public LocalDateTime extendHoldForPayment(LocalDateTime now) {
+        validatePayable();
+        LocalDateTime createdAt = getCreatedAt();
+        if (createdAt == null) {
+            return this.holdExpiredAt;
+        }
+        if (this.holdExpiredAt.isAfter(createdAt.plusMinutes(HOLD_MINUTES).plusSeconds(1))) {
+            return this.holdExpiredAt;
+        }
+        LocalDateTime cap = createdAt.plusMinutes(MAX_HOLD_MINUTES);
+        // 만료가 이미 지난 경우는 validatePayable이 막았으므로 현재 만료(>= now)에 더한다.
+        LocalDateTime candidate = this.holdExpiredAt.isAfter(now) ? this.holdExpiredAt.plusMinutes(HOLD_MINUTES) : now.plusMinutes(HOLD_MINUTES);
+        this.holdExpiredAt = candidate.isAfter(cap) ? cap : candidate;
+        return this.holdExpiredAt;
     }
 
     public void paymentPending() {

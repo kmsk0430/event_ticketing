@@ -91,13 +91,13 @@ class ReservationServiceRedisTest {
                 reservationHoldKeyManager,
                 new TransactionTemplate(new NoOpTransactionManager())
         );
-        lenient().when(eventScheduleRepository.existsBookableById(any())).thenReturn(true);
+        lenient().when(eventScheduleRepository.findBookableStartsAtById(any())).thenReturn(Optional.of(LocalDateTime.now().plusDays(1)));
     }
 
     @Test
     @DisplayName("비활성 상품 선점은 Redis와 예약을 변경하기 전에 거절한다")
     void inactiveProductDoesNotAcquireHold() {
-        when(eventScheduleRepository.existsBookableById(1L)).thenReturn(false);
+        when(eventScheduleRepository.findBookableStartsAtById(1L)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> reservationService.holdWithRedis(1L, new ReservationHoldRequest(1L, 1L)))
                 .isInstanceOf(BusinessException.class);
         org.mockito.Mockito.verifyNoInteractions(redisTemplate, reservationRepository, scheduleSeatRepository);

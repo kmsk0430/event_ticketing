@@ -1,5 +1,8 @@
 package com.eventticketing.user.service;
 
+import java.time.LocalDateTime;
+import java.time.Duration;
+import com.eventticketing.core.reservation.ReservationHoldKeyManager;
 import com.eventticketing.global.exception.BusinessException;
 import com.eventticketing.global.response.ErrorCode;
 
@@ -63,6 +66,7 @@ public class PaymentService {
     private final ScheduleSeatRepository scheduleSeatRepository;
     private final PaymentMetrics paymentMetrics;
     private final EventScheduleRepository eventScheduleRepository;
+    private final ReservationHoldKeyManager reservationHoldKeyManager;
 
     @Value("${payment.toss.client-key:}")
     private String tossClientKey;
@@ -78,8 +82,11 @@ public class PaymentService {
         Reservation reservation = reservationRepository.findByIdAndMemberIdForUpdate(request.reservationId(), memberId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESERVATION_NOT_FOUND));
         reservation.validatePayable();
-        if (!eventScheduleRepository.existsBookableById(reservation.getScheduleId())) {
-            throw new BusinessException(ErrorCode.EVENT_SCHEDULE_NOT_FOUND);
+        // 활성 회차·이벤트인지와 판매 마감(시작 시각 경과)을 한 번의 조회로 판정한다.
+        LocalDateTime startsAt = eventScheduleRepository.findBookableStartsAtById(reservation.getScheduleId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.EVENT_SCHEDULE_NOT_FOUND));
+        if (!startsAt.isAfter(LocalDateTime.now())) {
+            throw new BusinessException(ErrorCode.EVENT_SCHEDULE_CLOSED);
         }
         long totalAmount = 0;
         for (Long seatId : reservation.getScheduleSeatIds()) {
@@ -103,9 +110,12 @@ public class PaymentService {
         if (readyPayments.size() == 1) {
             Payment existingPayment = readyPayments.get(0);
             validateReusableReadyPayment(existingPayment, memberId, totalAmount);
-            return readyResponse(existingPayment, reservation.getId());
+            // 연장은 모든 거절 검사를 통과한 뒤에 한다. 롤백될 요청이 Redis TTL만 늘려 두는 창을 좁힌다.
+            extendHold(reservation);
+            return readyResponse(existingPayment, reservation);
         }
 
+        extendHold(reservation);
         String orderId = "reservation-%d-%s".formatted(reservation.getId(), UUID.randomUUID());
         Payment payment = Payment.ready(
                 memberId,
@@ -116,7 +126,7 @@ public class PaymentService {
         );
         Payment savedPayment = paymentRepository.save(payment);
 
-        return readyResponse(savedPayment, reservation.getId());
+        return readyResponse(savedPayment, reservation);
     }
 
     private List<PaymentStatus> activePaymentStatuses() {
@@ -137,14 +147,28 @@ public class PaymentService {
         }
     }
 
-    private PaymentReadyResponse readyResponse(Payment payment, Long reservationId) {
+    private PaymentReadyResponse readyResponse(Payment payment, Reservation reservation) {
         return PaymentReadyResponse.from(
                 payment,
+                reservation.getHoldExpiredAt(),
                 tossClientKey,
-                "Reservation " + reservationId,
+                "Reservation " + reservation.getId(),
                 tossSuccessUrl,
                 tossFailUrl
         );
+    }
+
+    /**
+     * 결제 준비 진입 시 선점을 다시 채운다(총 10분 상한). DB 만료 시각이 늘어난 만큼 Redis 선점 키 TTL도 늘린다.
+     * 키 연장은 트랜잭션 밖 효과지만, 롤백돼도 키는 만료·취소 경로에서 소유권 확인 후 지워지므로 해가 없다.
+     */
+    private void extendHold(Reservation reservation) {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime extendedTo = reservation.extendHoldForPayment(now);
+        Duration ttl = Duration.between(now, extendedTo);
+        for (Long seatId : reservation.getScheduleSeatIds()) {
+            reservationHoldKeyManager.extendIfOwned(reservation.getScheduleId(), seatId, reservation.getHoldToken(), ttl);
+        }
     }
 
     public PaymentConfirmOutcome confirm(Long memberId, PaymentConfirmRequest request) {
