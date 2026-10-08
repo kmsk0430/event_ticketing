@@ -246,6 +246,15 @@ operation::reservation-hold[snippets='curl-request,http-request,http-response']
 
 operation::reservation-list[snippets='curl-request,http-request,http-response']
 
+=== 회차별 내 선점 예약
+
+`GET /api/reservations/me/holds?scheduleId={scheduleId}` — 인증 필요
+
+이 회차에서 로그인한 회원이 가진 `HOLD` 예약 목록이다(페이징 없음, 최신순). 이벤트 화면의 "내 선점" 패널이 좌석·만료 시각·결제 계속·선점 취소를 보여 주는 데 쓴다.
+`scheduleId`가 없거나 숫자가 아니면 400 `INVALID_REQUEST`다. 취소는 기존 `PATCH /api/reservations/{id}/cancel`을 쓴다.
+
+operation::reservation-holds[snippets='curl-request,http-request,http-response']
+
 === 예약 상세
 
 `GET /api/reservations/{reservationId}` — 인증 필요
@@ -365,3 +374,7 @@ operation::payment-detail[snippets='curl-request,http-request,http-response']
 |`CANCELED` |PG 취소 완료
 |`CANCEL_FAILED` |PG 취소 실패
 |===
+
+=== 관리자 회차 좌석 조회
+
+`GET /api/admin/event-schedules/{scheduleId}/seats`는 관리자(ADMIN/SUPER_ADMIN) 전용 조회다. 회차 존재 여부를 확인하고 회차에 저장된 좌석 좌표·구역·가격·상태를 반환한다. 비활성 또는 공연 시작 후 회차도 조회할 수 있으며 사용자 예매용 조회의 판매 마감 제한은 유지한다. 없는 회차는 404 `EVENT_SCHEDULE_NOT_FOUND`를 반환한다.
