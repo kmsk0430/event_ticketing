@@ -12,6 +12,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -23,6 +24,11 @@ public class ScheduleSeatAdminController {
 
     private final ScheduleSeatAdminService scheduleSeatAdminService;
     private final AdminAuditService adminAuditService;
+
+    @GetMapping("/admin/event-schedules/{scheduleId}/seats")
+    public ApiResponse<java.util.List<ScheduleSeatResponse>> getSeats(@PathVariable Long scheduleId) {
+        return ApiResponse.ok(scheduleSeatAdminService.getSeats(scheduleId));
+    }
 
     @PostMapping("/admin/schedule-seats")
     public ApiResponse<ScheduleSeatResponse> create(@RequestBody @Valid ScheduleSeatCreateRequest request) {

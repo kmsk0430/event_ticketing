@@ -47,6 +47,19 @@ class ScheduleSeatAdminControllerTest {
     @Autowired
     private MockMvc mockMvc;
 
+    @Test
+    void getSeatsReturnsAdminSeatData() throws Exception {
+        when(scheduleSeatAdminService.getSeats(13L)).thenReturn(List.of(
+                new ScheduleSeatResponse(101L, 13L, "1", ScheduleSeatStatus.AVAILABLE)));
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
+                "/admin/event-schedules/13/seats"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].id").value(101))
+                .andExpect(jsonPath("$.data[0].scheduleId").value(13));
+        verify(scheduleSeatAdminService).getSeats(13L);
+        verifyNoInteractions(adminAuditService);
+    }
+
     @BeforeEach
     void setUpAuthentication() {
         MemberPrincipal principal = new MemberPrincipal(1L, "admin", "", List.of());

@@ -26,6 +26,15 @@ public class ScheduleSeatAdminService {
     private final EventScheduleRepository eventScheduleRepository;
     private final VenueSeatRepository venueSeatRepository;
 
+    @Transactional(readOnly = true)
+    public java.util.List<ScheduleSeatResponse> getSeats(Long scheduleId) {
+        if (!eventScheduleRepository.existsById(scheduleId)) {
+            throw new BusinessException(ErrorCode.EVENT_SCHEDULE_NOT_FOUND, "Event schedule not found.");
+        }
+        return scheduleSeatRepository.findAllByScheduleIdOrderBySectionAscRowNameAscSeatNumberAsc(scheduleId)
+                .stream().map(ScheduleSeatResponse::from).toList();
+    }
+
     public ScheduleSeatResponse create(ScheduleSeatCreateRequest request) {
         if (!eventScheduleRepository.existsById(request.scheduleId())) {
             throw new BusinessException(ErrorCode.EVENT_SCHEDULE_NOT_FOUND, "Event schedule not found.");
