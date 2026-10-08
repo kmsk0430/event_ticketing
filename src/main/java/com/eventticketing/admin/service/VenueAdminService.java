@@ -14,6 +14,7 @@ import com.eventticketing.admin.dto.venue.VenueCreateRequest;
 import com.eventticketing.admin.dto.venue.VenueResponse;
 import com.eventticketing.admin.dto.venue.VenueSeatBulkCreateRequest;
 import com.eventticketing.admin.dto.venue.VenueSeatBatchCreateRequest;
+import com.eventticketing.admin.dto.venue.VenueSeatBatchDeleteRequest;
 import com.eventticketing.admin.dto.venue.VenueSeatBatchUpdateRequest;
 import com.eventticketing.admin.dto.venue.VenueSeatCreateRequest;
 import com.eventticketing.admin.dto.venue.VenueSeatResponse;
@@ -194,6 +195,32 @@ public class VenueAdminService {
             updated.add(VenueSeatResponse.from(seat));
         }
         return updated;
+    }
+
+    /**
+     * 좌석 일괄 삭제. 다른 공연장의 좌석 id가 섞여 있으면 전부 거절한다.
+     * 회차 좌석(schedule_seat)은 복사본이라 참조를 끊지 않는다. 다음 회차 생성부터 복사 대상에서 빠진다.
+     */
+    public int deleteSeatsBatch(Long venueId, VenueSeatBatchDeleteRequest request) {
+        validateVenueExists(venueId);
+        List<VenueSeat> seats = venueSeatRepository.findAllById(request.seatIds());
+        Set<Long> found = seats.stream().map(VenueSeat::getId).collect(Collectors.toSet());
+        for (int index = 0; index < request.seatIds().size(); index++) {
+            Long seatId = request.seatIds().get(index);
+            if (!found.contains(seatId)) {
+                throw new BusinessException(ErrorCode.VENUE_SEAT_NOT_FOUND,
+                        "seatIds[" + index + "] " + seatId + " does not exist.");
+            }
+        }
+        for (VenueSeat seat : seats) {
+            if (!seat.getVenueId().equals(venueId)) {
+                throw new BusinessException(ErrorCode.VENUE_SEAT_NOT_FOUND,
+                        "seat " + seat.getId() + " does not belong to venue " + venueId + ".");
+            }
+        }
+        // deleteAllInBatch는 JPQL 벌크 삭제라 영속성 컨텍스트에 엔티티가 남는다. 좌석 수가 작아 엔티티 단위 삭제로 둔다.
+        venueSeatRepository.deleteAll(seats);
+        return seats.size();
     }
 
     private static String seatKey(String section, String rowName, String seatNumber) {

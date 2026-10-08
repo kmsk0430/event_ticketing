@@ -1,5 +1,6 @@
 package com.eventticketing.admin.service;
 
+import com.eventticketing.admin.dto.venue.VenueSeatBatchDeleteRequest;
 import com.eventticketing.global.response.ErrorCode;
 import com.eventticketing.admin.dto.venue.VenueSeatBatchUpdateRequest;
 import com.eventticketing.admin.dto.venue.VenueSeatBatchCreateRequest;
@@ -319,5 +320,31 @@ class VenueAdminServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("errorCode", ErrorCode.VENUE_SEAT_NOT_FOUND);
         assertThat(venueSeatRepository.findById(seats.get(0).id()).orElseThrow().getSeatNumber()).isEqualTo("1");
+    }
+
+    @DisplayName("좌석 일괄 삭제는 같은 공연장 좌석만 지우고, 지운 이름은 다시 만들 수 있다")
+    @Test
+    void deleteSeatsBatch_successAndRecreate() {
+        Venue venue = venueRepository.save(Venue.create("Delete Hall", "Seoul"));
+        Venue other = venueRepository.save(Venue.create("Other Hall", "Busan"));
+        List<VenueSeatResponse> seats = venueService.createSeatsBatch(venue.getId(), new VenueSeatBatchCreateRequest(List.of(
+                new VenueSeatCreateRequest("A", "1", "1", 60, 80, VenueSeatType.NORMAL),
+                new VenueSeatCreateRequest("A", "1", "2", 96, 80, VenueSeatType.NORMAL))));
+        VenueSeatResponse foreign = venueService.createSeat(other.getId(),
+                new VenueSeatCreateRequest("B", "1", "1", 60, 80, VenueSeatType.NORMAL));
+
+        assertThatThrownBy(() -> venueService.deleteSeatsBatch(venue.getId(),
+                new VenueSeatBatchDeleteRequest(List.of(seats.get(0).id(), foreign.id()))))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.VENUE_SEAT_NOT_FOUND);
+        assertThat(venueSeatRepository.findAllByVenueIdOrderBySectionAscRowNameAscSeatNumberAsc(venue.getId())).hasSize(2);
+
+        int deleted = venueService.deleteSeatsBatch(venue.getId(), new VenueSeatBatchDeleteRequest(List.of(seats.get(0).id())));
+
+        assertThat(deleted).isEqualTo(1);
+        assertThat(venueSeatRepository.findById(seats.get(0).id())).isEmpty();
+        // 지운 이름(A/1/1)을 같은 자리에 다시 만들 수 있다
+        assertThat(venueService.createSeatsBatch(venue.getId(), new VenueSeatBatchCreateRequest(List.of(
+                new VenueSeatCreateRequest("A", "1", "1", 60, 80, VenueSeatType.VIP))))).hasSize(1);
     }
 }

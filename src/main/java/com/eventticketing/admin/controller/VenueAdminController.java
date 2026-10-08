@@ -5,6 +5,7 @@ import com.eventticketing.admin.dto.venue.VenueCreateRequest;
 import com.eventticketing.admin.dto.venue.VenueResponse;
 import com.eventticketing.admin.dto.venue.VenueSeatBulkCreateRequest;
 import com.eventticketing.admin.dto.venue.VenueSeatBatchCreateRequest;
+import com.eventticketing.admin.dto.venue.VenueSeatBatchDeleteRequest;
 import com.eventticketing.admin.dto.venue.VenueSeatBatchUpdateRequest;
 import com.eventticketing.admin.dto.venue.VenueSeatCreateRequest;
 import com.eventticketing.admin.dto.venue.VenueSeatResponse;
@@ -81,6 +82,15 @@ public class VenueAdminController {
             @RequestBody @Valid VenueSeatBatchUpdateRequest request
     ) {
         return ApiResponse.ok(venueService.updateSeatsBatch(venueId, request));
+    }
+
+    // DELETE에 본문을 싣는 것은 중간 장비가 떨어뜨릴 수 있어 POST 하위 경로로 둔다.
+    @PostMapping("/admin/venues/{venueId}/seats/batch-delete")
+    public ApiResponse<Integer> deleteSeatsBatch(
+            @PathVariable Long venueId,
+            @RequestBody @Valid VenueSeatBatchDeleteRequest request
+    ) {
+        return ApiResponse.ok(venueService.deleteSeatsBatch(venueId, request));
     }
 
     @GetMapping("/admin/venues/{venueId}/seats")

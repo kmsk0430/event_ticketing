@@ -1,5 +1,6 @@
 package com.eventticketing.admin.controller;
 
+import com.eventticketing.admin.dto.venue.VenueSeatBatchDeleteRequest;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import com.eventticketing.admin.dto.venue.VenueSeatBatchUpdateRequest;
 import com.eventticketing.admin.dto.venue.VenueSeatBatchCreateRequest;
@@ -180,5 +181,21 @@ class VenueAdminControllerTest {
                         .content("{ \"seats\": [] }"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @DisplayName("좌석 일괄 삭제 API 호출에 성공하고 빈 목록은 400이다")
+    @Test
+    void seatsBatchDelete() throws Exception {
+        when(venueService.deleteSeatsBatch(eq(1L), any(VenueSeatBatchDeleteRequest.class))).thenReturn(2);
+
+        mockMvc.perform(post("/admin/venues/1/seats/batch-delete")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{ \"seatIds\": [10, 11] }"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").value(2));
+        mockMvc.perform(post("/admin/venues/1/seats/batch-delete")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{ \"seatIds\": [] }"))
+                .andExpect(status().isBadRequest());
     }
 }
