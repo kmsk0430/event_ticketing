@@ -89,6 +89,26 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getBody().message()).doesNotContain("private database details");
     }
 
+    @DisplayName("필수 파라미터 누락·형식 오류는 400 INVALID_REQUEST로 응답한다")
+    @Test
+    void parameterProblemsAre400() {
+        ResponseEntity<ApiResponse<Void>> missing = handler.handleMissingParameter(
+                new org.springframework.web.bind.MissingServletRequestParameterException("scheduleId", "Long"));
+        assertThat(missing.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(missing.getBody().code()).isEqualTo("INVALID_REQUEST");
+        assertThat(missing.getBody().detail()).isEqualTo("scheduleId is required");
+    }
+
+    @DisplayName("행 락 대기 초과·교착은 409 CONCURRENT_UPDATE로 응답한다")
+    @Test
+    void lockFailuresAre409() {
+        ResponseEntity<ApiResponse<Void>> response = handler.handleLockFailure(
+                new org.springframework.dao.CannotAcquireLockException("deadlock"));
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getBody().code()).isEqualTo("CONCURRENT_UPDATE");
+        assertThat(response.getBody().detail()).isEqualTo("CannotAcquireLockException");
+    }
+
     @DisplayName("모든 ErrorCode는 이름이 응답 code와 같고 상태와 메시지를 가진다")
     @Test
     void everyErrorCodeIsComplete() {

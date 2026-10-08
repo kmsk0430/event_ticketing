@@ -12,7 +12,12 @@ import org.springframework.web.bind.MissingRequestCookieException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 
@@ -71,6 +76,17 @@ public class GlobalExceptionHandler {
         return error(ErrorCode.INVALID_REQUEST, detail);
     }
 
+    // 필수 쿼리 파라미터 누락·형식 오류는 입력 오류다. 기존에는 Exception 폴백으로 500이 나갔다.
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMissingParameter(MissingServletRequestParameterException exception) {
+        return error(ErrorCode.INVALID_REQUEST, exception.getParameterName() + " is required");
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiResponse<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException exception) {
+        return error(ErrorCode.INVALID_REQUEST, exception.getName() + " has an invalid format");
+    }
+
     @ExceptionHandler(MissingRequestHeaderException.class)
     public ResponseEntity<ApiResponse<Void>> handleMissingRequestHeaderException(MissingRequestHeaderException exception) {
         return error(ErrorCode.INVALID_ACCESS_TOKEN, "Invalid access token.");
@@ -84,6 +100,14 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MissingRequestCookieException.class)
     public ResponseEntity<ApiResponse<Void>> handleMissingRequestCookieException(MissingRequestCookieException exception) {
         return error(ErrorCode.INVALID_REFRESH_TOKEN, "Invalid refresh token.");
+    }
+
+    // 행 락 대기 초과·교착은 두 요청이 같은 데이터를 동시에 건드린 결과다. 서버 오류가 아니라 재시도 안내로 돌려준다.
+    // 문장 타임아웃(QueryTimeoutException)은 락이 아닌 느린 쿼리 신호라 여기 포함하지 않고 500으로 남겨 로그에서 드러나게 한다.
+    @ExceptionHandler({CannotAcquireLockException.class, PessimisticLockingFailureException.class})
+    public ResponseEntity<ApiResponse<Void>> handleLockFailure(DataAccessException exception) {
+        log.warn("Lock conflict: {}", exception.getMessage());
+        return error(ErrorCode.CONCURRENT_UPDATE, exception.getClass().getSimpleName());
     }
 
     // 잘못된 HTTP 메서드는 서버 오류가 아니다. 기존에는 Exception 폴백으로 500이 나갔다.

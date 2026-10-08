@@ -32,10 +32,12 @@ API 오류 응답은 `{ code, status, message, detail, data: null }` 형태다.
 | `NOT_FOUND` | 404 | 리소스 없음(라우팅 수준) | 목록으로 이동 |
 | `METHOD_NOT_ALLOWED` | 405 | 지원하지 않는 HTTP 메서드(이전에는 500으로 나갔다) | 클라이언트 버그 |
 | `CONFLICT` | 409 | 도메인 코드 없는 상태 오류 | 새로고침 후 재확인 |
+| `CONCURRENT_UPDATE` | 409 | 같은 예약을 두 요청이 동시에 건드려 행 락 대기 초과·교착 | 잠시 후 재시도 |
 | `INTERNAL_ERROR` | 500 | 처리되지 않은 예외 | 잠시 후 재시도 |
 | `EVENT_NOT_FOUND` `EVENT_SCHEDULE_NOT_FOUND` `SCHEDULE_SEAT_NOT_FOUND` `RESERVATION_NOT_FOUND` `PAYMENT_NOT_FOUND` `MEMBER_NOT_FOUND` | 404 | 조회 대상 없음(비활성 상품 포함) | 대상별 안내 |
 | `SCHEDULE_SEAT_MISMATCH` | 400 | 존재하는 좌석이 요청한 회차에 속하지 않음 | 좌석 다시 선택 |
 | `INVALID_SEAT_SELECTION` | 400 | 좌석 0석·중복·11석 이상·두 필드 동시 전송 | 좌석 다시 선택 |
+| `EVENT_SCHEDULE_CLOSED` | 409 | 공연이 시작된 회차의 좌석 조회·선점·결제 준비(환불 마감과 같은 기준) | 다른 회차 안내 |
 | `SCHEDULE_SEAT_NOT_AVAILABLE` | 409 | 좌석이 이미 HOLD/RESERVED(Redis 또는 DB 조건부 UPDATE 실패) | 좌석 상태 새로고침 |
 | `RESERVATION_HOLD_EXPIRED` | 409 | 선점 5분 만료 후 결제 준비(HOLD 시각 만료·EXPIRED 상태 모두) | 좌석 다시 선택 |
 | `RESERVATION_NOT_PAYABLE` | 409 | HOLD가 아닌 예약의 결제 준비 | 내 예약에서 상태 확인 |

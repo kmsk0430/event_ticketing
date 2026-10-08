@@ -18,6 +18,7 @@ public enum ErrorCode {
     NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 정보를 찾을 수 없습니다."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
     CONFLICT(HttpStatus.CONFLICT, "현재 상태에서는 처리할 수 없는 요청입니다. 화면을 새로고침한 뒤 다시 확인해 주세요."),
+    CONCURRENT_UPDATE(HttpStatus.CONFLICT, "다른 요청이 같은 데이터를 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요."),
 
     // 대상 없음 또는 사용자에게 공개되지 않는 대상은 404로 처리한다.
@@ -30,6 +31,7 @@ public enum ErrorCode {
 
     // 예약·좌석 선점
     SCHEDULE_SEAT_MISMATCH(HttpStatus.BAD_REQUEST, "선택한 회차의 좌석이 아닙니다. 좌석을 다시 선택해 주세요."),
+    EVENT_SCHEDULE_CLOSED(HttpStatus.CONFLICT, "판매가 마감된 회차입니다. 공연 시작 후에는 예매할 수 없습니다."),
     INVALID_SEAT_SELECTION(HttpStatus.BAD_REQUEST, "좌석은 1석 이상 10석까지 중복 없이 선택해 주세요."),
     SCHEDULE_SEAT_NOT_AVAILABLE(HttpStatus.CONFLICT, "이미 선점되었거나 예약된 좌석입니다. 좌석 상태를 다시 확인해 주세요."),
     RESERVATION_HOLD_EXPIRED(HttpStatus.CONFLICT, "좌석 선점 시간이 지났습니다. 좌석을 다시 선택해 주세요."),
