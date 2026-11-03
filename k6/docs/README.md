@@ -27,7 +27,9 @@ k6 run -e VUS=50 -e DURATION=1m -e ADMIN_LOGIN_ID=<id> -e ADMIN_PASSWORD=<pw> k6
 ## 예약 선점 경합 테스트
 
 여러 사용자가 같은 좌석을 동시에 선점하려는 상황을 테스트한다. 정상이라면 좌석당 정확히 한
-요청만 성공하고 나머지는 `Schedule seat is not available` 409로 실패해야 한다.
+요청만 성공하고 나머지는 HTTP 409와 `code: SCHEDULE_SEAT_NOT_AVAILABLE`로 실패해야 한다.
+`hold_conflict`는 이 상태·코드 조합으로 집계한다. 문구는 판정에 사용하지 않으며,
+다른 409(예: `CONCURRENT_UPDATE`)와 JSON이 아닌 응답은 `hold_unexpected`로 집계한다.
 
 `setup()`에서 좌석 `SEAT_COUNT`개와 회원 `MEMBER_COUNT`명을 생성한 뒤 hold 요청을 보낸다.
 

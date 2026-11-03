@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 class PaymentRepositoryTest {
 
-    // in-memory testdb는 JVM 내 다른 테스트와 공유될 수 있으므로, 심은 id에 대해서만 contains/doesNotContain으로 검증한다.
+    // 같은 컨텍스트 안의 다른 데이터에 의존하지 않고, 이 테스트에서 만든 id의 포함 여부를 검증한다.
     private static final String PREFIX = "findRecoverable-";
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 7, 11, 10, 0);
     private static final LocalDateTime AGE_CUTOFF = NOW.minusMinutes(1);

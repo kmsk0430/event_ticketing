@@ -99,7 +99,8 @@ export default function (data) {
   });
 
   const success = response.status === 200;
-  const expectedConflict = response.status === 409 && response.body.includes('Schedule seat is not available.');
+  const body = parseJson(response.body);
+  const expectedConflict = response.status === 409 && body?.code === 'SCHEDULE_SEAT_NOT_AVAILABLE';
 
   if (success) {
     holdSuccess.add(1);

@@ -119,7 +119,8 @@ spring:
   # 자동화 테스트는 도커 없이도 돌 수 있도록 H2 in-memory 를 유지한다.
   # (MariaDB 는 로컬 수동 실행용이라 기본 프로필에서만 쓴다)
   datasource:
-    url: jdbc:h2:mem:testdb;MODE=MariaDB;DATABASE_TO_LOWER=TRUE
+    # 서로 다른 Spring 테스트 컨텍스트가 커밋 데이터와 create-drop 스키마를 공유하지 않게 한다.
+    url: jdbc:h2:mem:${random.uuid};MODE=MariaDB;DATABASE_TO_LOWER=TRUE
     username: sa
     password:
     driver-class-name: org.h2.Driver

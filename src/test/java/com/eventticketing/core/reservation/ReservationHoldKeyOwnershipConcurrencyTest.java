@@ -19,6 +19,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -51,6 +52,8 @@ import static org.mockito.Mockito.when;
  * 대역은 SETNX와 토큰 비교 삭제의 원자적 계약을 제공하며, Lua 자체의 실행 검증은 수동 검증 기록에 남긴다.
  */
 @ActiveProfiles("test")
+// 별도 스레드에서 커밋한 데이터도 컨텍스트 종료 시 create-drop으로 정리한다.
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest
 @TestPropertySource(properties = {
         "spring.jpa.show-sql=false",
