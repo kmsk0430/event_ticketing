@@ -38,7 +38,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (token != null) {
             try {
                 if (jwtTokenProvider.validateToken(token) && jwtTokenProvider.isAccessToken(token)
-                        && !tokenRedisRepository.isBlacklisted(token)
                         && isCurrentMemberAllowed(token)) {
                     Authentication authentication = jwtTokenProvider.getAuthentication(token);
                     SecurityContextHolder.getContext().setAuthentication(authentication);
@@ -53,7 +52,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private boolean isCurrentMemberAllowed(String token) {
         Long memberId = jwtTokenProvider.getMemberId(token);
-        if (tokenRedisRepository.isMemberRevoked(memberId)) {
+        // 로그아웃된 토큰과 탈퇴 회원 검사를 Redis 왕복 한 번으로 합친다.
+        if (tokenRedisRepository.isBlacklistedOrMemberRevoked(token, memberId)) {
             return false;
         }
 
