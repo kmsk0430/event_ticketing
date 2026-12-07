@@ -70,6 +70,13 @@ public class ReservationService {
                 Boolean acquired = redisTemplate.opsForValue().setIfAbsent(
                         ReservationHoldKeyManager.holdKey(request.scheduleId(), seatId), holdToken, HOLD_TTL);
                 if (!Boolean.TRUE.equals(acquired)) {
+                    if (Boolean.FALSE.equals(acquired)) {
+                        // false는 다른 선점의 키가 이미 있다는 확정 응답이라 내 키가 없다. 패자마다 치르던 정리 왕복을
+                        // 생략한다(15,000 burst에서 패자 1건당 Redis 4왕복 중 1회, docs/seat-hold-benchmark.md 3부).
+                        // 예외: 클라이언트가 재연결 뒤 같은 SETNX를 재전송해 첫 시도가 성공하고 재시도가 false를
+                        // 받으면 내 키가 TTL(5분)까지 남는다. DB 좌석은 바뀌지 않아 중복 선점은 없다.
+                        acquiredSeatIds.remove(acquiredSeatIds.size() - 1);
+                    }
                     throw new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_AVAILABLE);
                 }
             }

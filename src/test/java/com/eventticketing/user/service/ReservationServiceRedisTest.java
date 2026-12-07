@@ -205,6 +205,40 @@ class ReservationServiceRedisTest {
         // SETNX에서 진 요청은 회차 조회를 포함해 DB를 쓰지 않는다(패자가 커넥션 풀을 쓰던 병목의 회귀 방지).
         org.mockito.Mockito.verifyNoInteractions(
                 eventScheduleRepository, scheduleSeatRepository, reservationRepository);
+        // false는 남의 키가 있다는 확정 응답이라 내 키가 없다. 패자는 정리용 Redis 왕복도 하지 않는다.
+        org.mockito.Mockito.verifyNoInteractions(reservationHoldKeyManager);
+    }
+
+    @DisplayName("SETNX 응답을 받지 못하면(예외) 키가 생겼을 수 있으므로 자기 토큰으로 정리한다")
+    @Test
+    void holdWithRedis_setnxResponseLost_cleansUpOwnKey() {
+        ReservationHoldRequest request = createHoldRequest(1L);
+        String holdKey = "event-ticketing:schedule:1:schedule-seat:1:hold";
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.setIfAbsent(eq(holdKey), anyString(), eq(Duration.ofMinutes(5))))
+                .thenThrow(new IllegalStateException("redis timeout"));
+
+        assertThatThrownBy(() -> reservationService.holdWithRedis(1L, request))
+                .isInstanceOf(IllegalStateException.class);
+
+        ArgumentCaptor<String> sentToken = ArgumentCaptor.forClass(String.class);
+        verify(valueOperations).setIfAbsent(eq(holdKey), sentToken.capture(), eq(Duration.ofMinutes(5)));
+        verify(reservationHoldKeyManager).deleteIfOwned(1L, 1L, sentToken.getValue());
+    }
+
+    @DisplayName("SETNX 결과가 null이면 확정 응답이 아니므로 자기 토큰으로 정리하고 선점 실패로 응답한다")
+    @Test
+    void holdWithRedis_setnxResultUnknown_cleansUpOwnKey() {
+        ReservationHoldRequest request = createHoldRequest(1L);
+        String holdKey = "event-ticketing:schedule:1:schedule-seat:1:hold";
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.setIfAbsent(eq(holdKey), anyString(), eq(Duration.ofMinutes(5)))).thenReturn(null);
+
+        assertThatThrownBy(() -> reservationService.holdWithRedis(1L, request))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.SCHEDULE_SEAT_NOT_AVAILABLE);
+
+        verify(reservationHoldKeyManager).deleteIfOwned(eq(1L), eq(1L), anyString());
     }
 
     @DisplayName("조건부 좌석 UPDATE에 실패하면 Redis 선점 키를 삭제한다")

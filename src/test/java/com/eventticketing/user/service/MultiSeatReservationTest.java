@@ -128,6 +128,8 @@ class MultiSeatReservationTest {
         assertThatThrownBy(this::hold).isInstanceOf(BusinessException.class);
         assertSeats(ScheduleSeatStatus.AVAILABLE);
         verify(keys).deleteIfOwned(eq(scheduleId), eq(first), anyString());
+        // SETNX가 false로 확정된 좌석은 남의 키라 정리하지 않는다. 먼저 잡은 내 키만 지운다.
+        verify(keys, never()).deleteIfOwned(eq(scheduleId), eq(second), anyString());
     }
 
     @Test
