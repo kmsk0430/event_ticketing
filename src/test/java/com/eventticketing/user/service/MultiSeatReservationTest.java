@@ -128,6 +128,8 @@ class MultiSeatReservationTest {
         assertThatThrownBy(this::hold).isInstanceOf(BusinessException.class);
         assertSeats(ScheduleSeatStatus.AVAILABLE);
         verify(keys).deleteIfOwned(eq(scheduleId), eq(first), anyString());
+        // SETNX가 false로 확정된 좌석은 남의 키라 정리하지 않는다. 먼저 잡은 내 키만 지운다.
+        verify(keys, never()).deleteIfOwned(eq(scheduleId), eq(second), anyString());
     }
 
     @Test
@@ -253,7 +255,10 @@ class MultiSeatReservationTest {
         assertThatThrownBy(() -> service.holdWithRedis(1L, new ReservationHoldRequest(startedScheduleId, null, List.of(seatId))))
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("errorCode", ErrorCode.EVENT_SCHEDULE_CLOSED);
-        verifyNoInteractions(values);
+        // 회차 검사는 SETNX 뒤 승자 트랜잭션에서 한다. 거절되면 좌석·예약은 그대로이고 자기 토큰의 키만 정리한다.
+        assertThat(seats.findById(seatId).orElseThrow().getStatus()).isEqualTo(ScheduleSeatStatus.AVAILABLE);
+        assertThat(reservations.count()).isZero();
+        verify(keys).deleteIfOwned(eq(startedScheduleId), eq(seatId), anyString());
 
         // 시작 전에 잡아 둔 선점도 공연이 시작되면 결제 준비가 막힌다.
         Long held = hold();

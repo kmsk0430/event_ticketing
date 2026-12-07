@@ -10,10 +10,13 @@ import org.springframework.data.redis.core.ValueOperations;
 
 import java.time.Duration;
 import java.util.Collection;
+import java.util.List;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -55,5 +58,32 @@ class TokenRedisRepositoryTest {
                 "auth:refresh:1:session-a", "auth:refresh:1:session-b");
         verify(redisTemplate).delete("auth:refresh:1");
         verify(redisTemplate).delete("auth:sessions:1");
+    }
+
+    @DisplayName("로그아웃 토큰 키와 탈퇴 회원 키를 EXISTS 한 번으로 함께 조회한다")
+    @Test
+    void isBlacklistedOrMemberRevoked_checksBothKeysInOneCall() {
+        List<String> keys = List.of("auth:blacklist:token-a", "auth:revoked-member:1");
+        when(redisTemplate.countExistingKeys(keys)).thenReturn(0L);
+
+        assertThat(repository.isBlacklistedOrMemberRevoked("token-a", 1L)).isFalse();
+
+        verify(redisTemplate).countExistingKeys(keys);
+        verify(redisTemplate, never()).hasKey(anyString());
+    }
+
+    @DisplayName("두 키 중 하나라도 있거나 결과를 받지 못하면 차단으로 판정한다")
+    @Test
+    void isBlacklistedOrMemberRevoked_blocksWhenAnyKeyExistsOrResultMissing() {
+        List<String> keys = List.of("auth:blacklist:token-a", "auth:revoked-member:1");
+
+        when(redisTemplate.countExistingKeys(keys)).thenReturn(1L);
+        assertThat(repository.isBlacklistedOrMemberRevoked("token-a", 1L)).isTrue();
+
+        when(redisTemplate.countExistingKeys(keys)).thenReturn(2L);
+        assertThat(repository.isBlacklistedOrMemberRevoked("token-a", 1L)).isTrue();
+
+        when(redisTemplate.countExistingKeys(keys)).thenReturn(null);
+        assertThat(repository.isBlacklistedOrMemberRevoked("token-a", 1L)).isTrue();
     }
 }

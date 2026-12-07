@@ -52,7 +52,7 @@ class JwtAuthenticationFilterTest {
         Member member = member(MemberRole.USER, Set.of(), 0);
         String accessToken = jwtTokenProvider
                 .createToken(1L, "test1", MemberRole.USER, Set.of(), 0).accessToken();
-        when(tokenRedisRepository.isBlacklisted(accessToken)).thenReturn(false);
+        when(tokenRedisRepository.isBlacklistedOrMemberRevoked(accessToken, 1L)).thenReturn(false);
         when(memberRepository.findById(1L)).thenReturn(Optional.of(member));
 
         MockHttpServletRequest request = new MockHttpServletRequest();
@@ -78,7 +78,7 @@ class JwtAuthenticationFilterTest {
         Member member = member(MemberRole.ADMIN, permissions, 0);
         String accessToken = jwtTokenProvider
                 .createToken(1L, "admin", MemberRole.ADMIN, permissions, 0).accessToken();
-        when(tokenRedisRepository.isBlacklisted(accessToken)).thenReturn(false);
+        when(tokenRedisRepository.isBlacklistedOrMemberRevoked(accessToken, 1L)).thenReturn(false);
         when(memberRepository.findById(1L)).thenReturn(Optional.of(member));
 
         MockHttpServletRequest request = new MockHttpServletRequest();
@@ -93,30 +93,13 @@ class JwtAuthenticationFilterTest {
                 .containsExactlyInAnyOrder("ROLE_ADMIN", "PAYMENT_RECOVERY_VIEW");
     }
 
-    @DisplayName("차단된 액세스 토큰이면 인증 정보를 설정하지 않는다")
+    // 로그아웃된 토큰과 탈퇴 회원은 Redis 조회 한 번으로 함께 판정한다. 키별 판정은 TokenRedisRepositoryTest가 검증한다.
+    @DisplayName("로그아웃된 토큰이거나 탈퇴 처리된 회원이면 인증하지 않고 회원 조회도 하지 않는다")
     @Test
-    void doFilter_blacklistedAccessToken_doesNotSetAuthentication() throws ServletException, IOException {
-        //given
+    void doFilter_blacklistedOrRevoked_doesNotSetAuthentication() throws ServletException, IOException {
         String accessToken = jwtTokenProvider
                 .createToken(1L, "test1", MemberRole.USER, Set.of(), 0).accessToken();
-        when(tokenRedisRepository.isBlacklisted(accessToken)).thenReturn(true);
-
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken);
-
-        //when
-        filter.doFilter(request, new MockHttpServletResponse(), new MockFilterChain());
-
-        //then
-        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
-    }
-
-    @DisplayName("탈퇴 처리된 회원의 모든 액세스 토큰은 인증하지 않는다")
-    @Test
-    void doFilter_revokedMember_doesNotSetAuthentication() throws ServletException, IOException {
-        String accessToken = jwtTokenProvider
-                .createToken(1L, "test1", MemberRole.USER, Set.of(), 0).accessToken();
-        when(tokenRedisRepository.isMemberRevoked(1L)).thenReturn(true);
+        when(tokenRedisRepository.isBlacklistedOrMemberRevoked(accessToken, 1L)).thenReturn(true);
 
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken);
@@ -132,7 +115,7 @@ class JwtAuthenticationFilterTest {
     void doFilter_staleTokenVersion_doesNotSetAuthentication() throws ServletException, IOException {
         String accessToken = jwtTokenProvider
                 .createToken(1L, "admin", MemberRole.ADMIN, Set.of(), 0).accessToken();
-        when(tokenRedisRepository.isBlacklisted(accessToken)).thenReturn(false);
+        when(tokenRedisRepository.isBlacklistedOrMemberRevoked(accessToken, 1L)).thenReturn(false);
         when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, Set.of(), 1)));
 
         MockHttpServletRequest request = new MockHttpServletRequest();

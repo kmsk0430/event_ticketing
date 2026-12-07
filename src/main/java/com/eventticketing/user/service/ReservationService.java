@@ -54,28 +54,39 @@ public class ReservationService {
      * SETNX에서 즉시 탈락하는 패자도 트랜잭션 진입 비용(DB 커넥션 획득)을 치렀고, 15,000 동시
      * 요청 측정에서 패자들이 커넥션 풀을 포화시키는 것이 실측됐다(hikaricp pending 875,
      * docs/seat-hold-benchmark.md). 선점 승자만 DB 트랜잭션(좌석 전이 + 예약 저장)을 연다.
+     *
+     * <p>회차 판매 가능 여부도 같은 이유로 SETNX 뒤, 승자의 트랜잭션 안에서 검사한다. SETNX 앞에 두면
+     * 패자도 요청마다 DB 조회를 한 번씩 치른다. 대신 마감·비활성 회차에 동시에 몰린 요청 중 패자는
+     * 회차 오류가 아니라 SCHEDULE_SEAT_NOT_AVAILABLE을 받고, 승자의 키는 아래 catch에서 정리된다.
      */
     public ReservationResponse holdWithRedis(Long memberId, ReservationHoldRequest request) {
-        // 활성 회차·이벤트인지와 판매 마감(시작 시각 경과)을 한 번의 조회로 판정한다.
-        LocalDateTime startsAt = eventScheduleRepository.findBookableStartsAtById(request.scheduleId())
-                .orElseThrow(() -> new BusinessException(ErrorCode.EVENT_SCHEDULE_NOT_FOUND));
-        if (!startsAt.isAfter(LocalDateTime.now())) {
-            throw new BusinessException(ErrorCode.EVENT_SCHEDULE_CLOSED);
-        }
         List<Long> seatIds = request.validatedSeatIds();
         String holdToken = UUID.randomUUID().toString();
         List<Long> acquiredSeatIds = new ArrayList<>();
         try {
             for (Long seatId : seatIds) {
-                // Redis 응답 유실에도 내 토큰만 정리할 수 있도록 시도한 키를 기록한다.
+                // Redis 응답 유실(예외·null)에도 내 토큰만 정리할 수 있도록 시도한 키를 먼저 기록한다.
                 acquiredSeatIds.add(seatId);
                 Boolean acquired = redisTemplate.opsForValue().setIfAbsent(
                         ReservationHoldKeyManager.holdKey(request.scheduleId(), seatId), holdToken, HOLD_TTL);
                 if (!Boolean.TRUE.equals(acquired)) {
+                    if (Boolean.FALSE.equals(acquired)) {
+                        // false는 다른 선점의 키가 이미 있다는 확정 응답이라 내 키가 없다. 패자마다 치르던 정리 왕복을
+                        // 생략한다(15,000 burst에서 패자 1건당 Redis 4왕복 중 1회, docs/seat-hold-benchmark.md 3부).
+                        // 예외: 클라이언트가 재연결 뒤 같은 SETNX를 재전송해 첫 시도가 성공하고 재시도가 false를
+                        // 받으면 내 키가 TTL(5분)까지 남는다. DB 좌석은 바뀌지 않아 중복 선점은 없다.
+                        acquiredSeatIds.remove(acquiredSeatIds.size() - 1);
+                    }
                     throw new BusinessException(ErrorCode.SCHEDULE_SEAT_NOT_AVAILABLE);
                 }
             }
             return transactionTemplate.execute(status -> {
+                // 활성 회차·이벤트인지와 판매 마감(시작 시각 경과)을 한 번의 조회로 판정한다. 좌석을 바꾸기 전에 거절한다.
+                LocalDateTime startsAt = eventScheduleRepository.findBookableStartsAtById(request.scheduleId())
+                        .orElseThrow(() -> new BusinessException(ErrorCode.EVENT_SCHEDULE_NOT_FOUND));
+                if (!startsAt.isAfter(LocalDateTime.now())) {
+                    throw new BusinessException(ErrorCode.EVENT_SCHEDULE_CLOSED);
+                }
                 for (Long seatId : seatIds) {
                     int updated = scheduleSeatRepository.holdIfAvailable(
                             seatId, request.scheduleId(), ScheduleSeatStatus.AVAILABLE, ScheduleSeatStatus.HOLD);

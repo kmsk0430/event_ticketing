@@ -34,7 +34,8 @@ public interface EventScheduleRepository extends JpaRepository<EventSchedule, Lo
     /**
      * 예매 가능 여부와 판매 마감을 한 번에 판정하기 위한 조회. 회차·이벤트가 모두 활성이면 시작 시각을, 아니면 빈 값을 돌려준다.
      * 호출자는 빈 값이면 EVENT_SCHEDULE_NOT_FOUND, 시작 시각이 지금 이하면 EVENT_SCHEDULE_CLOSED로 처리한다(환불 마감과 같은 기준).
-     * 선점 경로는 Redis 전에 DB를 한 번만 다녀오게 한다(3차 리뷰 P1).
+     * 활성 여부와 마감을 한 쿼리로 합쳐 DB 왕복을 한 번으로 줄인다(3차 리뷰 P1).
+     * Redis 선점 경로는 SETNX 뒤 승자의 트랜잭션에서만 호출한다(ReservationService#holdWithRedis).
      */
     @Query("""
             select s.startsAt from EventSchedule s, Event e
