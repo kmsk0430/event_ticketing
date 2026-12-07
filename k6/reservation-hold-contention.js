@@ -254,7 +254,10 @@ function createEvent(accessToken, venueId) {
 }
 
 function createEventSchedule(accessToken, eventId) {
-  const startsAt = new Date(Date.now() + 60 * 60 * 1000);
+  // toISOString()은 UTC 문자열인데 서버는 이를 자기 시간대(KST)의 시각으로 읽는다. 1시간 뒤로 잡으면
+  // KST에서는 이미 지난 시각이 되어 판매 마감(EVENT_SCHEDULE_CLOSED)으로 좌석 조회·선점이 막힌다.
+  // 시간대 차이(최대 ±14시간)와 무관하게 미래가 되도록 이틀 뒤로 잡는다.
+  const startsAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
   const endsAt = new Date(startsAt.getTime() + 2 * 60 * 60 * 1000);
   const response = http.post(
     `${BASE_URL}/admin/event-schedules`,
