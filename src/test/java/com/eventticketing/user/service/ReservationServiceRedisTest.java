@@ -95,12 +95,32 @@ class ReservationServiceRedisTest {
     }
 
     @Test
-    @DisplayName("비활성 상품 선점은 Redis와 예약을 변경하기 전에 거절한다")
-    void inactiveProductDoesNotAcquireHold() {
+    @DisplayName("비활성 상품 선점은 SETNX 승자의 트랜잭션에서 좌석·예약을 바꾸기 전에 거절하고 자기 키를 정리한다")
+    void inactiveProductRejectedAfterSetnxWithoutTouchingSeat() {
+        givenRedisHoldAcquired(1L, 1L);
         when(eventScheduleRepository.findBookableStartsAtById(1L)).thenReturn(Optional.empty());
+
         assertThatThrownBy(() -> reservationService.holdWithRedis(1L, new ReservationHoldRequest(1L, 1L)))
-                .isInstanceOf(BusinessException.class);
-        org.mockito.Mockito.verifyNoInteractions(redisTemplate, reservationRepository, scheduleSeatRepository);
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.EVENT_SCHEDULE_NOT_FOUND);
+
+        org.mockito.Mockito.verifyNoInteractions(reservationRepository, scheduleSeatRepository);
+        verify(reservationHoldKeyManager).deleteIfOwned(eq(1L), eq(1L), anyString());
+    }
+
+    @Test
+    @DisplayName("시작 시각이 지난 회차 선점은 좌석·예약을 바꾸기 전에 마감으로 거절하고 자기 키를 정리한다")
+    void closedScheduleRejectedAfterSetnxWithoutTouchingSeat() {
+        givenRedisHoldAcquired(1L, 1L);
+        when(eventScheduleRepository.findBookableStartsAtById(1L))
+                .thenReturn(Optional.of(LocalDateTime.now().minusMinutes(1)));
+
+        assertThatThrownBy(() -> reservationService.holdWithRedis(1L, new ReservationHoldRequest(1L, 1L)))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.EVENT_SCHEDULE_CLOSED);
+
+        org.mockito.Mockito.verifyNoInteractions(reservationRepository, scheduleSeatRepository);
+        verify(reservationHoldKeyManager).deleteIfOwned(eq(1L), eq(1L), anyString());
     }
 
     // 콜백을 즉시 실행하는 트랜잭션 스텁. 이 테스트는 트랜잭션 경계가 아니라 Redis-DB 분기를 검증한다.
@@ -181,6 +201,10 @@ class ReservationServiceRedisTest {
         assertThatThrownBy(() -> reservationService.holdWithRedis(1L, request))
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("errorCode", ErrorCode.SCHEDULE_SEAT_NOT_AVAILABLE);
+
+        // SETNX에서 진 요청은 회차 조회를 포함해 DB를 쓰지 않는다(패자가 커넥션 풀을 쓰던 병목의 회귀 방지).
+        org.mockito.Mockito.verifyNoInteractions(
+                eventScheduleRepository, scheduleSeatRepository, reservationRepository);
     }
 
     @DisplayName("조건부 좌석 UPDATE에 실패하면 Redis 선점 키를 삭제한다")
