@@ -6,6 +6,7 @@ import com.eventticketing.global.response.ErrorCode;
 import com.eventticketing.core.member.Member;
 
 import com.eventticketing.core.member.MemberRepository;
+import com.eventticketing.core.auth.RefreshSessionRepository;
 
 import com.eventticketing.user.dto.member.MemberCreateRequest;
 import com.eventticketing.user.dto.member.MemberResponse;
@@ -27,6 +28,7 @@ public class MemberService {
     private final PasswordEncoder passwordEncoder;
     private final TokenRedisRepository tokenRedisRepository;
     private final JwtProperties jwtProperties;
+    private final RefreshSessionRepository refreshSessionRepository;
 
     public MemberResponse create(MemberCreateRequest request) {
 
@@ -71,8 +73,10 @@ public class MemberService {
         Member member = memberRepository.findById(memberId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
 
+        // 이미 발급된 액세스 토큰은 Redis 표시로 남은 수명 동안 막고, 리프레시 세션은 모든 기기분을 지운다.
         tokenRedisRepository.revokeMember(memberId, jwtProperties.accessTokenExpiration().toMillis());
         member.delete();
+        refreshSessionRepository.deleteByMemberId(memberId);
 
         return MemberResponse.from(member);
     }

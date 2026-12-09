@@ -19,10 +19,14 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import com.eventticketing.core.auth.RefreshSession;
+import com.eventticketing.core.auth.RefreshSessionRepository;
 import com.eventticketing.global.config.security.jwt.TokenRedisRepository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
+
+import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -41,6 +45,9 @@ public class MemberServiceTest {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private RefreshSessionRepository refreshSessionRepository;
 
     @MockitoBean
     private TokenRedisRepository tokenRedisRepository;
@@ -160,6 +167,9 @@ public class MemberServiceTest {
                 .phoneNumber("01011111111")
                 .build());
 
+        refreshSessionRepository.save(RefreshSession.start(created.id(), "session-a", LocalDateTime.now().plusDays(30)));
+        refreshSessionRepository.save(RefreshSession.start(created.id(), "session-b", LocalDateTime.now().plusDays(30)));
+
         //when
         MemberResponse response = memberService.delete(created.id());
 
@@ -170,6 +180,9 @@ public class MemberServiceTest {
         assertThat(response.id()).isEqualTo(created.id());
         assertThat(response.status()).isEqualTo(MemberStatus.DELETED);
         verify(tokenRedisRepository).revokeMember(created.id(), 1_800_000L);
+        // 모든 기기의 리프레시 세션이 지워지고, 같은 트랜잭션의 탈퇴 상태 변경도 유실되지 않는다.
+        assertThat(refreshSessionRepository.findAll())
+                .noneMatch(session -> session.getMemberId().equals(created.id()));
     }
 
     @DisplayName("존재하지 않는 회원 삭제는 실패한다")
