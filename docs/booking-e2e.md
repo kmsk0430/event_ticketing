@@ -28,8 +28,8 @@ Playwright Chromium (http://localhost:3101)
           v
 Spring Boot local,e2e (http://localhost:8180/api)
           |
-          +--> MariaDB : 회원·상품·예약·결제·원장
-          +--> Redis   : 로그인 세션·좌석 HOLD
+          +--> MariaDB : 회원·로그인 세션·상품·예약·결제·원장
+          +--> Redis   : 로그아웃·탈퇴 차단·좌석 HOLD
           +--> E2ePaymentGateway : Toss 외부 호출만 대체
 ```
 

@@ -3,6 +3,7 @@ package com.eventticketing.global.config.security.jwt;
 import com.eventticketing.core.member.AdminPermission;
 import com.eventticketing.core.member.MemberRole;
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtBuilder;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -30,6 +31,7 @@ public class JwtTokenProvider {
     private static final String TOKEN_TYPE_CLAIM = "tokenType";
     private static final String SESSION_ID_CLAIM = "sessionId";
     private static final String REMEMBER_ME_CLAIM = "rememberMe";
+    private static final String REFRESH_GENERATION_CLAIM = "refreshGeneration";
     private static final String ACCESS_TOKEN_TYPE = "access";
     private static final String REFRESH_TOKEN_TYPE = "refresh";
 
@@ -60,12 +62,29 @@ public class JwtTokenProvider {
             String sessionId,
             boolean rememberMe
     ) {
+        return createToken(memberId, loginId, role, permissions, tokenVersion, sessionId, rememberMe, 0L);
+    }
+
+    /**
+     * @param refreshGeneration 리프레시 토큰에 넣는 세션 세대. 서버의 세션 행(refresh_session.generation)과 비교해
+     *                          현재 토큰인지, 방금 교체된 직전 세대인지, 이미 폐기된 세대인지 판정한다.
+     */
+    public JwtToken createToken(
+            Long memberId,
+            String loginId,
+            MemberRole role,
+            Set<AdminPermission> permissions,
+            long tokenVersion,
+            String sessionId,
+            boolean rememberMe,
+            long refreshGeneration
+    ) {
         Instant now = Instant.now();
         Instant accessTokenExpiresAt = now.plus(jwtProperties.accessTokenExpiration());
 
         String accessToken = createToken(
                 memberId, loginId, role, permissions, tokenVersion, sessionId, rememberMe,
-                ACCESS_TOKEN_TYPE, now, accessTokenExpiresAt);
+                ACCESS_TOKEN_TYPE, null, now, accessTokenExpiresAt);
         String refreshToken = createToken(
                 memberId,
                 loginId,
@@ -75,6 +94,7 @@ public class JwtTokenProvider {
                 sessionId,
                 rememberMe,
                 REFRESH_TOKEN_TYPE,
+                refreshGeneration,
                 now,
                 now.plus(jwtProperties.refreshTokenExpiration())
         );
@@ -122,6 +142,11 @@ public class JwtTokenProvider {
         return parseClaims(token).get(SESSION_ID_CLAIM, String.class);
     }
 
+    /** 리프레시 토큰의 세션 세대. 세대 도입 이전에 발급된 토큰이면 null이다. */
+    public Long getRefreshGeneration(String token) {
+        return parseClaims(token).get(REFRESH_GENERATION_CLAIM, Long.class);
+    }
+
     public boolean isRememberMe(String token) {
         return Boolean.TRUE.equals(parseClaims(token).get(REMEMBER_ME_CLAIM, Boolean.class));
     }
@@ -164,10 +189,14 @@ public class JwtTokenProvider {
             String sessionId,
             boolean rememberMe,
             String tokenType,
+            Long refreshGeneration,
             Instant issuedAt,
             Instant expiresAt
     ) {
-        return Jwts.builder()
+        // iat·exp는 초 단위라 같은 세션에서 같은 초에 만든 토큰은 내용이 같아진다. 발급마다 다른 토큰이
+        // 나가도록 고유 ID(jti)를 넣는다.
+        JwtBuilder builder = Jwts.builder()
+                .id(UUID.randomUUID().toString())
                 .subject(loginId)
                 .claim(MEMBER_ID_CLAIM, memberId)
                 .claim(ROLE_CLAIM, role.name())
@@ -177,9 +206,11 @@ public class JwtTokenProvider {
                 .claim(REMEMBER_ME_CLAIM, rememberMe)
                 .claim(TOKEN_TYPE_CLAIM, tokenType)
                 .issuedAt(Date.from(issuedAt))
-                .expiration(Date.from(expiresAt))
-                .signWith(secretKey)
-                .compact();
+                .expiration(Date.from(expiresAt));
+        if (refreshGeneration != null) {
+            builder.claim(REFRESH_GENERATION_CLAIM, refreshGeneration);
+        }
+        return builder.signWith(secretKey).compact();
     }
 
     private Set<AdminPermission> getPermissions(Claims claims) {

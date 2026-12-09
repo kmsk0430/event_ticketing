@@ -61,7 +61,7 @@ API 오류 응답은 `{ code, status, message, detail, data: null }` 형태다.
 | `LOGIN_ID_ALREADY_EXISTS` | 409 | 회원가입 아이디 중복 | 다른 아이디 안내 |
 | `LOGIN_FAILED` | 401 | 아이디 또는 비밀번호 불일치 | 입력 확인 |
 | `INVALID_ACCESS_TOKEN` | 401 | 액세스 토큰 없음·형식 오류·만료 | 재로그인(프론트는 재발급 먼저 시도) |
-| `INVALID_REFRESH_TOKEN` | 401 | 리프레시 토큰 없음·만료·불일치 | 재로그인 |
+| `INVALID_REFRESH_TOKEN` | 401 | 리프레시 토큰 없음·만료·위조, 로그아웃·탈퇴로 세션 없음, 이미 교체된 토큰 재사용(해당 기기 세션 폐기) | 재로그인 |
 | `VENUE_NOT_FOUND` `VENUE_SEAT_NOT_FOUND` `ADMIN_MEMBER_NOT_FOUND` `SCHEDULE_SEAT_SECTION_NOT_FOUND` | 404 | 관리자 조회 대상 없음 | 목록 새로고침 |
 | `VENUE_SEAT_ALREADY_EXISTS` `SCHEDULE_SEAT_ALREADY_EXISTS` | 409 | 좌석 중복 생성 | 기존 좌석 확인 |
 | `VENUE_INACTIVE` `VENUE_HAS_ACTIVE_EVENTS` `EVENT_INACTIVE` `EVENT_HAS_RESERVATIONS` `EVENT_VENUE_LOCKED` `SCHEDULE_SEAT_PRICE_LOCKED` | 409 | 관리자 상태 규칙 위반 | `detail`로 원인 확인 |
