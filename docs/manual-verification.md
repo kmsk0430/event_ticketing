@@ -52,9 +52,16 @@
 - `[자동][티어 H · 직접 검토]` 로그인마다 서로 다른 `sessionId`가 발급되는지 확인
   — 자동 완료 2026-08-21, `AuthServiceTest`
 - `[자동][티어 H · 직접 검토]` 현재 기기 로그아웃이 해당 refresh 세션과 access token만 폐기하는지 확인
-  — 자동 완료 2026-08-21, `AuthServiceTest`·`TokenRedisRepositoryTest`
+  — 자동 완료 2026-08-21, `AuthServiceTest`·`TokenRedisRepositoryTest`. 2026-12-07 refresh 세션을 DB로 옮긴 뒤
+  `AuthServiceTest`·`RefreshSessionRotationTest`로 재확인
 - `[자동][티어 H · 직접 검토]` 회원 탈퇴가 모든 refresh 세션을 삭제하고 회원 단위 access token 차단을
-  등록하는지 확인 — 자동 완료 2026-08-21, `MemberServiceTest`·`TokenRedisRepositoryTest`
+  등록하는지 확인 — 자동 완료 2026-08-21, `MemberServiceTest`·`TokenRedisRepositoryTest`. 2026-12-07 DB 세션 행
+  삭제 기준으로 `MemberServiceTest`·`RefreshSessionRotationTest` 재확인
+- `[자동][티어 H · 직접 검토]` refresh token을 DB에 저장하지 않고 세션 행의 세대만 두는지, 재발급 때 같은 행의 세대가
+  넘어가는지 확인 — 자동 완료 2026-12-07, `RefreshSessionRotationTest`
+- `[자동][티어 H · 직접 검토]` 이미 교체된 세대의 refresh token 재사용 시 세션 삭제가 커밋되고 최신 토큰까지 거절되는지,
+  세대가 넘어간 뒤 10초 안에는 직전·현재 세대 토큰이 섞여 와도(여러 탭) 모두 허용되고 세대가 다시 넘어가지 않는지 확인
+  — 자동 완료 2026-12-07, `RefreshSessionRotationTest`
 - `[자동][티어 H · 직접 검토]` 탈퇴 회원 access token이 인증되지 않는지 확인
   — 자동 완료 2026-08-21, `JwtAuthenticationFilterTest`
 - `[자동][티어 H · 직접 검토]` 일반 사용자는 회원 DB를 조회하지 않고, 관리자는 DB의 `ACTIVE`·역할·
@@ -107,6 +114,12 @@
   — 로컬 완료 2026-08-21, 로그아웃 세션 401·다른 세션 200·Redis 세션 수 1
 - `[로컬][티어 H · 직접 검토]` 회원 탈퇴 직후 모든 세션의 기존 access·refresh token이 거부되는지 확인
   — 로컬 완료 2026-08-21, Redis 세션 0·회원 차단 키 생성·다른 기기 access/refresh 모두 401
+- `[로컬][티어 H · 직접 검토]` refresh 세션 DB 저장 전환 후 재검증: 운영 DDL 실행과 `validate` 기동, 새로고침·다중 탭
+  재발급, 로그아웃·탈퇴 시 `refresh_session` 행 삭제, Redis를 비운 뒤에도 재발급이 되는지 확인
+  — 로컬 완료 2026-12-07(Playwright Chromium, 30항목 통과). 1차 실행(토큰 해시 저장 구현)은 28항목 중 26 통과였고
+  탭 4개 동시 로드 6회 중 4회에서 재발급 401과 세션 삭제가 발생했다. 세대 방식으로 교체한 뒤 재실행해 탭 동시 로드
+  10회(4개 9회·8개 1회) 모두 200·재로그인 0회, DDL·validate·Redis FLUSHDB 후 유지·재사용 감지·로그아웃·탈퇴 통과.
+  위 2026-08-21 항목은 Redis 저장 시절의 결과다
 - `[로컬]` 브라우저 컨텍스트 재생성 후 로그인 상태 유지 선택/미선택 쿠키 동작 확인
 - `[로컬][티어 H · 직접 검토]` 실제 MariaDB에서 동일 `loginId` 동시 가입 시 한 건만 성공하고 나머지가
   409인지 확인 — 로컬 완료 2026-08-21, 동시 응답 200/409·DB 최종 행 1개
