@@ -11,8 +11,6 @@ import com.eventticketing.core.auth.RefreshSessionRepository;
 import com.eventticketing.user.dto.member.MemberCreateRequest;
 import com.eventticketing.user.dto.member.MemberResponse;
 import com.eventticketing.user.dto.member.MemberUpdateRequest;
-import com.eventticketing.global.config.security.jwt.JwtProperties;
-import com.eventticketing.global.config.security.jwt.TokenRedisRepository;
 import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -26,8 +24,6 @@ public class MemberService {
 
     private final MemberRepository memberRepository;
     private final PasswordEncoder passwordEncoder;
-    private final TokenRedisRepository tokenRedisRepository;
-    private final JwtProperties jwtProperties;
     private final RefreshSessionRepository refreshSessionRepository;
 
     public MemberResponse create(MemberCreateRequest request) {
@@ -73,8 +69,8 @@ public class MemberService {
         Member member = memberRepository.findById(memberId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
 
-        // 이미 발급된 액세스 토큰은 Redis 표시로 남은 수명 동안 막고, 리프레시 세션은 모든 기기분을 지운다.
-        tokenRedisRepository.revokeMember(memberId, jwtProperties.accessTokenExpiration().toMillis());
+        // 모든 기기의 세션을 지운다. 인증 필터가 요청마다 세션 행과 회원 상태를 확인하므로 이미 발급된
+        // 액세스 토큰도 이 트랜잭션이 커밋되는 즉시 받지 않는다.
         member.delete();
         refreshSessionRepository.deleteByMemberId(memberId);
 

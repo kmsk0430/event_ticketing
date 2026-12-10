@@ -31,7 +31,9 @@ k6 run -e VUS=50 -e DURATION=1m -e ADMIN_LOGIN_ID=<id> -e ADMIN_PASSWORD=<pw> k6
 `hold_conflict`는 이 상태·코드 조합으로 집계한다. 문구는 판정에 사용하지 않으며,
 다른 409(예: `CONCURRENT_UPDATE`)와 JSON이 아닌 응답은 `hold_unexpected`로 집계한다.
 
-`setup()`에서 좌석 `SEAT_COUNT`개와 회원 `MEMBER_COUNT`명을 생성한 뒤 hold 요청을 보낸다.
+`setup()`에서 공연장·이벤트·회차와 좌석 `SEAT_COUNT`개를 새로 만들고, 회원 `MEMBER_COUNT`명을 로그인시킨 뒤 hold
+요청을 보낸다. 회원은 실행마다 만들지 않는다. 로그인 ID `MEMBER_PREFIX-1` ~ `MEMBER_PREFIX-N`을 재사용하며, DB에
+없는 번호만 그 실행에서 가입시킨다. 좌석은 선점되면 상태가 바뀌므로 실행마다 새로 만든다.
 
 ### 지속 경합 (기본)
 
@@ -77,14 +79,19 @@ k6 run -e SCENARIO=once_warm -e VUS=100 -e MEMBER_COUNT=100 -e SEAT_COUNT=100 \
 - `HOLD_IMPL`: `redis`(기본 서비스 경로) | `db`(조건부 업데이트) | `pessimistic`(비관적 락). 기본 `db`
 - `SCENARIO`: `sustained`(기본) | `once` | `once_warm`
 - `SEAT_COUNT`: 생성·선점할 좌석 수. 1이면 전원 동일 좌석 경합, N이면 좌석 N개 분산. 기본 1
-- `MEMBER_COUNT`: `setup()`에서 생성할 회원 수
+- `MEMBER_COUNT`: 사용할 회원 수. VU가 회원보다 많으면 회원을 돌려 쓴다
+- `MEMBER_PREFIX`: 재사용할 회원의 로그인 ID 접두사. 기본 `k6-member`(비밀번호 `1234`). 로컬 DB 전용
 - `VUS`: 동시 가상 사용자 수
 - `DURATION`: 지속 테스트 시간 또는 원샷 최대 실행 시간
 - `START_DELAY_SECONDS`: `setup()` 이후 동시 발사까지 대기 시간. 기본 5초
 - `WARM_UP_SPREAD_SECONDS`: warm-up ping 분산 시간. 기본 `START_DELAY_SECONDS`
 - `SETUP_TIMEOUT`: `setup()` 최대 시간. 기본 `60s` (MEMBER_COUNT가 크면 늘린다)
+- `SETUP_CONCURRENCY`: `setup()`에서 회원 로그인(없으면 가입)을 동시에 보내는 수. 기본 `20`. 서버가 요청마다 비밀번호 해시를 계산해 한 명씩 보내면 회원 200명 가입·로그인에 약 27초가 걸린다. `1`이면 한 명씩 보낸다
 - `BASE_URL`: API 주소. 기본 `http://localhost:8080/api`
+- `BASE_URLS`: 서버를 여러 대 띄웠을 때 API 주소를 쉼표로 나열한다(예: `http://localhost:8080/api,http://localhost:8081/api`). VU가 번호 순서대로 한 대씩 나눠 맡고, 준비 단계는 첫 번째 주소로만 보낸다. 지정하면 `BASE_URL`보다 우선한다
 - `ADMIN_LOGIN_ID` / `ADMIN_PASSWORD`: setup용 관리자 계정 (필수)
+
+VU가 1만 명을 넘는 실행을 연달아 돌릴 때는 실행 사이에 30초 넘게 둔다. 닫힌 연결이 임시 포트를 30초 동안 붙잡아(macOS 기본 임시 포트 16,384개), 바로 이어 돌리면 warm-up이 `can't assign requested address`로 실패하고 결과가 오염된다. `warm_up_unexpected`가 0이 아닌 실행은 버린다.
 
 ## 결과 지표
 

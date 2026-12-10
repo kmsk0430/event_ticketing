@@ -18,10 +18,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import com.eventticketing.core.auth.RefreshSession;
 import com.eventticketing.core.auth.RefreshSessionRepository;
-import com.eventticketing.global.config.security.jwt.TokenRedisRepository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
@@ -30,7 +28,6 @@ import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.verify;
 
 @ActiveProfiles("test")
 @Transactional
@@ -48,9 +45,6 @@ public class MemberServiceTest {
 
     @Autowired
     private RefreshSessionRepository refreshSessionRepository;
-
-    @MockitoBean
-    private TokenRedisRepository tokenRedisRepository;
 
     @DisplayName("회원 생성에 성공한다")
     @Test
@@ -179,7 +173,6 @@ public class MemberServiceTest {
         assertThat(member.getStatus()).isEqualTo(MemberStatus.DELETED);
         assertThat(response.id()).isEqualTo(created.id());
         assertThat(response.status()).isEqualTo(MemberStatus.DELETED);
-        verify(tokenRedisRepository).revokeMember(created.id(), 1_800_000L);
         // 모든 기기의 리프레시 세션이 지워지고, 같은 트랜잭션의 탈퇴 상태 변경도 유실되지 않는다.
         assertThat(refreshSessionRepository.findAll())
                 .noneMatch(session -> session.getMemberId().equals(created.id()));

@@ -23,6 +23,18 @@ public interface RefreshSessionRepository extends JpaRepository<RefreshSession, 
     @Query("select s from RefreshSession s where s.sessionId = :sessionId")
     Optional<RefreshSession> findBySessionIdForUpdate(@Param("sessionId") String sessionId);
 
+    /**
+     * 인증 필터용. 액세스 토큰의 세션이 살아 있는지와 회원의 현재 상태를 조회 한 번으로 가져온다.
+     * 로그아웃·탈퇴·리프레시 토큰 재사용 감지는 모두 세션 행을 지우므로, 행이 없으면 결과도 없다.
+     * 인증이 필요한 모든 요청이 지나는 경로라 트랜잭션을 열지 않고 조회문 하나만 실행한다.
+     */
+    @Query("""
+            select new com.eventticketing.core.auth.SessionMember(m.status, m.role, m.tokenVersion)
+            from RefreshSession s join Member m on m.id = s.memberId
+            where s.sessionId = :sessionId and s.memberId = :memberId
+            """)
+    Optional<SessionMember> findSessionMember(@Param("sessionId") String sessionId, @Param("memberId") Long memberId);
+
     /** 현재 기기 로그아웃. 다른 기기의 세션은 건드리지 않는다. */
     @Transactional
     @Modifying

@@ -151,11 +151,6 @@ public class JwtTokenProvider {
         return Boolean.TRUE.equals(parseClaims(token).get(REMEMBER_ME_CLAIM, Boolean.class));
     }
 
-    public long getRemainingMilliseconds(String token) {
-        long expirationTime = parseClaims(token).getExpiration().getTime();
-        return Math.max(expirationTime - System.currentTimeMillis(), 0);
-    }
-
     public boolean isAccessToken(String token) {
         return ACCESS_TOKEN_TYPE.equals(parseClaims(token).get(TOKEN_TYPE_CLAIM, String.class));
     }

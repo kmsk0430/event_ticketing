@@ -11,7 +11,6 @@ import com.eventticketing.global.config.security.jwt.JwtProperties;
 import com.eventticketing.global.config.security.jwt.JwtToken;
 import com.eventticketing.global.config.security.jwt.JwtTokenProvider;
 import com.eventticketing.global.config.security.jwt.MemberPrincipal;
-import com.eventticketing.global.config.security.jwt.TokenRedisRepository;
 import com.eventticketing.global.exception.AuthException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -36,8 +35,6 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -56,9 +53,6 @@ class AuthServiceTest {
 
     @Mock
     private MemberRepository memberRepository;
-
-    @Mock
-    private TokenRedisRepository tokenRedisRepository;
 
     @Mock
     private RefreshSessionRepository refreshSessionRepository;
@@ -80,7 +74,6 @@ class AuthServiceTest {
                 passwordEncoder,
                 jwtTokenProvider,
                 JWT_PROPERTIES,
-                tokenRedisRepository,
                 refreshSessionRepository,
                 transactionTemplate
         );
@@ -117,8 +110,6 @@ class AuthServiceTest {
         assertThat(saved.getValue().getSessionId()).isEqualTo(jwtTokenProvider.getSessionId(token.refreshToken()));
         assertThat(saved.getValue().getGeneration()).isZero();
         assertThat(jwtTokenProvider.getRefreshGeneration(token.refreshToken())).isZero();
-        // 리프레시 세션은 DB에만 둔다.
-        verifyNoInteractions(tokenRedisRepository);
     }
 
     @DisplayName("같은 회원의 로그인마다 독립된 기기 세션을 발급한다")
@@ -327,21 +318,7 @@ class AuthServiceTest {
         assertThat(session.getRotatedAt()).isNull();
     }
 
-    @DisplayName("탈퇴 처리된 회원은 세션을 조회하기 전에 재발급을 거절한다")
-    @Test
-    void reissue_revokedMember_fail() {
-        //given
-        JwtToken issued = jwtTokenProvider.createToken(1L, "test1", MemberRole.USER, Set.of(), 0);
-        when(tokenRedisRepository.isMemberRevoked(1L)).thenReturn(true);
-
-        //when & then
-        assertThatThrownBy(() -> authService.reissue(new TokenReissueRequest(issued.refreshToken())))
-                .isInstanceOf(AuthException.class)
-                .hasMessage("Invalid refresh token.");
-        verifyNoInteractions(refreshSessionRepository);
-    }
-
-    @DisplayName("로그아웃하면 해당 기기의 세션 행을 삭제하고 액세스 토큰을 차단한다")
+    @DisplayName("로그아웃하면 해당 기기의 세션 행을 삭제한다")
     @Test
     void logout_success() {
         //given
@@ -353,7 +330,6 @@ class AuthServiceTest {
 
         //then
         verify(refreshSessionRepository).deleteByMemberIdAndSessionId(1L, jwtTokenProvider.getSessionId(accessToken));
-        verify(tokenRedisRepository).blacklistAccessToken(eq(accessToken), anyLong());
     }
 
     private RefreshSession sessionOf(Long memberId, String sessionId) {

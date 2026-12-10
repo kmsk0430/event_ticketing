@@ -12,7 +12,6 @@ import com.eventticketing.global.config.security.jwt.JwtProperties;
 import com.eventticketing.global.config.security.jwt.JwtToken;
 import com.eventticketing.global.config.security.jwt.JwtTokenProvider;
 import com.eventticketing.global.config.security.jwt.MemberPrincipal;
-import com.eventticketing.global.config.security.jwt.TokenRedisRepository;
 import com.eventticketing.global.exception.AuthException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -42,7 +41,6 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
     private final JwtProperties jwtProperties;
-    private final TokenRedisRepository tokenRedisRepository;
     private final RefreshSessionRepository refreshSessionRepository;
     private final TransactionTemplate transactionTemplate;
 
@@ -83,11 +81,6 @@ public class AuthService {
 
         Long memberId = jwtTokenProvider.getMemberId(refreshToken);
         String sessionId = jwtTokenProvider.getSessionId(refreshToken);
-        // 탈퇴 처리 중(커밋 전)인 회원의 재발급도 막는다. DB의 회원 상태는 커밋 뒤에야 보인다.
-        if (tokenRedisRepository.isMemberRevoked(memberId)) {
-            throw invalidRefreshToken();
-        }
-
         // 세대 클레임이 없는 토큰은 세대 도입 이전 발급분이다. 대응하는 세션 행도 없다.
         Long tokenGeneration = jwtTokenProvider.getRefreshGeneration(refreshToken);
         if (tokenGeneration == null) {
@@ -104,11 +97,13 @@ public class AuthService {
         return AuthToken.from(token);
     }
 
-    /** 로그아웃한 기기의 세션 행을 지우고, 남은 수명 동안 액세스 토큰을 차단 목록에 올린다. */
+    /**
+     * 로그아웃한 기기의 세션 행을 지운다. 인증 필터가 요청마다 세션 행을 확인하므로 같은 세션에서 나간
+     * 액세스 토큰도 이 삭제가 커밋되는 즉시 받지 않는다. 따로 차단 목록을 두지 않는다.
+     */
     public void logout(MemberPrincipal principal, String accessToken) {
         refreshSessionRepository.deleteByMemberIdAndSessionId(
                 principal.memberId(), jwtTokenProvider.getSessionId(accessToken));
-        tokenRedisRepository.blacklistAccessToken(accessToken, jwtTokenProvider.getRemainingMilliseconds(accessToken));
     }
 
     /** 거절이면 null. 재사용 판정에서는 세션 행 삭제를 커밋해야 하므로 예외를 던지지 않는다. */

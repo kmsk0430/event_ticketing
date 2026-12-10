@@ -2,8 +2,16 @@ import http from 'k6/http';
 import { check, sleep } from 'k6';
 import { Counter, Rate } from 'k6/metrics';
 
-const BASE_URL = __ENV.BASE_URL || 'http://localhost:8080/api';
+// 서버를 여러 대 띄웠으면 BASE_URLS에 쉼표로 나열한다. VU는 번호 순서대로 한 대씩 나눠 맡는다.
+const BASE_URLS = (__ENV.BASE_URLS || __ENV.BASE_URL || 'http://localhost:8080/api')
+  .split(',')
+  .map((url) => url.trim())
+  .filter(Boolean);
+// 준비 단계(관리자·회원 로그인, 공연 데이터 생성)는 첫 번째 서버로만 보낸다.
+const BASE_URL = BASE_URLS[0];
 const MEMBER_COUNT = Number(__ENV.MEMBER_COUNT || 100);
+// 회원 로그인 ID 접두사. 회원은 실행마다 만들지 않고 `${MEMBER_PREFIX}-번호`를 재사용한다.
+const MEMBER_PREFIX = __ENV.MEMBER_PREFIX || 'k6-member';
 const RUN_ID = __ENV.RUN_ID || `${Date.now()}`;
 const SCENARIO = __ENV.SCENARIO || 'sustained';
 const VUS = Number(__ENV.VUS || 100);
@@ -13,6 +21,8 @@ const HOLD_IMPL = __ENV.HOLD_IMPL || 'db';
 // 1이면 전원이 같은 좌석을 두고 경합(충돌 경로 비교), N이면 좌석 N개에 분산(성공 경로 처리량 비교).
 const SEAT_COUNT = Number(__ENV.SEAT_COUNT || 1);
 const SETUP_TIMEOUT = __ENV.SETUP_TIMEOUT || '60s';
+// setup()에서 회원 로그인(없으면 가입)을 몇 명씩 동시에 보낼지 정한다.
+const SETUP_CONCURRENCY = Math.max(1, Number(__ENV.SETUP_CONCURRENCY || 20));
 
 const scenarios = {
   sustained: {
@@ -47,6 +57,9 @@ export const options = {
     hold_contention: scenarios[SCENARIO],
   },
   setupTimeout: SETUP_TIMEOUT,
+  // http.batch의 동시 요청 수. 요청이 모두 같은 호스트로 가므로 호스트별 상한도 함께 올린다(기본 6).
+  batch: SETUP_CONCURRENCY,
+  batchPerHost: SETUP_CONCURRENCY,
   summaryTrendStats: ['avg', 'min', 'med', 'max', 'p(90)', 'p(95)', 'p(99)'],
   thresholds: {
     'http_req_duration{name:hold_same_seat}': ['p(95)<1000'],
@@ -68,7 +81,7 @@ export function setup() {
   const eventId = createEvent(adminToken, venueId);
   const scheduleId = createEventSchedule(adminToken, eventId);
   const scheduleSeatIds = getScheduleSeatIds(adminToken, scheduleId);
-  const members = createMembers();
+  const members = loadMembers();
 
   return {
     scheduleId,
@@ -90,7 +103,7 @@ export default function (data) {
     scheduleSeatId,
   });
 
-  const response = http.post(`${BASE_URL}/${holdPath()}`, payload, {
+  const response = http.post(`${vuBaseUrl()}/${holdPath()}`, payload, {
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${member.accessToken}`,
@@ -140,12 +153,16 @@ function waitUntilFireAt(fireAt) {
   }
 }
 
+function vuBaseUrl() {
+  return BASE_URLS[Math.max(0, __VU - 1) % BASE_URLS.length];
+}
+
 function warmUpConnection() {
   if (SCENARIO !== 'once_warm') {
     return;
   }
 
-  const response = http.get(`${BASE_URL}/ping`, {
+  const response = http.get(`${vuBaseUrl()}/ping`, {
     tags: { name: 'warm_up_connection' },
   });
 
@@ -309,43 +326,78 @@ function getScheduleSeatIds(accessToken, scheduleId) {
   return body.data.slice(0, SEAT_COUNT).map((seat) => seat.id);
 }
 
-function createMembers() {
+// 회원은 실행마다 새로 만들지 않고 고정된 로그인 ID를 재사용한다. 먼저 로그인해 보고, 없는 회원(401)만 가입시킨
+// 뒤 다시 로그인한다. 가입은 그 회원 번호를 처음 쓰는 실행에서만 일어난다. 액세스 토큰은 만료되고 서버가 세션을
+// 확인하므로 로그인은 실행마다 한다.
+// 로그인·가입은 요청마다 서버가 비밀번호 해시(BCrypt)를 계산해 한 명씩 보내면 회원 수에 비례해 오래 걸린다.
+// SETUP_CONCURRENCY명씩 묶어 동시에 보낸다. 반환 순서는 회원 번호 순서다.
+function loadMembers() {
   const members = [];
 
-  for (let i = 1; i <= MEMBER_COUNT; i += 1) {
-    members.push(createMember(i));
+  for (let first = 1; first <= MEMBER_COUNT; first += SETUP_CONCURRENCY) {
+    const indexes = [];
+    for (let index = first; index < first + SETUP_CONCURRENCY && index <= MEMBER_COUNT; index += 1) {
+      indexes.push(index);
+    }
+
+    const responses = loginMembers(indexes);
+    const missing = indexes.filter((index, position) => responses[position].status === 401);
+    if (missing.length > 0) {
+      signUpMembers(missing);
+      const retried = loginMembers(missing);
+      missing.forEach((index, position) => {
+        responses[indexes.indexOf(index)] = retried[position];
+      });
+    }
+
+    responses.forEach((response, position) => {
+      members.push({ loginId: memberLoginId(indexes[position]), accessToken: readAccessToken(response) });
+    });
   }
 
   return members;
 }
 
-function createMember(index) {
-  const loginId = `k6-${RUN_ID}-${index}`;
-  const password = '1234';
-  const response = http.post(
-    `${BASE_URL}/members`,
-    JSON.stringify({
-      loginId,
-      password,
+const MEMBER_PASSWORD = '1234';
+const JSON_PARAMS = { headers: { 'Content-Type': 'application/json' } };
+
+function memberLoginId(index) {
+  return `${MEMBER_PREFIX}-${index}`;
+}
+
+function loginMembers(indexes) {
+  return http.batch(indexes.map((index) => ({
+    method: 'POST',
+    url: `${BASE_URL}/auth/login`,
+    body: JSON.stringify({ loginId: memberLoginId(index), password: MEMBER_PASSWORD }),
+    params: JSON_PARAMS,
+  })));
+}
+
+function signUpMembers(indexes) {
+  const responses = http.batch(indexes.map((index) => ({
+    method: 'POST',
+    url: `${BASE_URL}/members`,
+    body: JSON.stringify({
+      loginId: memberLoginId(index),
+      password: MEMBER_PASSWORD,
       name: `k6-user-${index}`,
       phoneNumber: `010${String(index).replace(/\D/g, '').padStart(8, '0').slice(-8)}`,
     }),
-    { headers: { 'Content-Type': 'application/json' } },
-  );
+    params: JSON_PARAMS,
+  })));
 
-  check(response, {
-    'setup member created': (res) => res.status === 200,
+  responses.forEach((response, position) => {
+    check(response, {
+      'setup member created': (res) => res.status === 200,
+    });
+    // 로그인은 401인데 가입이 409면 같은 ID의 회원이 탈퇴 상태이거나 비밀번호가 다르다.
+    if (response.status !== 200) {
+      throw new Error(
+        `Failed to create setup member ${memberLoginId(indexes[position])}: ${response.status} ${response.body}`,
+      );
+    }
   });
-
-  const body = parseJson(response.body);
-  if (!body || !body.data || !body.data.id) {
-    throw new Error(`Failed to create setup member: ${response.status} ${response.body}`);
-  }
-
-  return {
-    id: body.data.id,
-    accessToken: login(loginId, password),
-  };
 }
 
 function adminLogin() {
@@ -364,6 +416,10 @@ function login(loginId, password) {
     { headers: { 'Content-Type': 'application/json' } },
   );
 
+  return readAccessToken(response);
+}
+
+function readAccessToken(response) {
   check(response, {
     'setup member logged in': (res) => res.status === 200,
   });
