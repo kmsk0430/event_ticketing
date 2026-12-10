@@ -53,19 +53,26 @@
   — 자동 완료 2026-08-21, `AuthServiceTest`
 - `[자동][티어 H · 직접 검토]` 현재 기기 로그아웃이 해당 refresh 세션과 access token만 폐기하는지 확인
   — 자동 완료 2026-08-21, `AuthServiceTest`·`TokenRedisRepositoryTest`. 2026-12-07 refresh 세션을 DB로 옮긴 뒤
-  `AuthServiceTest`·`RefreshSessionRotationTest`로 재확인
+  `AuthServiceTest`·`RefreshSessionRotationTest`로 재확인. 2026-12-10 access token도 DB 세션 행으로 판정하도록
+  바꾼 뒤 `AccessTokenSessionCheckTest`로 재확인(`TokenRedisRepositoryTest`는 삭제)
 - `[자동][티어 H · 직접 검토]` 회원 탈퇴가 모든 refresh 세션을 삭제하고 회원 단위 access token 차단을
   등록하는지 확인 — 자동 완료 2026-08-21, `MemberServiceTest`·`TokenRedisRepositoryTest`. 2026-12-07 DB 세션 행
-  삭제 기준으로 `MemberServiceTest`·`RefreshSessionRotationTest` 재확인
+  삭제 기준으로 `MemberServiceTest`·`RefreshSessionRotationTest` 재확인. 2026-12-10부터 회원 단위 Redis 차단을
+  등록하지 않고 세션 행 삭제와 회원 상태로 막는다(`AccessTokenSessionCheckTest`)
 - `[자동][티어 H · 직접 검토]` refresh token을 DB에 저장하지 않고 세션 행의 세대만 두는지, 재발급 때 같은 행의 세대가
   넘어가는지 확인 — 자동 완료 2026-12-07, `RefreshSessionRotationTest`
 - `[자동][티어 H · 직접 검토]` 이미 교체된 세대의 refresh token 재사용 시 세션 삭제가 커밋되고 최신 토큰까지 거절되는지,
   세대가 넘어간 뒤 10초 안에는 직전·현재 세대 토큰이 섞여 와도(여러 탭) 모두 허용되고 세대가 다시 넘어가지 않는지 확인
   — 자동 완료 2026-12-07, `RefreshSessionRotationTest`
 - `[자동][티어 H · 직접 검토]` 탈퇴 회원 access token이 인증되지 않는지 확인
-  — 자동 완료 2026-08-21, `JwtAuthenticationFilterTest`
-- `[자동][티어 H · 직접 검토]` 일반 사용자는 회원 DB를 조회하지 않고, 관리자는 DB의 `ACTIVE`·역할·
-  `tokenVersion`을 확인하는지 검증 — 자동 완료 2026-08-21, `JwtAuthenticationFilterTest`·`SecurityConfigTest`
+  — 자동 완료 2026-08-21, `JwtAuthenticationFilterTest`. 2026-12-10 `AccessTokenSessionCheckTest`로 재확인
+- `[자동][티어 H · 직접 검토]` access token을 DB의 세션 행과 회원 상태로 판정하는지 검증: 로그아웃한 기기만 즉시
+  401, 탈퇴 시 모든 기기 401, 리프레시 재사용으로 폐기된 세션의 access token 401, 세션 행 없는 토큰 401, 관리자는
+  역할·`tokenVersion`까지 대조, 인증 경로가 Redis를 호출하지 않음 — 자동 완료 2026-12-10,
+  `AccessTokenSessionCheckTest`·`JwtAuthenticationFilterTest`·`SecurityConfigTest`. (2026-08-21의 "일반 사용자는
+  회원 DB를 조회하지 않는다"는 항목은 이 변경으로 폐기)
+- `[자동][티어 H · 직접 검토]` 탈퇴 트랜잭션이 커밋되기 전에 들어온 재발급이 세션 행 락에서 기다렸다가 거절되는지 확인
+  — 자동 완료 2026-12-10, `RefreshSessionRotationTest`(행 락을 빼면 실패하는 것 확인)
 - `[자동][티어 H · 직접 검토]` 관리자 권한 변경 전 access token이 즉시 거부되는지 확인
 - `[자동]` 로그인 상태 유지 미선택 쿠키에는 `Max-Age`가 없고 선택 쿠키에는 30일 `Max-Age`가 있는지 확인
   — 자동 완료 2026-08-21, `AuthControllerTest`
@@ -120,6 +127,11 @@
   탭 4개 동시 로드 6회 중 4회에서 재발급 401과 세션 삭제가 발생했다. 세대 방식으로 교체한 뒤 재실행해 탭 동시 로드
   10회(4개 9회·8개 1회) 모두 200·재로그인 0회, DDL·validate·Redis FLUSHDB 후 유지·재사용 감지·로그아웃·탈퇴 통과.
   위 2026-08-21 항목은 Redis 저장 시절의 결과다
+- `[로컬][티어 H · 직접 검토]` Redis가 내려가거나 응답하지 않아도 인증·재발급·로그아웃·탈퇴가 동작하는지 확인
+  — 로컬 완료 2026-12-10(API 28항목 + Playwright Chromium 8항목 통과). 전환 전에는 Redis 중지 시 인증 API 401·
+  재발급 500·브라우저 로그인 화면 이동, 일시정지 시 60초 대기를 재현했다. 전환 후 Redis 중지 상태에서 보호 API·
+  재발급·로그인 200, 로그아웃한 기기와 탈퇴 회원의 access token 즉시 401, 일시정지 상태에서 보호 API 13ms,
+  인증 1건당 DB SELECT 1회. 선점은 Redis 중지 시 500으로 실패한다(범위 밖, `todo.md` 결정 포인트)
 - `[로컬]` 브라우저 컨텍스트 재생성 후 로그인 상태 유지 선택/미선택 쿠키 동작 확인
 - `[로컬][티어 H · 직접 검토]` 실제 MariaDB에서 동일 `loginId` 동시 가입 시 한 건만 성공하고 나머지가
   409인지 확인 — 로컬 완료 2026-08-21, 동시 응답 200/409·DB 최종 행 1개

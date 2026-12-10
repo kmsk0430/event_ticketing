@@ -38,12 +38,12 @@
 |---|---|---|---|---|---|
 | 회원 가입·조회·수정·탈퇴 | 자동 | ✅ | `MemberServiceTest`, `MemberControllerTest` | 중복 loginId 409, DB unique 제약, 없는 회원 수정/삭제/조회 | 요청 검증 400(빈 필드·형식) 컨트롤러 테스트 없음 |
 | 동일 loginId 동시 가입 `[H]` | 로컬 | ✅ | manual-verification 2026-08-21 (200/409, 최종 행 1) | 동시 요청 | — |
-| 로그인·토큰 재발급·로그아웃 `[H]` | 자동 | ✅ | `AuthServiceTest`, `AuthControllerTest`, `RefreshSessionRotationTest` | 비밀번호 불일치, 깨진 refresh, access로 재발급 시도, 세션 행 없음, 다른 회원의 세션 ID, 비활성 회원, 쿠키 없음 401, Bearer 형식 오류 | — |
+| 로그인·토큰 재발급·로그아웃 `[H]` | 자동 | ✅ | `AuthServiceTest`, `AuthControllerTest`, `RefreshSessionRotationTest`, `AccessTokenSessionCheckTest` | 비밀번호 불일치, 깨진 refresh, access로 재발급 시도, 세션 행 없음, 다른 회원의 세션 ID, 비활성 회원, 쿠키 없음 401, Bearer 형식 오류 | — |
 | refresh 세션 DB 저장·세대 회전·재사용 감지 `[H]` | 자동+로컬 | ✅ | `RefreshSessionRotationTest`(H2 실DB 커밋), `AuthServiceTest`; 로컬 2026-12-07(Playwright 30항목, `manual-verification.md`) | 토큰 미저장, 재발급 시 같은 행 세대 증가, 유예 내 직전·현재 세대 혼합(여러 탭), 8개 동시 재발급, 유예 초과 직전 세대·2세대 이상 지난 토큰 재사용 시 세션 삭제 커밋과 최신 토큰 거절, 유예 안 끼어들기의 사후 감지, 만료 행 정리 | 유예 10초 안의 탈취는 즉시 감지되지 않음(설계상 수용), 실기기 탭 복원 체감(`사용자`) |
 | 기기별 refresh 세션(다중 기기) `[H]` | 자동+로컬 | ✅ | `AuthServiceTest`, `RefreshSessionRotationTest`; 로컬 2026-08-21(세션 2개, 독립 재발급, 한쪽 로그아웃 후 다른 쪽 유지 — Redis 저장 시절 검증) | 한 세션 로그아웃이 다른 세션 미영향 | DB 저장 전환(2026-12-07) 후 로컬 재검증(`로컬`), 실기기 체감(`사용자`) |
-| 탈퇴 회원 access token 차단 `[H]` | 자동+로컬 | ✅ | `JwtAuthenticationFilterTest`, `MemberServiceTest`·`RefreshSessionRotationTest`(탈퇴 시 전체 세션 행 삭제); 로컬 2026-08-21(모든 기기 401) | 탈퇴 후 access/refresh 모두 거부 | — |
+| 탈퇴 회원 access token 차단 `[H]` | 자동+로컬 | ✅ | `AccessTokenSessionCheckTest`(실제 필터 체인·H2), `JwtAuthenticationFilterTest`, `MemberServiceTest`·`RefreshSessionRotationTest`(탈퇴 시 전체 세션 행 삭제); 로컬 2026-12-10(Redis 중지 상태에서 모든 기기 즉시 401) | 탈퇴 후 access/refresh 모두 거부, 세션 행이 남은 탈퇴 회원 거부, 탈퇴 커밋 전 재발급은 행 락 대기 후 거절 | — |
 | 로그인 상태 유지(세션/30일 쿠키) | 자동 | ✅ | `AuthControllerTest`(Max-Age 유무) | — | 브라우저 재생성 후 쿠키 동작(`로컬`), 개인/공용 PC 체감(`사용자`) |
-| 일반 사용자 Redis 차단·관리자 DB 확인 분기 `[H]` | 자동 | ✅ | `JwtAuthenticationFilterTest`, `SecurityConfigTest` | 차단 토큰, 버전 불일치 토큰 | — |
+| access token의 DB 세션·회원 상태 확인(Redis 미사용) `[H]` | 자동+로컬 | ✅ | `AccessTokenSessionCheckTest`(Redis 대역 호출 0회 확인), `JwtAuthenticationFilterTest`, `SecurityConfigTest`; 로컬 2026-12-10(Redis 중지·일시정지, API 28 + 브라우저 8항목, `manual-verification.md`) | 로그아웃한 기기만 즉시 401, 리프레시 재사용으로 폐기된 세션의 access token 401, 세션 행 없는 토큰·다른 회원의 세션 ID 401, 관리자 역할 변경·버전 불일치 401, 세션 조회 실패 시 미인증 처리 | 인증 요청마다 DB 조회 1회의 부하 영향 미측정(`로컬`) |
 
 ## 2. 관리자 계정·권한
 

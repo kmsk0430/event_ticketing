@@ -5,6 +5,9 @@
 -- 기존 Redis 세션은 옮기지 않는다(백필 없음). 배포 전에 로그인한 사용자는 다음 재발급(새로고침 또는
 -- access token 만료 시점)이 거절되어 한 번 다시 로그인해야 한다.
 -- Redis의 auth:refresh:*, auth:sessions:* 키는 더 이상 읽거나 지우지 않는다. TTL(최대 30일)로 사라진다.
+-- 2026-12-10부터 access token도 이 테이블의 세션 행으로 판정한다(Redis의 auth:blacklist:*, auth:revoked-member:*
+-- 키는 쓰지 않으며 TTL 최대 30분으로 사라진다). 따라서 이 테이블 도입 전에 발급된 access token은 만료를
+-- 기다리지 않고 다음 요청에서 바로 거절된다.
 -- 롤백: 코드를 구버전으로 되돌리면 구버전은 Redis만 본다. 신버전에서 로그인한 세션은 Redis에 없으므로
 -- 롤백 시에도 재로그인이 필요하다. 테이블은 구버전이 쓰지 않으므로 남겨 두거나 코드 롤백 뒤 제거한다.
 CREATE TABLE IF NOT EXISTS refresh_session (
