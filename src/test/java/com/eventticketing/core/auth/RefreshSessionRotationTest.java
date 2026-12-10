@@ -8,7 +8,6 @@ import com.eventticketing.core.member.MemberRepository;
 import com.eventticketing.global.config.security.jwt.JwtToken;
 import com.eventticketing.global.config.security.jwt.JwtTokenProvider;
 import com.eventticketing.global.config.security.jwt.MemberPrincipal;
-import com.eventticketing.global.config.security.jwt.TokenRedisRepository;
 import com.eventticketing.global.exception.AuthException;
 import com.eventticketing.user.service.MemberService;
 import org.junit.jupiter.api.DisplayName;
@@ -19,7 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -33,11 +32,12 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 /**
  * 리프레시 세션을 실제 DB(H2)에 저장하고 세대를 넘기고 폐기하는 흐름을 검증한다.
  * 재사용 감지에서 "세션 삭제는 커밋하고 요청은 거절"해야 하므로 테스트 트랜잭션으로 감싸지 않는다.
- * 커밋된 데이터가 다른 테스트에 남지 않도록 클래스 종료 시 컨텍스트를 버린다. Redis는 대역으로 대체한다.
+ * 커밋된 데이터가 다른 테스트에 남지 않도록 클래스 종료 시 컨텍스트를 버린다.
  */
 @ActiveProfiles("test")
 @SpringBootTest
@@ -68,8 +68,8 @@ class RefreshSessionRotationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
-    @MockitoBean
-    private TokenRedisRepository tokenRedisRepository;
+    @Autowired
+    private TransactionTemplate transactionTemplate;
 
     @DisplayName("로그인하면 세대 0의 세션 행을 만들고 토큰은 어디에도 저장하지 않는다")
     @Test
@@ -274,6 +274,40 @@ class RefreshSessionRotationTest {
         assertInvalid(deviceB.refreshToken());
     }
 
+    // 예전에는 Redis의 탈퇴 표시로 막던 구간이다. 지금은 탈퇴가 세션 행을 지우면서 잡은 락이 막는다.
+    @DisplayName("탈퇴 트랜잭션이 커밋되기 전에 들어온 재발급은 세션 행 락에서 기다렸다가 거절된다")
+    @Test
+    void reissue_duringUncommittedWithdrawal_waitsAndIsRejected() throws Exception {
+        Member member = createMember();
+        AuthToken token = login(member);
+        CountDownLatch sessionsDeleted = new CountDownLatch(1);
+        CountDownLatch reissueStarted = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> withdrawal = executor.submit(() -> transactionTemplate.executeWithoutResult(status -> {
+                memberService.delete(member.getId());
+                sessionsDeleted.countDown();
+                // 재발급이 세션 행을 조회하기 시작한 뒤에도 잠시 커밋하지 않는다.
+                awaitQuietly(reissueStarted);
+                sleepQuietly(300);
+            }));
+            Future<Throwable> reissued = executor.submit(() -> {
+                awaitQuietly(sessionsDeleted);
+                reissueStarted.countDown();
+                return catchThrowable(() -> reissue(token.refreshToken()));
+            });
+
+            withdrawal.get(10, TimeUnit.SECONDS);
+            assertThat(reissued.get(10, TimeUnit.SECONDS))
+                    .isInstanceOf(AuthException.class)
+                    .hasMessage("Invalid refresh token.");
+        } finally {
+            executor.shutdownNow();
+        }
+        assertThat(sessionsOf(member)).isEmpty();
+        assertThat(memberRepository.findById(member.getId()).orElseThrow().getStatus().name()).isEqualTo("DELETED");
+    }
+
     @DisplayName("세션 행이 없는 토큰은 서명이 유효해도 거절한다")
     @Test
     void reissue_withoutSessionRow_fail() {
@@ -313,6 +347,24 @@ class RefreshSessionRotationTest {
 
         assertThat(sessionsOf(member)).extracting(RefreshSession::getSessionId)
                 .containsExactly(jwtTokenProvider.getSessionId(alive.refreshToken()));
+    }
+
+    private void awaitQuietly(CountDownLatch latch) {
+        try {
+            assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    private void sleepQuietly(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(exception);
+        }
     }
 
     private Member createMember() {

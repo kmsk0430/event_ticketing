@@ -1,12 +1,11 @@
 package com.eventticketing.global.config.security;
 
+import com.eventticketing.core.auth.RefreshSessionRepository;
+import com.eventticketing.core.auth.SessionMember;
 import com.eventticketing.core.member.AdminPermission;
-import com.eventticketing.core.member.Member;
-import com.eventticketing.core.member.MemberRepository;
 import com.eventticketing.core.member.MemberRole;
 import com.eventticketing.core.member.MemberStatus;
 import com.eventticketing.global.config.security.jwt.JwtTokenProvider;
-import com.eventticketing.global.config.security.jwt.TokenRedisRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,6 +25,8 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.Optional;
 import java.util.Set;
 
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -48,10 +49,7 @@ class SecurityConfigTest {
     private JwtTokenProvider jwtTokenProvider;
 
     @MockitoBean
-    private MemberRepository memberRepository;
-
-    @MockitoBean
-    private TokenRedisRepository tokenRedisRepository;
+    private RefreshSessionRepository refreshSessionRepository;
 
     @DisplayName("프론트엔드 origin의 CORS preflight는 인증 없이 통과한다")
     @Test
@@ -117,7 +115,7 @@ class SecurityConfigTest {
     @DisplayName("일반 사용자는 관리자 API에 접근할 수 없다")
     @Test
     void adminApi_user_isForbidden() throws Exception {
-        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.USER, Set.of())));
+        allowSession(MemberRole.USER);
         String accessToken = jwtTokenProvider
                 .createToken(1L, "user", MemberRole.USER, Set.of(), 0).accessToken();
 
@@ -129,7 +127,7 @@ class SecurityConfigTest {
     @DisplayName("관리자는 관리자 API에 접근할 수 있다")
     @Test
     void adminApi_admin_isAllowed() throws Exception {
-        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, Set.of())));
+        allowSession(MemberRole.ADMIN);
         String accessToken = jwtTokenProvider
                 .createToken(1L, "admin", MemberRole.ADMIN, Set.of(), 0).accessToken();
 
@@ -141,7 +139,7 @@ class SecurityConfigTest {
     @DisplayName("이벤트 관리 권한이 없는 관리자는 이벤트를 생성할 수 없다")
     @Test
     void createEvent_adminWithoutPermission_isForbidden() throws Exception {
-        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, Set.of())));
+        allowSession(MemberRole.ADMIN);
         String accessToken = jwtTokenProvider
                 .createToken(1L, "admin", MemberRole.ADMIN, Set.of(), 0).accessToken();
 
@@ -158,7 +156,7 @@ class SecurityConfigTest {
     @Test
     void createEvent_adminWithPermission_isAllowed() throws Exception {
         Set<AdminPermission> permissions = Set.of(AdminPermission.EVENT_MANAGE);
-        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, permissions)));
+        allowSession(MemberRole.ADMIN);
         String accessToken = jwtTokenProvider
                 .createToken(1L, "admin", MemberRole.ADMIN, permissions, 0).accessToken();
 
@@ -175,7 +173,7 @@ class SecurityConfigTest {
     @Test
     void executeRecovery_adminWithViewOnly_isForbidden() throws Exception {
         Set<AdminPermission> permissions = Set.of(AdminPermission.PAYMENT_RECOVERY_VIEW);
-        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, permissions)));
+        allowSession(MemberRole.ADMIN);
         String accessToken = jwtTokenProvider
                 .createToken(1L, "admin", MemberRole.ADMIN, permissions, 0).accessToken();
 
@@ -187,7 +185,7 @@ class SecurityConfigTest {
     @DisplayName("좌석 관리 권한이 없는 관리자는 좌석 가격을 변경할 수 없다")
     @Test
     void updateSeatPrice_adminWithoutPermission_isForbidden() throws Exception {
-        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, Set.of())));
+        allowSession(MemberRole.ADMIN);
         String accessToken = jwtTokenProvider
                 .createToken(1L, "admin", MemberRole.ADMIN, Set.of(), 0).accessToken();
 
@@ -204,7 +202,7 @@ class SecurityConfigTest {
     @Test
     void updateSectionPrice_adminWithPermission_isAllowed() throws Exception {
         Set<AdminPermission> permissions = Set.of(AdminPermission.SEAT_MANAGE);
-        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, permissions)));
+        allowSession(MemberRole.ADMIN);
         String accessToken = jwtTokenProvider
                 .createToken(1L, "admin", MemberRole.ADMIN, permissions, 0).accessToken();
 
@@ -221,7 +219,7 @@ class SecurityConfigTest {
     @Test
     void resumeCancel_adminWithViewOnly_isForbidden() throws Exception {
         Set<AdminPermission> permissions = Set.of(AdminPermission.PAYMENT_RECOVERY_VIEW);
-        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, permissions)));
+        allowSession(MemberRole.ADMIN);
         String accessToken = jwtTokenProvider
                 .createToken(1L, "admin", MemberRole.ADMIN, permissions, 0).accessToken();
 
@@ -234,7 +232,7 @@ class SecurityConfigTest {
     @Test
     void viewRecovery_adminWithExecuteOnly_isForbidden() throws Exception {
         Set<AdminPermission> permissions = Set.of(AdminPermission.PAYMENT_RECOVERY_EXECUTE);
-        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, permissions)));
+        allowSession(MemberRole.ADMIN);
         String accessToken = jwtTokenProvider
                 .createToken(1L, "admin", MemberRole.ADMIN, permissions, 0).accessToken();
 
@@ -247,7 +245,7 @@ class SecurityConfigTest {
     @DisplayName("원장 조회 권한이 없는 관리자는 결제 원장을 조회할 수 없다")
     @Test
     void viewLedger_adminWithoutPermission_isForbidden() throws Exception {
-        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, Set.of())));
+        allowSession(MemberRole.ADMIN);
         String accessToken = jwtTokenProvider
                 .createToken(1L, "admin", MemberRole.ADMIN, Set.of(), 0).accessToken();
 
@@ -260,7 +258,7 @@ class SecurityConfigTest {
     @Test
     void viewLedger_adminWithPermission_isAllowed() throws Exception {
         Set<AdminPermission> permissions = Set.of(AdminPermission.PAYMENT_LEDGER_VIEW);
-        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, permissions)));
+        allowSession(MemberRole.ADMIN);
         String accessToken = jwtTokenProvider
                 .createToken(1L, "admin", MemberRole.ADMIN, permissions, 0).accessToken();
 
@@ -272,7 +270,7 @@ class SecurityConfigTest {
     @DisplayName("매출 조회 권한이 없는 관리자는 매출 집계를 조회할 수 없다")
     @Test
     void viewSales_adminWithoutPermission_isForbidden() throws Exception {
-        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, Set.of())));
+        allowSession(MemberRole.ADMIN);
         String accessToken = jwtTokenProvider
                 .createToken(1L, "admin", MemberRole.ADMIN, Set.of(), 0).accessToken();
 
@@ -287,7 +285,7 @@ class SecurityConfigTest {
     @Test
     void viewSales_adminWithPermission_isAllowed() throws Exception {
         Set<AdminPermission> permissions = Set.of(AdminPermission.SALES_VIEW);
-        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, permissions)));
+        allowSession(MemberRole.ADMIN);
         String accessToken = jwtTokenProvider
                 .createToken(1L, "admin", MemberRole.ADMIN, permissions, 0).accessToken();
 
@@ -301,7 +299,7 @@ class SecurityConfigTest {
     @DisplayName("대사 조회 권한이 없는 관리자는 단건 PG 대사를 실행할 수 없다")
     @Test
     void reconcilePayment_adminWithoutPermission_isForbidden() throws Exception {
-        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, Set.of())));
+        allowSession(MemberRole.ADMIN);
         String accessToken = jwtTokenProvider
                 .createToken(1L, "admin", MemberRole.ADMIN, Set.of(), 0).accessToken();
 
@@ -314,7 +312,7 @@ class SecurityConfigTest {
     @Test
     void reconcilePayment_adminWithPermission_passesAuthorization() throws Exception {
         Set<AdminPermission> permissions = Set.of(AdminPermission.PAYMENT_RECONCILIATION_VIEW);
-        when(memberRepository.findById(1L)).thenReturn(Optional.of(member(MemberRole.ADMIN, permissions)));
+        allowSession(MemberRole.ADMIN);
         String accessToken = jwtTokenProvider
                 .createToken(1L, "admin", MemberRole.ADMIN, permissions, 0).accessToken();
 
@@ -323,17 +321,13 @@ class SecurityConfigTest {
                 .andExpect(status().isNotFound());
     }
 
-    private Member member(MemberRole role, Set<AdminPermission> permissions) {
-        return Member.builder()
-                .loginId("test")
-                .password("encoded")
-                .name("tester")
-                .phoneNumber("01011111111")
-                .status(MemberStatus.ACTIVE)
-                .role(role)
-                .permissions(permissions)
-                .tokenVersion(0)
-                .build();
+    /**
+     * 인증 필터가 조회하는 세션·회원 상태를 준비한다. 토큰의 세션 ID는 발급마다 달라지므로 어떤 세션 ID든
+     * 같은 회원 상태를 돌려준다. 권한 목록은 토큰에 들어 있어 여기서 정하지 않는다.
+     */
+    private void allowSession(MemberRole role) {
+        when(refreshSessionRepository.findSessionMember(anyString(), eq(1L)))
+                .thenReturn(Optional.of(new SessionMember(MemberStatus.ACTIVE, role, 0)));
     }
 
     @TestConfiguration
